@@ -1,189 +1,212 @@
-# VisionOps Studio
+# OcuCycle — End-to-End VisionOps Studio
 
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
-[![Documentation Status](https://readthedocs.org/projects/visionops-studio/badge/?version=latest)](https://visionops-studio.readthedocs.io/en/latest/?badge=latest)
-[![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-indigo.svg)](https://www.python.org/)
-[![Frontend](https://img.shields.io/badge/UI-React_%2B_TypeScript_%2B_Vite-violet.svg)](frontend/)
-[![Status](https://img.shields.io/badge/release-v2.0.0-emerald.svg)](CHANGELOG.md)
+[![Documentation](https://img.shields.io/badge/Docs-Built--In_%2B_ReadTheDocs-indigo.svg)](https://visionops-studio.readthedocs.io/en/latest/)
+[![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-3776AB.svg)](https://www.python.org/)
+[![Docker](https://img.shields.io/badge/Deploy-Docker_%2B_Source-2496ED.svg)](docker/docker-compose.yml)
+[![Release](https://img.shields.io/badge/version-v3.5-emerald.svg)](CHANGELOG.md)
 [![Medium](https://img.shields.io/badge/Medium-Architecture_Deep_Dive-000000?logo=medium&logoColor=white)](https://medium.com/@nikhilfrancisgiji/inside-visionops-studio-building-a-self-hosted-mcp-native-computer-vision-workspace-with-safe-c1abae9925bb)
 
-**VisionOps Studio** is an open-source, self-hosted, performance-first computer vision engineering workspace. It replaces fragile one-off scripts with a modern dark/light browser studio, durable background worker, CLI, and Python SDK (`VisionOps` / `AsyncVisionOps`) for **video & image data engineering, Auto Segment (SAM 2 / SAM 3 / DINOv3), Auto Depth (Depth Anything V2), Auto Detect (Grounding DINO / RT-DETR-Large), Live Video Inference & MLflow-style Metrics, TIDE Model Evaluation, Integrations Hub (MinIO/S3, Label Studio, MLflow, SQL), VisionOps Agent & MCP, and Conversion Studio (ONNX / PyTorch JIT / CoreML)**.
+**OcuCycle** is a pure **Apache-2.0**, self-hosted, inference-only **End-to-End VisionOps Studio** for solo vision engineers and multi-engineer AI teams. It closes the complete computer vision data loop — from raw video ingestion, million-scale dataset cataloging, Git-style dataset versioning (**VisionVCS**), and foundation auto-labeling to live video telemetry, multi-task evaluation, Safe Deterministic RSI, edge conversion, and multimodal **SFT / RLHF / GRPO** post-training.
 
-> **Scope Boundary:** VisionOps Studio is strictly for **data engineering, inference-only auto-labeling, live video evaluation, and post-training conversion**. It does **not** perform model training or fine-tuning.
-
-![VisionOps Studio Dashboard](docs/assets/dashboard-ui.png)
+> **Scope Boundary:** OcuCycle is strictly **data-centric and inference-only** with **zero AGPL-3.0 dependencies**. It prepares, versions, curates, auto-labels, evaluates, and exports pristine training datasets — then hands off cleanly to your external training framework (PyTorch, RF-DETR, Hugging Face, TRL, Qwen-VL, LLaMA-Factory).
 
 ---
 
-## Key Features (`v2.0.0`)
+## Official Deployment Options (V3.5)
 
-| Module | Capabilities |
-|---|---|
-| **Video Studio** | Streaming multi-file browser upload, `ffprobe` inspection, `Every Nth Frame` & `Target FPS` extraction, **Side-by-Side Video Compare & Hard-Frame Extractor** (`VO-048`), live preview player, and atomic manifests. |
-| **Image Studio** | Visual thumbnail asset grid, Resize (`exact`, `fit`, `letterbox`), Rotate, Flip, Color, Format (`JPG`/`PNG`/`WEBP`), **Tiling & Seeded Augmentation** (`VO-021`), and exact inverse-coordinate provenance. |
-| **Dataset & QC** | User-configurable source-grouped `train`/`val`/`test` splits, corruption/duplicate/blur QC, **Dataset Doctor** (`VO-034`), **Visual Similarity Search**, **SQL-Like Query** (`VO-038`), and **SQL Metadata Sink** (`VO-047`). |
-| **Auto Segment** | **SAM 2.1 (`.pt` & Hugging Face `.safetensors`)**, SAM 3 & DINOv3 routing, video frame loader, polygon/point simplification controls, H.264 overlay video export + optional individual frames toggle, and real Label Studio `polygonlabels` download. |
-| **Auto Depth** | **Real Depth Anything V2 (Relative & Metric HF)** + **Custom ONNX Depth (`*depth*.onnx`)**, 16-bit lossless PNG + colorized previews (`Inferno`, `Viridis`, `Plasma`, `Magma`, `Grayscale`), overlay MP4 export, and optional frame saving. |
-| **Auto Detect** | **Grounding DINO Tiny** (quoted comma-separated zero-shot prompts), **RT-DETR-Large**, & custom Ultralytics models, overlay MP4 video export + optional individual frames toggle, and real COCO / YOLO / Label Studio download. |
-| **Live Inference & Metrics** | Load any trained weight (`.pt`, `.onnx`, `.jit`, `.safetensors`, `.gguf`, HF Depth snapshots, etc.) + optional YAML/JSON/TOML config, strict vs. auto-resize handling, real Ultralytics boxes+masks & real Depth Anything V2 playback, per-frame **CSV/JSON export**, and **Interactive Plotly Dashboard** (`VO-049`). |
-| **Model Evaluation (TIDE) & Self-Optimizer** | Dedicated **TIDE** error diagnostics (`Cls`, `Loc`, `Both`, `Dupe`, `Bg`, `Miss`) + **Deterministic Self-Optimizing Auto-Labeling Loop** that tunes thresholds, box caps, and prompt guidance via monotonic F1 gating and saves winning configs as versioned Presets (`VO-040`). |
-| **Conversion Studio** | Post-training PyTorch → **ONNX / PyTorch JIT (`.jit.pt`) / TorchScript / CoreML** with **FP32 / FP16 / INT8** precision and automatic **ONNX Runtime** verification (`VO-011`). |
-| **Integrations Hub** | 1-click **MinIO / S3** browser (download to `input/`, upload from `output/`), **Label Studio Direct Push**, **MLflow Tracking Server** sync, and **SQL** connector + `sdk.integrations.*`. |
-| **VisionOps Agent & MCP** | BYOM local/cloud LLM planner (**Ollama**, **vLLM**, **OpenAI**, **Gemini**) with mandatory approval gate, MCP `streamable-http` discovery, **Agent Eval Arena**, **Model Advisor**, and **Active Learning** (`VO-032`–`035`). |
-| **Auto Model Bootstrap** | Zero weights packaged in git or executables — setup installs the AI runtime, FFmpeg, and downloads default open-source models into `./models/` (`visionops-download-models --only all`). |
+OcuCycle V3.5 is distributed exclusively through **two clean, reliable paths** — no monolithic `.exe` or `.dmg` binaries:
+
+1. **Docker & Docker Compose** *(Recommended for Teams & NVIDIA CUDA GPUs)* — Solo CPU, Solo NVIDIA CUDA 12.4 GPU, or **Self-Hosted Team Server** (PostgreSQL 16 + Built-In Accounts + Project RBAC).
+2. **Build & Run from Source** *(Recommended for macOS Apple Silicon MPS & Developers)* — Native Python 3.12 + React/Vite local workstation.
 
 ---
 
-## Quick Start (4 Ways to Run)
+## Option 1: Run with Docker & Docker Compose
 
-### Option 1: Windows Desktop Installer (Recommended for Windows — Auto GPU/CPU)
-1. Download **`VisionOpsStudio-Setup.exe`** from [**GitHub Releases**](../../releases).
-2. Run the installer — inside the setup window it automatically creates an isolated Python 3.12 environment, detects **NVIDIA CUDA GPUs (`nvidia-smi`)** (installing CUDA 12.4 PyTorch + `onnxruntime-gpu`, or CPU wheels automatically), installs FFmpeg, and downloads the default open-source models.
-3. Launch **VisionOps Studio** from your Desktop or Start Menu — it opens directly as a native desktop window (no terminal popup).
+### A. Solo Local Workstation (CPU or NVIDIA CUDA 12.4 GPU)
 
-### Option 2: Docker & Docker Compose (CPU or NVIDIA CUDA GPU)
-
-#### A. Run on CPU
+#### CPU Profile (macOS, Linux, Windows Docker Desktop)
 ```bash
-# Default (local SQLite durable job store)
-docker compose up --build
+git clone https://github.com/nikhilgiji/VisionOps-Studio.git
+cd VisionOps-Studio
 
-# Shared PostgreSQL profile (set POSTGRES_PASSWORD in .env first)
-cp .env.example .env
-echo "POSTGRES_PASSWORD=change-me-strong-password" >> .env
-docker compose --profile postgres up --build
+# Build & launch OcuCycle Studio + Built-In Docs Portal on http://127.0.0.1:8080
+docker compose -f docker/docker-compose.yml --profile cpu up --build
 ```
 
-#### B. Run with NVIDIA GPU (CUDA 12.4 + ONNX Runtime GPU)
-**Prerequisites on the host machine:**
-1. An NVIDIA GPU with up-to-date NVIDIA drivers (`nvidia-smi` works on the host).
-2. [**Docker Engine**](https://docs.docker.com/engine/install/) + [**Docker Compose v2**](https://docs.docker.com/compose/install/).
-3. [**NVIDIA Container Toolkit**](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html) installed and configured (`sudo nvidia-ctk runtime configure --runtime=docker && sudo systemctl restart docker`).
+#### NVIDIA CUDA 12.4 GPU Profile (Linux / WSL2 with NVIDIA Container Toolkit)
+**Prerequisites on the host:**
+1. NVIDIA GPU with working host drivers (`nvidia-smi`).
+2. [Docker Engine](https://docs.docker.com/engine/install/) + [Docker Compose v2](https://docs.docker.com/compose/install/).
+3. [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html) configured (`sudo nvidia-ctk runtime configure --runtime=docker && sudo systemctl restart docker`).
 
-Verify Docker can access your NVIDIA GPU:
 ```bash
+# Verify Docker GPU access
 docker run --rm --gpus all nvidia/cuda:12.4.1-base-ubuntu22.04 nvidia-smi
-```
 
-Launch VisionOps Studio with full GPU acceleration (`docker/Dockerfile.gpu` builds the React UI, installs FFmpeg, CUDA 12.4 PyTorch, Ultralytics, Transformers, and `onnxruntime-gpu`):
-```bash
-# 1. (Optional) Pre-download default open-source models into ./models/ on your host
-docker compose -f compose.yaml -f compose.gpu.yaml run --rm api \
+# Launch OcuCycle with CUDA 12.4 PyTorch, ONNX Runtime GPU, FFmpeg, Polars & FAISS
+docker compose -f docker/docker-compose.yml --profile gpu up --build
+
+# (Optional) Pre-download open-source foundation weights into host ./models/
+docker compose -f docker/docker-compose.yml exec ocucycle-gpu \
   visionops-download-models --models-dir /app/models --only all
-
-# 2. Start API + GPU Worker + Built UI on http://127.0.0.1:8080
-docker compose -f compose.yaml -f compose.gpu.yaml up --build
 ```
 
-**Customizing host directories (videos, outputs, models):**
+**Mount custom host/NAS storage paths:**
 ```bash
 VISIONOPS_INPUT_HOST=/mnt/nas/videos \
-VISIONOPS_OUTPUT_HOST=/mnt/nas/visionops_out \
+VISIONOPS_OUTPUT_HOST=/mnt/nas/ocucycle_out \
 VISIONOPS_MODELS_HOST=/mnt/fast_ssd/models \
-docker compose -f compose.yaml -f compose.gpu.yaml up --build
+docker compose -f docker/docker-compose.yml --profile gpu up --build
 ```
 
-Confirm GPU acceleration is active in the running container:
+---
+
+### B. Multi-Engineer Team Server (PostgreSQL + Accounts + Project RBAC)
+
+When multiple computer vision engineers need to collaborate on the same projects, datasets, labeling branches, and RLHF evaluations, launch the **Team Profile** on a shared GPU server or VPC:
+
 ```bash
-curl http://127.0.0.1:8080/api/v1/devices
-# Expected: {"gpu_available": true, "mode": "cuda", "devices": ["cuda:0"], "note": "NVIDIA CUDA GPU detected."}
+cp .env.example .env
+# Set strong POSTGRES_PASSWORD and VISIONOPS_JWT_SECRET in .env
+
+# Team Server with NVIDIA CUDA 12.4 GPU + PostgreSQL 16 + Built-In Accounts & RBAC
+docker compose -f docker/docker-compose.yml --profile team-gpu up --build
+
+# Or CPU-only Team Server
+docker compose -f docker/docker-compose.yml --profile team-cpu up --build
 ```
 
-### Option 3: Linux & macOS 1-Command Local Installer (Auto CUDA / Apple Silicon MPS)
+#### How Team Collaboration Works in OcuCycle
+1. **First-Run Admin Bootstrap:** Open `http://<your-server>:8080` in any teammate's browser. Create the first **Global Admin** account directly in the UI (zero external cloud auth required).
+2. **Project-Level RBAC (`Admin` / `Editor` / `Viewer`):** Click **Team** in the top bar to add engineer accounts and assign per-project roles:
+   - **`Admin`:** Create/delete projects, manage members, approve mutating workflows, tag production dataset releases.
+   - **`Editor`:** Upload videos/images, run pipelines and auto-labeling, commit VisionVCS branches, run Live Inference, vote in the RLHF Arena.
+   - **`Viewer`:** Read-only access to Dataset Catalog, Plotly telemetry dashboards, evaluation reports, and exports.
+3. **Git-Style Async Dataset Collaboration (VisionVCS):** Engineers work concurrently on isolated branches (`data/night-batch`, `labels/sam3-v2`) without overwriting each other's files, inspect **Semantic IoU Diffs**, resolve 3-way annotation conflicts in the UI, and merge cleanly to `main`.
+4. **Automatic Author & Annotator Attribution:** Every VisionVCS commit and RLHF-V Preference Arena vote automatically stamps the signed-in engineer's email — unlocking true multi-annotator **Cohen's κ** inter-annotator agreement out of the box.
+5. **Personal API Keys & Enterprise SSO:** Generate `ocu_live_...` API keys in the **Team** modal for headless `vision` CLI / Python SDK automation, or set `VISIONOPS_AUTH_MODE=proxy` behind Cloudflare Access, Authelia, Authentik, or corporate OIDC proxies.
+6. **Docker-Safe Server Folder Browser:** Every **Browse** button inside Docker automatically opens a secure, server-scoped in-browser directory picker so remote teammates can browse mounted NAS/project folders without needing local OS dialogs.
+
+---
+
+## Option 2: Build & Run from Source (macOS Apple Silicon, Linux, WSL2)
+
+**Prerequisites:** Python 3.12+, Node.js 20+, and `ffmpeg`/`ffprobe` (`brew install ffmpeg` or `apt install ffmpeg`).
+
 ```bash
-./scripts/install_local.sh        # Auto-detects NVIDIA CUDA (Linux), Apple Silicon MPS (macOS), or CPU
-./scripts/install_local.sh --gpu  # Force CUDA 12.4 PyTorch + onnxruntime-gpu
-./scripts/install_local.sh --cpu  # Force CPU-only stack
+git clone https://github.com/nikhilgiji/VisionOps-Studio.git
+cd VisionOps-Studio
 
-# Launch desktop studio (API + worker + UI)
-.venv/bin/python -m visionops.desktop
-```
-
-### Option 4: Build from Source (Developers)
-**Prerequisites:** Python 3.12+, Node.js 20+, and `ffmpeg`/`ffprobe`.
-
-```bash
-# 1. Create & activate virtual environment
+# 1. Create virtualenv & install core + AI + scale extras
 python3 -m venv .venv
-source .venv/bin/activate          # Windows: .venv\Scripts\activate
-pip install -e ".[dev,ai]"         # Use ".[dev,gpu]" for onnxruntime-gpu
+source .venv/bin/activate
+pip install -e ".[ai,scale]"          # Use ".[gpu,scale]" on Linux with NVIDIA CUDA
 
-# 2. Build the React UI (served directly by FastAPI)
-npm --prefix frontend install
+# 2. Build the React frontend (served directly by FastAPI alongside /docs-portal)
+npm --prefix frontend ci
 npm --prefix frontend run build
 
-# 3. Download default models (SAM 2, Depth Anything V2, Grounding DINO, RT-DETR)
+# 3. (Optional) Download open-source foundation model weights into ./models/
 visionops-download-models --only all
 
-# 4. Start API + Dashboard (Terminal 1) and Worker (Terminal 2)
+# 4. Launch OcuCycle Studio (API + Durable Worker + React UI + Docs Portal)
+VISIONOPS_OPEN_IN_BROWSER=1 python -m visionops.desktop
+```
+
+Or run the API server and worker separately in two terminals (ideal for development or Team mode from source):
+```bash
+# Terminal 1: FastAPI Server + React UI + Built-In Docs Portal
 uvicorn visionops.api.app:create_app --factory --host 127.0.0.1 --port 8080
+
+# Terminal 2: Durable Background Worker
 visionops worker
 ```
 
-Open **http://127.0.0.1:8080** in your browser (or interactive Swagger API docs at **http://127.0.0.1:8080/docs**).
+Open **http://127.0.0.1:8080** (built-in unified Documentation Portal at **http://127.0.0.1:8080/docs-portal/docs.html**; OpenAPI Swagger at **http://127.0.0.1:8080/docs**).
 
 ---
 
-## Python SDK Example
+## Key Capabilities (`V3.5`)
 
-```python
-from visionops.sdk.client import VisionOps
+| Module | What It Does |
+|---|---|
+| **Isolated Projects & Team RBAC** | Dedicated root folder per project, strict media/job/run isolation, opt-in local Accounts/JWT/API-Keys or Proxy SSO, and `Admin` / `Editor` / `Viewer` project permissions. |
+| **Dataset Catalog (1M+)** | SQLite WAL / PostgreSQL streaming media indexer with O(1) keyset pagination (`0.34 ms` @ 1M rows), lazy thumbnails, 720p video proxies, Zero-Copy S3/MinIO Virtual Mounts, and chunked batch transforms. |
+| **Dataset & Pipeline Versioning (VCS)** | Independent Train/Val/Test split versioning, composite snapshots, immutable Pipeline DAG versioning with 1-click rollback, **Git-Style VisionVCS** (CAS commits, branches, tags, COCO round-trip, Semantic IoU Diff, 3-way conflict resolution), and **Multi-Camera Synchronized Episodes**. |
+| **Embeddings & One-Shot Labeling (VLM)** | 2D PCA semantic cluster map, cosine similarity search, cross-split leakage matrix, and 3-stage **SAM Visual Exemplar Proposer → BYOM VLM Judge → RF-DETR/YOLO Student** pipeline. |
+| **Curation, Shards & Post-Training** | Content-addressed blob store (`ingest`/`fsck`/`gc`), sequential **WebDataset `.tar`** + Parquet/SQLite sharding (`1,745 MB/s`), motion-gated keyframes, SemDeDup coresets, deterministic **PII face/plate redaction** with SHA-256 receipts, weighted mixtures, **Multimodal SFT Packager & Hygiene Gate** (Qwen-VL/ShareGPT/LLaVA), **Blind Elo RLHF-V Arena** (TRL DPO/KTO/RM), **Verifiable RLVR / GRPO** builder, and Polars/FAISS/Ray scale accelerators. |
+| **Video & Image Studios** | Multi-video batch extraction (Every Nth or Target FPS, single-folder merge, fast JPG/PNG/WebP), synchronized **Side-by-Side Video Compare & Hard-Frame Extractor** with customizable failure classes, unbounded scrollable Image Grid with Prev/Next preview, and inverse-coordinate provenance transforms. |
+| **Dataset & QC** | Anti-leakage source-grouped splits, Laplacian Blur QC, **Dataset Doctor** (CSV/JSON/XML export), Visual Similarity Search (CSV/JSON/Folder export), and SQL Metadata Export. |
+| **Auto Segment, Depth & Detect** | **SAM 2 / SAM 3 / DINOv3+SAM 2** polygon segmentation, **Depth Anything V2 (Relative & Metric)** 16-bit depth + 5 colormaps, and **Grounding DINO / RT-DETR-Large** bounding-box detection across Images or Videos with Save-Frames toggle and COCO/YOLO/Label Studio exports. |
+| **Live Inference & Metrics** | Run custom checkpoints (`.pt`, `.onnx`, `.torchscript`, `.tflite`, `.mlpackage`, HF Depth) + YAML class maps across 7 vision tasks with visual overlays, run history, interactive **Plotly** latency/FPS/confidence dashboards, and zero silent fallback. |
+| **Model Evaluation & Safe RSI** | Multi-task evaluation across **Object Detection (TIDE + Safe Deterministic RSI)**, **Segmentation (mIoU/Dice)**, **Depth (AbsRel/RMSE/SILog/δ1–3)**, **Classification (Top-1/5, Macro-F1, Confusion Matrix)**, and **Post-Training Audits** (Label Noise, Slice Regression Matrix, Temporal Video Flicker, FP32 vs. INT8 Quantization Parity). |
+| **Conversion Studio** | Upfront conversion compatibility matrix for PyTorch / ONNX → ONNX / TorchScript / CoreML / TFLite / TensorRT plans with FP32/FP16/INT8 precision and automatic **ONNX Runtime** parity verification. |
+| **Agent, MCP & Integrations** | Native MCP tool server (`/api/v1/mcp/manifest`), 5 LLM providers (Ollama, vLLM, OpenAI, Gemini, Anthropic) with mandatory human dry-run approval gate, plus S3/MinIO, Label Studio push, MLflow sync, and SQL exports. |
 
-with VisionOps(base_url="http://127.0.0.1:8080") as client:
-    sources = client.video.list_sources()
-    job = client.video.extract_frames(
-        source_paths=[sources[0]["relative_path"]],
-        output_relative_dir="sdk_run_01",
-        mode="every_nth",
-        every_nth=10,
-        image_format="jpg",
-    )
-    result = job.wait()
-    print(result["result"])
-```
+---
 
-## CLI & Benchmarks
+## Unified `vision` CLI, Python SDK & CI Quality Gates
 
 ```bash
-# Run automated acceptance & security test suite
-pytest -v
+# Workspace health, accelerators & real-hardware benchmarks
+vision status
+vision accelerators
+vision benchmark --profile standard --markdown var/state/benchmarks/latest.md
 
-# Run reproducible stage-by-stage local benchmark
-visionops benchmark data/input/sample_10s_30fps.mp4 --warmup 1 --runs 3
+# Git-style VisionVCS workflow
+vision add ./data/output/coco128 --split train
+vision commit -m "Baseline curated train split"
+vision diff main exp/relabel
 
-# Standalone CLI extraction (no server required)
-visionops extract data/input/sample_10s_30fps.mp4 data/output/cli_run --mode every_nth --every-nth 10
+# Multimodal SFT / RLVR & headless CI exit-code gates (exit 0 = PASS, exit 2 = FAIL)
+vision sft export --from-vcs HEAD -o ./sft_out --format qwen_vl
+vision sft validate ./sft_out/train.jsonl --strict
+vision eval parity --fp32 fp32.json --quant int8.json --gt gt.json --max-f1-drop 0.02
+```
+
+```python
+from visionops.sdk import VisionOps
+
+# Works locally or against a Team Server using a Personal API Key (ocu_live_...)
+with VisionOps("http://127.0.0.1:8080", api_key="ocu_live_...") as client:
+    videos = client.video.list_sources()
+    job = client.video.extract_frames([videos[0]["relative_path"]], "frames_01", mode="fps", target_fps=2.0)
+    print(job.wait())
 ```
 
 ---
 
 ## Configuration (`.env`)
 
-Copy `.env.example` to `.env` to customize roots, ports, or database:
+Copy `.env.example` to `.env` to configure storage, database, or Team mode:
 
 | Variable | Default | Description |
 |---|---|---|
-| `VISIONOPS_HOST` | `127.0.0.1` | Bind host (keep localhost unless behind authenticated reverse proxy) |
-| `VISIONOPS_PORT` | `8080` | HTTP port for API & UI |
-| `VISIONOPS_INPUT_ROOT` | `./data/input` | Approved input media directory (or mounted NAS path) |
-| `VISIONOPS_OUTPUT_ROOT` | `./data/output` | Approved writable output directory |
-| `VISIONOPS_STATE_DIR` | `./var/state` | Local directory for SQLite DB & benchmark reports |
-| `VISIONOPS_DATABASE_URL` | *(SQLite)* | Optional PostgreSQL URL (`postgresql+psycopg://...`) |
-| `VISIONOPS_MAX_UPLOAD_BYTES` | `524288000` | Max streaming video upload size (500 MB default) |
+| `VISIONOPS_HOST` / `VISIONOPS_PORT` | `127.0.0.1` / `8080` | Server bind interface and port (`0.0.0.0` inside Docker) |
+| `VISIONOPS_SERVER_MODE` | `local` | `local`, `docker`, or `team` (auto-switches Browse to Docker-safe in-browser picker) |
+| `VISIONOPS_AUTH_MODE` | `off` | `off` (single-user), `local` (built-in accounts + JWT + API keys + RBAC), or `proxy` (SSO headers) |
+| `VISIONOPS_JWT_SECRET` | *(auto-generated)* | Secret for HS256 session tokens (set explicitly in production Team Docker deployments) |
+| `VISIONOPS_DATABASE_URL` | *(SQLite WAL)* | Optional PostgreSQL URL (`postgresql+psycopg://...`) — enabled automatically in `team-*` Docker profiles |
+| `VISIONOPS_INPUT_ROOT` / `OUTPUT_ROOT` | `./data/input` / `./data/output` | Approved media storage roots (or mounted NAS/NFS host volumes) |
+| `VISIONOPS_MODELS_DIR` | `./models` | Directory for downloaded foundation weights and uploaded checkpoints |
+| `HF_TOKEN` | *(unset)* | Optional Hugging Face token for gated models (`SAM 3`, `DINOv3`) |
 
 ---
 
-## Documentation & Project Health
+## Documentation & Deep Dives
 
-- **Medium Deep Dive:** [Inside VisionOps Studio: Building a Self-Hosted, MCP-Native Computer Vision Workspace with Safe Recursive Self-Improvement](https://medium.com/@nikhilfrancisgiji/inside-visionops-studio-building-a-self-hosted-mcp-native-computer-vision-workspace-with-safe-c1abae9925bb)
-- **User & Developer Docs:** [Getting Started](docs/getting-started.md) · [Workflows Guide](docs/workflows.md) · [Python SDK](docs/sdk.md) · [REST API & CLI](docs/api-and-cli.md)
-- **Architecture & Deep Dive:** [Architecture & Technical Deep Dive (Medium-Ready)](docs/ARCHITECTURE_AND_DEEP_DIVE.md) · [ARCHITECTURE.md](ARCHITECTURE.md) · [MODEL_COMPATIBILITY.md](MODEL_COMPATIBILITY.md) · [HARDWARE_COMPATIBILITY.md](HARDWARE_COMPATIBILITY.md) · [KNOWN_LIMITATIONS.md](KNOWN_LIMITATIONS.md)
-- **Security & Governance:** [SECURITY.md](SECURITY.md) · [THREAT_MODEL.md](THREAT_MODEL.md) · [CONTRIBUTING.md](CONTRIBUTING.md) · [CHANGELOG.md](CHANGELOG.md)
-- **Roadmap:** [Engineering Feature Matrix](docs/engineering/FEATURE_MATRIX_BY_VERSION.md) · [Product Roadmap & Ship Criteria](docs/product/PRODUCT_ROADMAP_AND_SHIP_CRITERIA.md)
+- **Built-In Unified Docs Portal:** Open [website/docs.html](website/docs.html) locally or visit `/docs-portal/docs.html` on any running OcuCycle server (22 complete product + API/SDK/CLI guides with `⌘K` search).
+- **Medium Architecture Deep Dive:** [Inside VisionOps Studio: Building a Self-Hosted, MCP-Native Computer Vision Workspace with Safe Recursive Self-Improvement](https://medium.com/@nikhilfrancisgiji/inside-visionops-studio-building-a-self-hosted-mcp-native-computer-vision-workspace-with-safe-c1abae9925bb)
+- **Markdown Guides:** [Getting Started](docs/getting-started.md) · [Workflows Guide](docs/workflows.md) · [Python SDK](docs/sdk.md) · [REST API & CLI](docs/api-and-cli.md) · [Architecture Deep Dive](docs/ARCHITECTURE_AND_DEEP_DIVE.md)
+- **Governance & Specs:** [SECURITY.md](SECURITY.md) · [THREAT_MODEL.md](THREAT_MODEL.md) · [CONTRIBUTING.md](CONTRIBUTING.md) · [CHANGELOG.md](CHANGELOG.md)
+
+---
 
 ## Auto-Labeling Models & Citations
 
-VisionOps Studio integrates open-source foundation models for inference-only auto-labeling and diagnostics. **No model weights are packaged in this repository or its release binaries**; weights are downloaded directly from their official upstream repositories subject to each model's respective license:
+OcuCycle integrates open-source foundation models for inference-only auto-labeling and diagnostics. **No model weights are packaged in this repository or its Docker images**; weights are downloaded directly from their official upstream repositories subject to each model's respective license:
 
 | Studio | Model / Method | Upstream Checkpoint / Repo | Citation | License |
 |---|---|---|---|---|
@@ -192,8 +215,8 @@ VisionOps Studio integrates open-source foundation models for inference-only aut
 | **Auto Segment** *(Optional · Gated)* | **DINOv3** (ViT-L/16) | [`facebook/dinov3-vitl16-pretrain-lvd1689m`](https://huggingface.co/facebook/dinov3-vitl16-pretrain-lvd1689m) | Meta AI *(requires Hugging Face access approval & `HF_TOKEN`)* | Upstream Meta License |
 | **Auto Depth & Live Depth** | **Depth Anything V2** (Small Relative & Metric Large) | [`depth-anything/Depth-Anything-V2-Small-hf`](https://huggingface.co/depth-anything/Depth-Anything-V2-Small-hf) · [`Depth-Anything-V2-Metric-Outdoor-Large-hf`](https://huggingface.co/depth-anything/Depth-Anything-V2-Metric-Outdoor-Large-hf) | Yang et al., *"Depth Anything V2"*, NeurIPS 2024 | Apache-2.0 *(Small)* / CC-BY-NC-4.0 *(Large/Metric — check upstream card)* |
 | **Auto Detect** | **Grounding DINO** (Tiny) | [`IDEA-Research/grounding-dino-tiny`](https://huggingface.co/IDEA-Research/grounding-dino-tiny) | Liu et al., *"Grounding DINO: Marrying DINO with Grounded Pre-Training for Open-Set Object Detection"*, ECCV 2024 | Apache-2.0 |
-| **Auto Detect** | **RT-DETR** (Large) | [`ultralytics/assets` (`rtdetr-l.pt`)](https://github.com/ultralytics/assets) | Zhao et al., *"DETRs Beat YOLOs on Real-time Object Detection"*, CVPR 2024 | Apache-2.0 *(weights via Ultralytics runtime — verify AGPL/commercial terms)* |
-| **Model Evaluation & Self-Optimizer** | **TIDE** Error Diagnostics | [TIDE Methodology](https://arxiv.org/abs/2008.08115) | Bolya et al., *"TIDE: A General Toolbox for Identifying Object Detection Errors"*, ECCV 2020 | MIT |
+| **Auto Detect** | **RT-DETR** (R50VD) | [`PekingU/rtdetr_r50vd`](https://huggingface.co/PekingU/rtdetr_r50vd) | Zhao et al., *"DETRs Beat YOLOs on Real-time Object Detection"*, CVPR 2024 | Apache-2.0 |
+| **Model Evaluation & Safe RSI** | **TIDE** Error Diagnostics | [TIDE Methodology](https://arxiv.org/abs/2008.08115) | Bolya et al., *"TIDE: A General Toolbox for Identifying Object Detection Errors"*, ECCV 2020 | MIT |
 
 ## License
 
