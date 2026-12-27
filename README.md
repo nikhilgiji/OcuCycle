@@ -1,4 +1,5 @@
-# OcuCycle â€” End-to-End VisionOps Studio
+# OcuCycle
+### End-to-End VisionOps Studio
 
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 [![Documentation](https://img.shields.io/badge/Docs-Built--In_%2B_ReadTheDocs-indigo.svg)](https://visionops-studio.readthedocs.io/en/latest/)
@@ -28,8 +29,8 @@ OcuCycle V3.5 is distributed exclusively through **two clean, reliable paths** â
 
 #### CPU Profile (macOS, Linux, Windows Docker Desktop)
 ```bash
-git clone https://github.com/nikhilgiji/VisionOps-Studio.git
-cd VisionOps-Studio
+git clone https://github.com/nikhilgiji/OcuCycle.git
+cd OcuCycle
 
 # Build & launch OcuCycle Studio + Built-In Docs Portal on http://127.0.0.1:8080
 docker compose -f docker/docker-compose.yml --profile cpu up --build
@@ -96,8 +97,8 @@ docker compose -f docker/docker-compose.yml --profile team-cpu up --build
 **Prerequisites:** Python 3.12+, Node.js 20+, and `ffmpeg`/`ffprobe` (`brew install ffmpeg` or `apt install ffmpeg`).
 
 ```bash
-git clone https://github.com/nikhilgiji/VisionOps-Studio.git
-cd VisionOps-Studio
+git clone https://github.com/nikhilgiji/OcuCycle.git
+cd OcuCycle
 
 # 1. Create virtualenv & install core + AI + scale extras
 python3 -m venv .venv
