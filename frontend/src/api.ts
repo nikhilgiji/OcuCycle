@@ -7,6 +7,80 @@ export interface MediaEntry {
   extension: string;
 }
 
+export interface V3Project {
+  id: string;
+  slug: string;
+  name: string;
+  description: string;
+  root_dir?: string;
+  input_root_path: string;
+  output_root_path: string;
+  artifacts_root_path: string;
+  is_default: boolean;
+  image_count: number;
+  video_count: number;
+  jobs_count?: number;
+  inference_runs_count?: number;
+  total_bytes: number;
+  created_at: string | null;
+}
+
+export interface V3CatalogAsset {
+  id: number;
+  project_id: string;
+  root_alias: string;
+  media_type: 'image' | 'video';
+  relative_path: string;
+  parent_dir: string;
+  name: string;
+  extension: string;
+  size_bytes: number;
+  mtime: number;
+  mtime_ns: number;
+  width: number | null;
+  height: number | null;
+  duration_seconds: number | null;
+  avg_fps: number | null;
+  codec: string | null;
+  nb_frames: number | null;
+  metadata_cached: boolean;
+}
+
+export interface V3CatalogPage {
+  project_id: string;
+  root_alias: string;
+  media_type: string;
+  sort_by: string;
+  count: number;
+  total_matching: number | null;
+  has_more: boolean;
+  next_cursor: string | null;
+  query_ms: number;
+  items: V3CatalogAsset[];
+}
+
+export interface V3CatalogStats {
+  catalog: {
+    project_id: string;
+    total_assets: number;
+    total_images: number;
+    total_videos: number;
+    total_bytes: number;
+    metadata_cached_count: number;
+  };
+  cache: {
+    thumbnail_files: number;
+    thumbnail_bytes: number;
+    poster_files: number;
+    poster_bytes: number;
+    proxy_files: number;
+    proxy_bytes: number;
+    total_cache_bytes: number;
+    max_thumb_bytes: number;
+    max_proxy_bytes: number;
+  };
+}
+
 export interface VideoMetadata {
   width: number | null;
   height: number | null;
@@ -39,8 +113,33 @@ export interface JobRecord {
   completed_at: string | null;
 }
 
+let _activeProjectId = (() => {
+  try {
+    return window.localStorage.getItem('visionops-active-project') || 'default';
+  } catch {
+    return 'default';
+  }
+})();
+
+export function getApiActiveProject(): string {
+  return _activeProjectId;
+}
+
+export function setApiActiveProject(projectId: string): void {
+  _activeProjectId = (projectId || 'default').trim() || 'default';
+  try {
+    window.localStorage.setItem('visionops-active-project', _activeProjectId);
+  } catch {
+    // ignore storage errors
+  }
+}
+
 async function req<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(url, init);
+  const headers = new Headers(init?.headers || {});
+  if (!headers.has('X-VisionOps-Project')) {
+    headers.set('X-VisionOps-Project', _activeProjectId);
+  }
+  const res = await fetch(url, { credentials: 'same-origin', ...init, headers });
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
     throw new Error(body.detail || `Request failed (${res.status})`);
@@ -49,6 +148,8 @@ async function req<T>(url: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
+  mediaPreviewUrl: (rootAlias: string, relativePath: string, projectId?: string) =>
+    `/api/v1/media/preview?project_id=${encodeURIComponent(projectId || _activeProjectId)}&root_alias=${encodeURIComponent(rootAlias)}&relative_path=${encodeURIComponent(relativePath)}`,
   ready: () => req<{ ready: boolean; ffmpeg_available: boolean; roots_mounted: boolean }>('/api/v1/health/ready'),
   devices: () => req<{ gpu_available: boolean; mode: string; note: string }>('/api/v1/devices'),
   sources: (relativeDir = '', rootAlias: 'input' | 'output' = 'input') =>
@@ -58,6 +159,7 @@ export const api = {
   uploadVideo: async (file: File) => {
     const res = await fetch(`/api/v1/videos/uploads?filename=${encodeURIComponent(file.name)}`, {
       method: 'POST',
+      headers: { 'X-VisionOps-Project': _activeProjectId },
       body: file,
     });
     if (!res.ok) {
@@ -66,9 +168,24 @@ export const api = {
     }
     return res.json() as Promise<{ root_alias: string; relative_path: string; size_bytes: number }>;
   },
-  images: (rootAlias: 'output' | 'input' = 'output', relativeDir?: string) =>
-    req<{ count: number; items: MediaEntry[] }>(
-      `/api/v1/images?root_alias=${rootAlias}${relativeDir ? `&relative_dir=${encodeURIComponent(relativeDir)}` : ''}`
+  uploadImage: async (file: File, subDir = 'uploads_images') => {
+    const res = await fetch(
+      `/api/v1/images/uploads?filename=${encodeURIComponent(file.name)}&sub_dir=${encodeURIComponent(subDir)}`,
+      {
+        method: 'POST',
+        headers: { 'X-VisionOps-Project': _activeProjectId },
+        body: file,
+      }
+    );
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      throw new Error(body.detail || `Image upload failed (${res.status})`);
+    }
+    return res.json() as Promise<{ root_alias: string; relative_path: string; size_bytes: number }>;
+  },
+  images: (rootAlias: 'output' | 'input' = 'output', relativeDir?: string, limit = 2000, offset = 0) =>
+    req<{ count: number; total_count?: number; offset?: number; has_more?: boolean; items: MediaEntry[] }>(
+      `/api/v1/images?root_alias=${rootAlias}&limit=${limit}&offset=${offset}${relativeDir ? `&relative_dir=${encodeURIComponent(relativeDir)}` : ''}`
     ),
   probe: (relative_path: string) =>
     req<{ metadata: VideoMetadata }>('/api/v1/videos/probe', {
@@ -166,6 +283,13 @@ export const api = {
         tensorrt_available: boolean;
         cuda_available: boolean;
       };
+      supported_matrix?: {
+        source_ext: string;
+        model_family: string;
+        supported_targets: string[];
+        supported_precisions: string[];
+        notes: string;
+      }[];
     }>('/api/v1/conversion/capabilities'),
   convertModel: (payload: Record<string, unknown>) =>
     req<{ source_model: string; target_format: string; output_path: string; size_mb: number; onnxruntime_verified: boolean }>(
@@ -225,6 +349,22 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     }),
+  exportSimilarMatches: (payload: {
+    input_root_alias?: string;
+    output_relative_dir: string;
+    matches: Record<string, unknown>[];
+    copy_images?: boolean;
+  }) =>
+    req<{
+      output_dir: string;
+      matches_exported: number;
+      images_copied: number;
+      files: { json: string; csv: string; xml: string };
+    }>('/api/v1/search/similar/export', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
   sqlExport: (payload: Record<string, unknown>) =>
     req<{ target: string; written: Record<string, number> }>('/api/v1/sql/export-manifest', {
       method: 'POST',
@@ -244,16 +384,143 @@ export const api = {
       body: JSON.stringify(payload),
     }),
   pickFolder: (title?: string) =>
-    req<{ path: string; cancelled: boolean }>('/api/v1/system/pick-folder', {
+    req<{ path: string; cancelled: boolean; native_unavailable?: boolean }>('/api/v1/system/pick-folder', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ title: title || 'Select Folder' }),
     }),
   pickFile: (title?: string) =>
-    req<{ path: string; cancelled: boolean }>('/api/v1/system/pick-file', {
+    req<{ path: string; cancelled: boolean; native_unavailable?: boolean }>('/api/v1/system/pick-file', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ title: title || 'Select Image File' }),
+    }),
+  browseServerFs: (root = 'output', rel = '', includeFiles = false) =>
+    req<{
+      root: string;
+      current_rel: string;
+      current_abs: string;
+      parent_rel: string | null;
+      native_picker_available: boolean;
+      roots: { id: string; path: string }[];
+      dirs: { name: string; rel_path: string; abs_path: string }[];
+      files: { name: string; rel_path: string; abs_path: string; size_bytes: number }[];
+    }>(
+      `/api/v1/system/browse-fs?root=${encodeURIComponent(root)}&rel=${encodeURIComponent(rel)}&include_files=${includeFiles ? 'true' : 'false'}`
+    ),
+  mkdirServerFs: (root: string, rel: string, name: string) =>
+    req<{ created: boolean; rel_path: string; abs_path: string }>('/api/v1/system/mkdir', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ root, rel, name }),
+    }),
+  // Team Auth, Project RBAC & Personal API Keys (V3.5)
+  authStatus: () =>
+    req<{
+      auth_mode: 'off' | 'local' | 'proxy';
+      server_mode: 'local' | 'docker' | 'team' | string;
+      initialized: boolean;
+      user_count: number;
+      requires_login: boolean;
+      user: {
+        id: string;
+        username: string;
+        email: string;
+        display_name: string;
+        global_role: 'admin' | 'member';
+        is_active: boolean;
+      } | null;
+      project_roles: Record<string, 'admin' | 'editor' | 'viewer'>;
+    }>('/api/v1/auth/status'),
+  authBootstrap: (payload: { username: string; email: string; display_name?: string; password: string }) =>
+    req<{ user: Record<string, unknown>; token: string }>('/api/v1/auth/bootstrap', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  authLogin: (payload: { identifier: string; password: string }) =>
+    req<{ user: Record<string, unknown>; token: string }>('/api/v1/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  authLogout: () => req<{ ok: boolean }>('/api/v1/auth/logout', { method: 'POST' }),
+  authListUsers: () =>
+    req<{
+      count: number;
+      items: {
+        id: string;
+        username: string;
+        email: string;
+        display_name: string;
+        global_role: 'admin' | 'member';
+        is_active: boolean;
+        created_at: string | null;
+      }[];
+    }>('/api/v1/auth/users'),
+  authCreateUser: (payload: {
+    username: string;
+    email: string;
+    display_name?: string;
+    password: string;
+    global_role: 'admin' | 'member';
+  }) =>
+    req<{ user: Record<string, unknown> }>('/api/v1/auth/users', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  authUpdateUser: (userId: string, payload: { global_role?: 'admin' | 'member'; is_active?: boolean }) =>
+    req<{ user: Record<string, unknown> }>(`/api/v1/auth/users/${encodeURIComponent(userId)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  authListApiKeys: () =>
+    req<{
+      count: number;
+      items: {
+        id: string;
+        name: string;
+        key_prefix: string;
+        scopes: string;
+        created_at: string | null;
+        last_used_at: string | null;
+        active: boolean;
+      }[];
+    }>('/api/v1/auth/api-keys'),
+  authCreateApiKey: (name: string, scopes: 'all' | 'read' = 'all') =>
+    req<{ api_key: { id: string; name: string; key_prefix: string; secret: string; scopes: string } }>('/api/v1/auth/api-keys', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name, scopes }),
+    }),
+  authRevokeApiKey: (keyId: string) =>
+    req<{ revoked: boolean }>(`/api/v1/auth/api-keys/${encodeURIComponent(keyId)}`, { method: 'DELETE' }),
+  listProjectMembers: (projectId: string) =>
+    req<{
+      project_id: string;
+      count: number;
+      items: {
+        project_id: string;
+        user_id: string;
+        username: string;
+        email: string;
+        display_name: string;
+        global_role: string;
+        role: 'admin' | 'editor' | 'viewer';
+        added_by: string;
+      }[];
+    }>(`/api/v1/v3/projects/${encodeURIComponent(projectId)}/members`),
+  assignProjectMember: (projectId: string, userId: string, role: 'admin' | 'editor' | 'viewer') =>
+    req<{ member: Record<string, unknown> }>(`/api/v1/v3/projects/${encodeURIComponent(projectId)}/members`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ user_id: userId, role }),
+    }),
+  removeProjectMember: (projectId: string, userId: string) =>
+    req<{ removed: boolean }>(`/api/v1/v3/projects/${encodeURIComponent(projectId)}/members/${encodeURIComponent(userId)}`, {
+      method: 'DELETE',
     }),
   depthModels: () =>
     req<{ models: { model_id: string; display_name: string; depth_type: string; available: boolean; unavailable_reason: string | null }[] }>('/api/v1/depth/models'),
@@ -297,6 +564,46 @@ export const api = {
     }),
   evaluateTide: (payload: Record<string, unknown>) =>
     req<{ precision: number; recall: number; counts: Record<string, number> }>('/api/v1/evaluation/tide', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  evaluateSegmentation: (payload: Record<string, unknown>) =>
+    req<{
+      task: string;
+      samples_evaluated: number;
+      total_pixels: number;
+      summary: { mIoU: number; mean_dice: number; pixel_accuracy: number; frequency_weighted_iou: number };
+      per_class: { class_id: number; class_name: string; iou: number; dice: number; precision: number; recall: number; support_pixels: number }[];
+      recommendations: string[];
+    }>('/api/v1/evaluation/segmentation', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  evaluateDepth: (payload: Record<string, unknown>) =>
+    req<{
+      task: string;
+      samples_evaluated: number;
+      align_scale: boolean;
+      summary: { abs_rel: number; sq_rel: number; rmse: number; rmse_log: number; silog: number; delta1: number; delta2: number; delta3: number };
+      per_sample: { sample_id: string; valid_pixels: number; median_scale_applied: number; abs_rel: number; rmse: number; delta1: number }[];
+      recommendations: string[];
+    }>('/api/v1/evaluation/depth', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  evaluateClassification: (payload: Record<string, unknown>) =>
+    req<{
+      task: string;
+      samples_evaluated: number;
+      summary: { top1_accuracy: number; top5_accuracy: number; macro_precision: number; macro_recall: number; macro_f1: number; weighted_f1: number };
+      per_class: { label: string; tp: number; fp: number; fn: number; precision: number; recall: number; f1: number; support: number }[];
+      confusion_matrix: { labels: string[]; matrix: number[][] };
+      misclassified_samples: { sample_id: string; gt_label: string; pred_label: string; confidence: number | null }[];
+      recommendations: string[];
+    }>('/api/v1/evaluation/classification', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
@@ -527,4 +834,568 @@ export const api = {
       '/api/v1/integrations/mlflow/push',
       { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) }
     ),
+
+  // V3.0 Multi-Project & Million-Scale Catalog APIs
+  v3Projects: () => req<{ count: number; items: V3Project[] }>('/api/v1/v3/projects'),
+  v3CreateProject: (payload: { name: string; slug?: string; description?: string; root_dir?: string }) =>
+    req<{ project: V3Project }>('/api/v1/v3/projects', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  v3DeleteProject: (projectId: string) =>
+    req<{ deleted: boolean; project_id: string }>(`/api/v1/v3/projects/${encodeURIComponent(projectId)}`, {
+      method: 'DELETE',
+    }),
+  v3CatalogScan: (payload: {
+    project_id?: string;
+    root_alias?: string;
+    media_type?: 'image' | 'video' | 'all';
+    relative_dir?: string;
+    background?: boolean;
+  }) =>
+    req<{
+      mode: 'sync' | 'background';
+      scan?: {
+        scan_id: string;
+        files_scanned: number;
+        files_added: number;
+        files_updated: number;
+        files_removed: number;
+        elapsed_seconds: number;
+        rate_files_per_sec: number;
+      };
+      job?: JobRecord;
+    }>('/api/v1/v3/catalog/scan', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  v3CatalogAssets: (params: {
+    project_id?: string;
+    root_alias?: string;
+    media_type?: 'image' | 'video' | 'all';
+    parent_dir?: string;
+    q?: string;
+    sort_by?: 'id_asc' | 'mtime_desc' | 'size_desc' | 'name_asc';
+    cursor?: string | null;
+    limit?: number;
+    auto_scan_if_empty?: boolean;
+  }) => {
+    const qs = new URLSearchParams();
+    if (params.project_id) qs.set('project_id', params.project_id);
+    if (params.root_alias) qs.set('root_alias', params.root_alias);
+    if (params.media_type) qs.set('media_type', params.media_type);
+    if (params.parent_dir) qs.set('parent_dir', params.parent_dir);
+    if (params.q) qs.set('q', params.q);
+    if (params.sort_by) qs.set('sort_by', params.sort_by);
+    if (params.cursor) qs.set('cursor', params.cursor);
+    if (params.limit) qs.set('limit', String(params.limit));
+    if (params.auto_scan_if_empty) qs.set('auto_scan_if_empty', 'true');
+    return req<V3CatalogPage>(`/api/v1/v3/catalog/assets?${qs.toString()}`);
+  },
+  v3CatalogFolders: (projectId = 'default', rootAlias = 'output', mediaType: 'image' | 'video' | 'all' = 'image') =>
+    req<{ count: number; items: { folder: string; relative_dir: string; count: number; total_bytes: number }[] }>(
+      `/api/v1/v3/catalog/folders?project_id=${encodeURIComponent(projectId)}&root_alias=${encodeURIComponent(rootAlias)}&media_type=${mediaType}`
+    ),
+  v3CatalogStats: (projectId = 'default') =>
+    req<V3CatalogStats>(`/api/v1/v3/catalog/stats?project_id=${encodeURIComponent(projectId)}`),
+  v3CatalogBatchTransform: (payload: Record<string, unknown>) =>
+    req<{ created: boolean; matched_total: number; job: JobRecord }>('/api/v1/v3/catalog/jobs/batch-transform', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Idempotency-Key': crypto.randomUUID() },
+      body: JSON.stringify(payload),
+    }),
+  v3CatalogBatchExtract: (payload: Record<string, unknown>) =>
+    req<{ created: boolean; matched_total: number; job: JobRecord }>('/api/v1/v3/catalog/jobs/batch-extract', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Idempotency-Key': crypto.randomUUID() },
+      body: JSON.stringify(payload),
+    }),
+  v3ProbeVideoCached: (payload: { project_id?: string; root_alias?: string; relative_path: string; force_refresh?: boolean }) =>
+    req<{ cache_hit: boolean; metadata: VideoMetadata }>('/api/v1/v3/videos/probe-cached', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  v3ThumbnailUrl: (rootAlias: string, relativePath: string, projectId = 'default', w = 320) =>
+    `/api/v1/media/thumbnail?project_id=${encodeURIComponent(projectId)}&root_alias=${encodeURIComponent(rootAlias)}&relative_path=${encodeURIComponent(relativePath)}&w=${w}`,
+  v3PosterUrl: (rootAlias: string, relativePath: string, projectId = 'default', w = 360) =>
+    `/api/v1/media/poster?project_id=${encodeURIComponent(projectId)}&root_alias=${encodeURIComponent(rootAlias)}&relative_path=${encodeURIComponent(relativePath)}&w=${w}`,
+  v3ProxyUrl: (rootAlias: string, relativePath: string, projectId = 'default', maxHeight = 720) =>
+    `/api/v1/media/proxy?project_id=${encodeURIComponent(projectId)}&root_alias=${encodeURIComponent(rootAlias)}&relative_path=${encodeURIComponent(relativePath)}&max_height=${maxHeight}`,
+
+  // V3.0 Phase 3B: Dataset Versioning & Pipeline Versioning
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  v3Datasets: (projectId = 'default') =>
+    req<{ count: number; items: Record<string, any>[] }>(`/api/v1/v3/datasets?project_id=${encodeURIComponent(projectId)}`),
+  v3CreateDataset: (payload: { project_id: string; name: string; description?: string }) =>
+    req<{ dataset: Record<string, any> }>('/api/v1/v3/datasets', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  v3DatasetDetail: (datasetId: string) =>
+    req<{
+      dataset: Record<string, any>;
+      split_versions: Record<string, any>[];
+      snapshots: Record<string, any>[];
+    }>(`/api/v1/v3/datasets/${encodeURIComponent(datasetId)}`),
+  v3CreateSplitVersion: (datasetId: string, payload: Record<string, unknown>) =>
+    req<{ split_version: Record<string, any> }>(`/api/v1/v3/datasets/${encodeURIComponent(datasetId)}/splits`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  v3PartitionDataset: (datasetId: string, payload: Record<string, unknown>) =>
+    req<{ splits: Record<string, any>; snapshot: Record<string, any> | null }>(
+      `/api/v1/v3/datasets/${encodeURIComponent(datasetId)}/partition`,
+      { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) }
+    ),
+  v3DiffSplits: (fromId: string, toId: string) =>
+    req<{
+      summary: { added_count: number; removed_count: number; modified_count: number; unchanged_count: number };
+      samples: { added: string[]; removed: string[]; modified: string[] };
+    }>(`/api/v1/v3/splits/diff?from_version_id=${encodeURIComponent(fromId)}&to_version_id=${encodeURIComponent(toId)}`),
+  v3CreateSnapshot: (datasetId: string, payload: { tag: string; notes?: string }) =>
+    req<{ snapshot: Record<string, any> }>(`/api/v1/v3/datasets/${encodeURIComponent(datasetId)}/snapshots`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  v3ExportSnapshot: (snapshotId: string, output_relative_dir: string) =>
+    req<{ manifest_file: string; total_items: number; output_dir: string }>(
+      `/api/v1/v3/snapshots/${encodeURIComponent(snapshotId)}/export`,
+      { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ output_relative_dir }) }
+    ),
+
+  v3Pipelines: (projectId = 'default') =>
+    req<{ count: number; items: Record<string, any>[] }>(`/api/v1/v3/pipelines?project_id=${encodeURIComponent(projectId)}`),
+  v3CreatePipelineVersion: (payload: Record<string, unknown>) =>
+    req<{ pipeline: Record<string, any>; version: Record<string, any> }>('/api/v1/v3/pipelines', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  v3PipelineVersions: (pipelineId: string) =>
+    req<{ count: number; items: Record<string, any>[] }>(`/api/v1/v3/pipelines/${encodeURIComponent(pipelineId)}/versions`),
+  v3DiffPipelineVersions: (fromId: string, toId: string) =>
+    req<{
+      spec_changed: boolean;
+      stage_changes: { stage_index: number; before: unknown; after: unknown }[];
+      config_changes: Record<string, { before: unknown; after: unknown }>;
+    }>(`/api/v1/v3/pipelines/versions/diff?from_version_id=${encodeURIComponent(fromId)}&to_version_id=${encodeURIComponent(toId)}`),
+  v3RollbackPipeline: (pipelineId: string, target_version_number: number) =>
+    req<{ rolled_back: boolean; active_version: Record<string, any> }>(
+      `/api/v1/v3/pipelines/${encodeURIComponent(pipelineId)}/rollback`,
+      { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ target_version_number }) }
+    ),
+  v3PipelineRuns: (pipelineId: string) =>
+    req<{ count: number; items: Record<string, any>[] }>(`/api/v1/v3/pipelines/${encodeURIComponent(pipelineId)}/runs`),
+  v3ExecutePipeline: (pipelineId: string, payload: Record<string, unknown>) =>
+    req<{ run: Record<string, any>; version: Record<string, any> }>(
+      `/api/v1/v3/pipelines/${encodeURIComponent(pipelineId)}/execute`,
+      { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) }
+    ),
+
+  // V3.0 Phase 3C: Embedding Similarity, Leakage & One-Shot VLM Pipeline
+  v3SimilarityBackends: () =>
+    req<{ embedders: { embedder_id: string; display_name: string; dim: number; available: boolean; unavailable_reason: string | null }[] }>(
+      '/api/v1/v3/similarity/backends'
+    ),
+  v3SimilarityIndex: (payload: Record<string, unknown>) =>
+    req<{ mode: string; index?: Record<string, unknown>; job?: JobRecord }>('/api/v1/v3/similarity/index', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  v3SimilaritySearch: (payload: Record<string, unknown>) =>
+    req<{
+      vectors_searched: number;
+      search_ms: number;
+      results: { id: number; root_alias: string; relative_path: string; cosine_similarity: number }[];
+    }>('/api/v1/v3/similarity/search', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  v3SimilarityDuplicates: (payload: Record<string, unknown>) =>
+    req<{
+      vectors_analyzed: number;
+      exact_duplicate_groups_count: number;
+      near_duplicate_groups_count: number;
+      exact_duplicate_clusters: { sha256: string; count: number; members: { root_alias: string; relative_path: string }[] }[];
+      near_duplicate_clusters: { cluster_id: string; size: number; mean_similarity: number; is_exact_only: boolean; members: { root_alias: string; relative_path: string }[] }[];
+    }>('/api/v1/v3/similarity/duplicates', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  v3SimilarityLeakage: (payload: { snapshot_id: string; embedder_id?: string; near_threshold?: number }) =>
+    req<{
+      has_leakage: boolean;
+      total_leak_pairs: number;
+      matrix: Record<string, { split_a: string; split_b: string; exact_leak_count: number; near_leak_count: number; total_leak_pairs: number; severity: string }>;
+      top_leaking_pairs: { pair: string; type: string; cosine_similarity: number; split_a: string; path_a: string; split_b: string; path_b: string }[];
+    }>('/api/v1/v3/similarity/leakage', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  v3SimilarityScatter: (projectId = 'default', embedderId = 'visionops-spatial-v1', limit = 300) =>
+    req<{ count: number; points: { id: number; root_alias: string; relative_path: string; folder: string; x: number; y: number }[] }>(
+      `/api/v1/v3/similarity/scatter?project_id=${encodeURIComponent(projectId)}&embedder_id=${encodeURIComponent(embedderId)}&limit=${limit}`
+    ),
+  v3OneShotCapabilities: () =>
+    req<{
+      proposers: { id: string; display_name: string; available: boolean; unavailable_reason: string | null }[];
+      judges: { id: string; display_name: string; available: boolean }[];
+      student_export_formats: string[];
+    }>('/api/v1/v3/autolabel/oneshot/capabilities'),
+  v3OneShotRun: (payload: Record<string, unknown>) =>
+    req<{
+      images_processed: number;
+      total_proposed: number;
+      total_accepted: number;
+      total_rejected: number;
+      precision_filter_ratio: number;
+      elapsed_seconds: number;
+      rfdetr_export: { output_dir: string; manifest_file: string; total_verified_boxes: number; splits: Record<string, { images: number; annotations: number }> } | null;
+      items: {
+        relative_path: string;
+        target_root_alias?: string;
+        width: number;
+        height: number;
+        proposed_count: number;
+        accepted_count: number;
+        rejected_count: number;
+        audit_overlay_relative_path: string;
+        candidates: { candidate_id: number; label: string; box_xyxy: [number, number, number, number]; proposer_score: number; exemplar_similarity: number; verdict: string; judge_reason: string }[];
+      }[];
+    }>('/api/v1/v3/autolabel/oneshot/run', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  v3OneShotExportReviewed: (payload: Record<string, unknown>) =>
+    req<{
+      project_id: string;
+      reviewed_images: number;
+      total_approved_boxes: number;
+      rfdetr_export: { output_dir: string; manifest_file: string; total_verified_boxes: number; splits: Record<string, { images: number; annotations: number }> };
+    }>('/api/v1/v3/autolabel/oneshot/export-reviewed', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+
+  // V3.0 Virtual S3 / MinIO Cloud Catalog Mounts
+  v3CloudMounts: (projectId = 'default') =>
+    req<{
+      count: number;
+      items: {
+        id: string;
+        project_id: string;
+        alias: string;
+        root_alias: string;
+        provider: string;
+        bucket: string;
+        prefix: string;
+        endpoint_url: string;
+        region_name: string;
+        local_mirror_dir: string | null;
+        last_scanned_at: string | null;
+        created_at: string | null;
+      }[];
+    }>(`/api/v1/v3/cloud/mounts?project_id=${encodeURIComponent(projectId)}`),
+  v3CreateCloudMount: (payload: Record<string, unknown>) =>
+    req<{ mount: Record<string, any> }>('/api/v1/v3/cloud/mounts', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  v3DeleteCloudMount: (mountId: string) =>
+    req<{ deleted: boolean; mount_id: string }>(`/api/v1/v3/cloud/mounts/${encodeURIComponent(mountId)}`, {
+      method: 'DELETE',
+    }),
+  v3ScanCloudMount: (mountId: string, payload: Record<string, unknown> = {}) =>
+    req<{ scan: Record<string, any> }>(`/api/v1/v3/cloud/mounts/${encodeURIComponent(mountId)}/scan`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+
+  // Direct MCP Tool Invocation (V3 MCP Server Bridge)
+  mcpCall: (payload: { tool: string; arguments?: Record<string, unknown>; approve?: boolean }) =>
+    req<{ tool: string; status: string; result: Record<string, any> }>('/api/v1/mcp/call', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+
+  // V3.5 Frontier Lab & VisionVCS Shard Engine
+  v3BlobsIngest: (payload: Record<string, unknown>) =>
+    req<Record<string, any>>('/api/v1/v3/frontier/blobs/ingest', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  v3BlobsFsck: (projectId = 'default') =>
+    req<Record<string, any>>(`/api/v1/v3/frontier/blobs/fsck?project_id=${encodeURIComponent(projectId)}`),
+  v3BlobsGc: (project_id: string, dry_run = true) =>
+    req<Record<string, any>>('/api/v1/v3/frontier/blobs/gc', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ project_id, dry_run }),
+    }),
+  v3ExportShards: (payload: Record<string, unknown>) =>
+    req<Record<string, any>>('/api/v1/v3/frontier/shards/export', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  v3MotionKeyframes: (payload: Record<string, unknown>) =>
+    req<Record<string, any>>('/api/v1/v3/frontier/curation/motion-keyframes', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  v3SemDeDupCoreset: (payload: Record<string, unknown>) =>
+    req<Record<string, any>>('/api/v1/v3/frontier/curation/semdedup-coreset', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  v3EvalLabelNoise: (payload: Record<string, unknown>) =>
+    req<Record<string, any>>('/api/v1/v3/frontier/eval/label-noise', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  v3EvalSliceRegression: (payload: Record<string, unknown>) =>
+    req<Record<string, any>>('/api/v1/v3/frontier/eval/slice-regression', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  v3EvalTemporalFlicker: (payload: Record<string, unknown>) =>
+    req<Record<string, any>>('/api/v1/v3/frontier/eval/temporal-flicker', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  v3EvalQuantizationParity: (payload: Record<string, unknown>) =>
+    req<Record<string, any>>('/api/v1/v3/frontier/eval/quantization-parity', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  v3PiiRedact: (payload: Record<string, unknown>) =>
+    req<Record<string, any>>('/api/v1/v3/frontier/curation/pii-redact', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  v3MixturesList: (projectId = 'default') =>
+    req<{ project_id: string; count: number; items: Record<string, any>[] }>(
+      `/api/v1/v3/frontier/mixtures?project_id=${encodeURIComponent(projectId)}`
+    ),
+  v3MixturesCompose: (payload: Record<string, unknown>) =>
+    req<Record<string, any>>('/api/v1/v3/frontier/mixtures/compose', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  v3SliceHistograms: (payload: Record<string, unknown>) =>
+    req<Record<string, any>>('/api/v1/v3/frontier/curation/slice-histograms', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  v3ArenaList: (projectId = 'default') =>
+    req<Record<string, any>>(`/api/v1/v3/frontier/arena/preferences?project_id=${encodeURIComponent(projectId)}`),
+  v3ArenaVote: (payload: Record<string, unknown>) =>
+    req<Record<string, any>>('/api/v1/v3/frontier/arena/preferences', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  v3ArenaDelete: (prefId: string, projectId = 'default') =>
+    req<{ deleted: boolean; id: string }>(
+      `/api/v1/v3/frontier/arena/preferences/${encodeURIComponent(prefId)}?project_id=${encodeURIComponent(projectId)}`,
+      { method: 'DELETE' }
+    ),
+  v3ArenaExportDpo: (payload: Record<string, unknown>) =>
+    req<Record<string, any>>('/api/v1/v3/frontier/arena/export-dpo', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+
+  // V3.5 Wave 2: Git-Style VisionVCS & Multi-Camera Synchronized Episodes
+  v3VcsStatus: (projectId = 'default') =>
+    req<Record<string, any>>(`/api/v1/v3/vcs/status?project_id=${encodeURIComponent(projectId)}`),
+  v3VcsStageDir: (payload: Record<string, unknown>) =>
+    req<Record<string, any>>('/api/v1/v3/vcs/stage-dir', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  v3VcsStageSamples: (payload: Record<string, unknown>) =>
+    req<Record<string, any>>('/api/v1/v3/vcs/stage-samples', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  v3VcsCommit: (payload: Record<string, unknown>) =>
+    req<Record<string, any>>('/api/v1/v3/vcs/commit', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  v3VcsLog: (projectId = 'default', ref = 'HEAD', limit = 30) =>
+    req<{ ref: string; count: number; items: Record<string, any>[] }>(
+      `/api/v1/v3/vcs/log?project_id=${encodeURIComponent(projectId)}&ref=${encodeURIComponent(ref)}&limit=${limit}`
+    ),
+  v3VcsCreateBranch: (payload: { project_id: string; name: string; from_ref?: string }) =>
+    req<Record<string, any>>('/api/v1/v3/vcs/branches', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  v3VcsSwitchBranch: (payload: { project_id: string; name: string }) =>
+    req<Record<string, any>>('/api/v1/v3/vcs/branches/switch', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  v3VcsTags: (projectId = 'default') =>
+    req<{ count: number; items: Record<string, any>[] }>(`/api/v1/v3/vcs/tags?project_id=${encodeURIComponent(projectId)}`),
+  v3VcsCreateTag: (payload: { project_id: string; name: string; ref?: string; message?: string }) =>
+    req<Record<string, any>>('/api/v1/v3/vcs/tags', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  v3VcsDiff: (payload: { project_id: string; from_ref: string; to_ref: string; iou_threshold?: number }) =>
+    req<Record<string, any>>('/api/v1/v3/vcs/diff', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  v3VcsCheckout: (payload: Record<string, unknown>) =>
+    req<Record<string, any>>('/api/v1/v3/vcs/checkout', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  v3VcsRevert: (payload: { project_id: string; target_ref: string; author?: string }) =>
+    req<Record<string, any>>('/api/v1/v3/vcs/revert', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  v3VcsMerge: (payload: { project_id: string; source_ref: string; author?: string; message?: string }) =>
+    req<Record<string, any>>('/api/v1/v3/vcs/merge', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  v3VcsResolveConflict: (payload: Record<string, unknown>) =>
+    req<Record<string, any>>('/api/v1/v3/vcs/conflicts/resolve', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  v3EpisodesList: (projectId = 'default') =>
+    req<{ count: number; items: Record<string, any>[] }>(`/api/v1/v3/episodes?project_id=${encodeURIComponent(projectId)}`),
+  v3EpisodesCreate: (payload: Record<string, unknown>) =>
+    req<Record<string, any>>('/api/v1/v3/episodes', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  v3EpisodesSplit: (payload: Record<string, unknown>) =>
+    req<Record<string, any>>('/api/v1/v3/episodes/split', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  v3EpisodeStageVcs: (episodeId: string, payload: Record<string, unknown>) =>
+    req<Record<string, any>>(`/api/v1/v3/episodes/${encodeURIComponent(episodeId)}/stage-vcs`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+
+  // V3.5 Wave 3: High-Speed Pre-Training Scale & Optional Accelerators
+  v3ScaleAccelerators: () => req<Record<string, any>>('/api/v1/v3/scale/accelerators'),
+  v3ScaleMetadataFilter: (payload: Record<string, unknown>) =>
+    req<Record<string, any>>('/api/v1/v3/scale/metadata-filter', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  v3ScaleAsyncIngest: (payload: Record<string, unknown>) =>
+    req<Record<string, any>>('/api/v1/v3/scale/async-ingest', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  v3ScaleAnnDedup: (payload: Record<string, unknown>) =>
+    req<Record<string, any>>('/api/v1/v3/scale/ann-dedup', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  v3ScaleVlFunnel: (payload: Record<string, unknown>) =>
+    req<Record<string, any>>('/api/v1/v3/scale/vl-funnel', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  v3ScaleRecaptionOcr: (payload: Record<string, unknown>) =>
+    req<Record<string, any>>('/api/v1/v3/scale/recaption-ocr', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  v3ScaleStreamProbe: (payload: Record<string, unknown>) =>
+    req<Record<string, any>>('/api/v1/v3/scale/stream-probe', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  v3ScaleDistributedHash: (payload: Record<string, unknown>) =>
+    req<Record<string, any>>('/api/v1/v3/scale/distributed-hash', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  v3ScaleBenchmark: (profile: 'quick' | 'standard' = 'quick') =>
+    req<Record<string, any>>('/api/v1/v3/scale/benchmark', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ profile }),
+    }),
+  v3ArenaAudit: (projectId = 'default') =>
+    req<Record<string, any>>(`/api/v1/v3/frontier/arena/audit?project_id=${encodeURIComponent(projectId)}`),
+  v3SftExport: (payload: Record<string, unknown>) =>
+    req<Record<string, any>>('/api/v1/v3/frontier/sft/export', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  v3SftValidate: (payload: Record<string, unknown>) =>
+    req<Record<string, any>>('/api/v1/v3/frontier/sft/validate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  v3RlvrGrpoBuild: (payload: Record<string, unknown>) =>
+    req<Record<string, any>>('/api/v1/v3/frontier/rlvr/grpo-build', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
 };

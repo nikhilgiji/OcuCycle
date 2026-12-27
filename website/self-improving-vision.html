@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Self-Improving Vision | Local Pipelines That Get Sharper Over Time | OcuCycle</title>
+  <meta
+    name="description"
+    content="OcuCycle self-improving vision pipelines: deterministic TIDE error decomposition, Blind Elo RLHF preference curation, quantization parity CI gates, and zero autonomous code mutation."
+  />
+  <meta name="theme-color" content="#fafafa" id="meta-theme-color" />
+  <link rel="icon" type="image/svg+xml" href="assets/logo-mark.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+    rel="stylesheet"
+  />
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('ocucycle-theme');
+        var theme = saved || 'light';
+        document.documentElement.setAttribute('data-theme', theme);
+        var meta = document.getElementById('meta-theme-color');
+        if (meta) meta.setAttribute('content', theme === 'dark' ? '#0a0a0b' : '#fafafa');
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="ambient-wash" aria-hidden="true"></div>
+  <canvas id="bg-3d-canvas" aria-hidden="true"></canvas>
+
+  <header class="site-header">
+    <div class="container nav-inner">
+      <a href="index.html" class="brand" aria-label="OcuCycle Home">
+        <img src="assets/logo-mark.svg" alt="OcuCycle emblem" class="brand-mark" width="26" height="26" />
+        <span>OcuCycle</span>
+        <span class="brand-version">V3.5</span>
+      </a>
+
+      <nav class="nav-links" aria-label="Primary Navigation">
+        <a href="index.html">Platform</a>
+        <a href="research.html">Research</a>
+        <a href="self-improving-vision.html" class="active">Self-Improving Vision</a>
+        <a href="docs.html">Docs</a>
+        <a href="index.html#sandbox">Model Lab</a>
+      </nav>
+
+      <div class="nav-actions">
+        <button class="theme-toggle" id="theme-toggle" type="button" aria-label="Toggle Light / Dark theme" title="Toggle theme">
+          <span class="icon-sun" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+              <circle cx="12" cy="12" r="4.5"/>
+              <path d="M12 2.5v2.2M12 19.3v2.2M4.9 4.9l1.6 1.6M17.5 17.5l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.9 19.1l1.6-1.6M17.5 6.5l1.6-1.6"/>
+            </svg>
+          </span>
+          <span class="icon-moon" aria-hidden="true">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/>
+            </svg>
+          </span>
+        </button>
+        <a href="https://github.com/nikhilgiji/VisionOps-Studio" target="_blank" rel="noopener noreferrer" class="nav-ghost">GitHub</a>
+        <a href="index.html#deploy" class="btn btn-primary btn-sm">Get Started <span class="btn-dot" aria-hidden="true"></span></a>
+      </div>
+
+      <div class="mobile-controls">
+        <button class="theme-toggle" id="theme-toggle-mobile" type="button" aria-label="Toggle Light / Dark theme">
+          <span class="icon-sun" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+              <circle cx="12" cy="12" r="4.5"/>
+              <path d="M12 2.5v2.2M12 19.3v2.2M4.9 4.9l1.6 1.6M17.5 17.5l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.9 19.1l1.6-1.6M17.5 6.5l1.6-1.6"/>
+            </svg>
+          </span>
+          <span class="icon-moon" aria-hidden="true">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/>
+            </svg>
+          </span>
+        </button>
+        <button class="mobile-toggle" id="mobile-toggle" type="button" aria-label="Toggle navigation" aria-expanded="false">
+          <span></span><span></span>
+        </button>
+      </div>
+    </div>
+
+    <div class="scroll-progress" id="scroll-progress" aria-hidden="true"></div>
+
+    <div class="mobile-drawer" id="mobile-drawer">
+      <a href="index.html">Platform</a>
+      <a href="research.html">Research</a>
+      <a href="self-improving-vision.html" class="active">Self-Improving Vision</a>
+      <a href="docs.html">Documentation</a>
+      <a href="index.html#sandbox">Interactive Model Lab</a>
+    </div>
+  </header>
+
+  <main>
+    <!-- Open-Air Self-Improving Hero -->
+    <section class="hero-open">
+      <div class="container">
+        <div class="hero-open-centered reveal" data-parallax="0.14">
+          <div class="eyebrow-tag">
+            <span class="eyebrow-dot"></span>
+            <span>Deterministic Safe RSI · Zero Code Mutation</span>
+          </div>
+          <h1 class="hero-headline">
+            Local VisionOps pipelines that get <span class="serif-italic">sharper</span> over time.
+          </h1>
+          <p class="hero-lead">
+            Turn inference errors, temporal video blink-outs, and human preference feedback directly into
+            versioned prompts, clean training snapshots, and verifiable SFT / RLHF datasets — safely and locally.
+          </p>
+          <div class="hero-actions">
+            <a href="index.html#sandbox" class="btn btn-primary btn-lg">Try TIDE Loop in Lab <span class="btn-dot"></span></a>
+            <a href="docs.html#tide-optimizer" class="btn btn-secondary btn-lg">Read Safety Spec</a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Results on Real Workloads -->
+    <section class="layer-section">
+      <div class="container">
+        <div class="section-head reveal">
+          <p class="section-kicker">Results on Real Workloads</p>
+          <h2 class="section-title">Auditable gains without black-box risk.</h2>
+        </div>
+
+        <div class="layers-stack">
+          <div class="layer-sheet sheet-seafoam scroll-depth-stage reveal">
+            <div>
+              <div class="sheet-kicker">TIDE Auto-Label Convergence</div>
+              <h3>61.5% → 100.0% F1 in 2 iterations</h3>
+              <p>
+                On our twilight robotics benchmark, deterministic TIDE error decomposition pruned 5 false
+                positives (Bkg, Cls, Dupe, Loc) while keeping all 4 ground-truth targets intact.
+              </p>
+            </div>
+            <div class="sheet-specs">
+              <div class="sheet-spec-row"><span>Baseline threshold (0.18)</span><strong>61.5% F1 · 5 FP</strong></div>
+              <div class="sheet-spec-row"><span>TIDE converged preset v2 (0.42)</span><strong>100.0% F1 · 0 FP</strong></div>
+              <div class="sheet-spec-row"><span>Autonomous code mutation</span><strong>Strictly Disabled</strong></div>
+            </div>
+          </div>
+
+          <div class="layer-sheet sheet-sky scroll-depth-stage reveal">
+            <div>
+              <div class="sheet-kicker">Dual-Pass VL &amp; Motion Gating</div>
+              <h3>Up to 70% GPU compute saved</h3>
+              <p>
+                Filtering static frames and running lightweight SigLIP 2 scoring before invoking heavy SAM 2 or
+                VLM judges eliminates redundant inference on noisy video streams.
+              </p>
+            </div>
+            <div class="sheet-specs">
+              <div class="sheet-spec-row"><span>Polars lazy metadata pre-filter</span><strong>28,801 rows/s</strong></div>
+              <div class="sheet-spec-row"><span>WebDataset crash-resumable stream</span><strong>1,745 MB/s</strong></div>
+              <div class="sheet-spec-row"><span>RLVR / GRPO rollout scoring</span><strong>143.5k /s</strong></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Why Vision Pipelines Stall -->
+    <section class="layer-section">
+      <div class="container">
+        <div class="section-head reveal">
+          <p class="section-kicker">The Bottleneck</p>
+          <h2 class="section-title">Why do production vision pipelines stall?</h2>
+        </div>
+
+        <div class="flow-rail stagger-layer">
+          <div class="flow-step reveal">
+            <span class="flow-step-num">01 / SILENT DRIFT</span>
+            <h3>Higher accuracy fails on noisy labels &amp; leaked splits.</h3>
+            <p>
+              Training a bigger detector cannot fix mislabeled ground truth, duplicate dashcam frames leaking
+              from train into validation, or quantization drops when moving from FP32 to INT8.
+            </p>
+          </div>
+
+          <div class="flow-step reveal">
+            <span class="flow-step-num">02 / MANUAL TRIAGE</span>
+            <h3>Fixing edge failures burns engineering weeks.</h3>
+            <p>
+              Hunting for false positives, temporal video flicker, and lookalike reflections across thousands of
+              frames manually stalls model iteration cycles.
+            </p>
+          </div>
+
+          <div class="flow-step reveal">
+            <span class="flow-step-num">03 / VENDOR LOCK-IN</span>
+            <h3>SaaS platforms demand uploads before proof.</h3>
+            <p>
+              Proprietary cloud labeling tools lock raw factory, medical, and robotics video behind subscription
+              walls and opaque export formats.
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- How OcuCycle Self-Improving Vision Works -->
+    <section class="layer-section">
+      <div class="container">
+        <div class="section-head reveal">
+          <p class="section-kicker">The Safe Closed Loop</p>
+          <h2 class="section-title">How OcuCycle’s self-improving loop works.</h2>
+          <p class="section-lead">
+            OcuCycle never rewrites its own Python source code. Improvement stays 100% deterministic,
+            human-auditable, and strictly bounded to prompts, thresholds, presets, and data curation.
+          </p>
+        </div>
+
+        <div class="flow-rail stagger-layer">
+          <div class="flow-step reveal">
+            <span class="flow-step-num">STEP 01</span>
+            <h3>Version &amp; propose locally</h3>
+            <p>
+              Commit curated frames in Git-style VisionVCS and generate initial masks, boxes, or depth maps
+              using local SAM 2, Grounding DINO, Depth Anything V2, or 1–3 shot visual exemplars.
+            </p>
+            <div class="flow-step-cmd">$ vision add &amp;&amp; vision commit</div>
+          </div>
+
+          <div class="flow-step reveal">
+            <span class="flow-step-num">STEP 02</span>
+            <h3>Diagnose with TIDE &amp; parity gates</h3>
+            <p>
+              Decompose every error into Cls, Loc, Dupe, Bkg, and Miss via TIDE, mine temporal flicker frames,
+              and gate FP32 vs. INT8 deployments via headless CI exit codes (<code>0</code> pass / <code>2</code> fail).
+            </p>
+            <div class="flow-step-cmd">$ vision eval parity · vision eval flicker</div>
+          </div>
+
+          <div class="flow-step reveal">
+            <span class="flow-step-num">STEP 03</span>
+            <h3>Optimize presets &amp; ship SFT / RLHF</h3>
+            <p>
+              Lock improved thresholds into versioned preset snapshots with 1-click rollback, verify lookalikes
+              via BYOM VLM Judge, and export Blind Elo DPO/KTO pairs or GRPO rollout groups.
+            </p>
+            <div class="flow-step-cmd">$ vision sft export · vision arena export</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Standard VisionOps vs OcuCycle -->
+    <section class="layer-section">
+      <div class="container">
+        <div class="section-head centered reveal">
+          <p class="section-kicker">Side-by-Side Comparison</p>
+          <h2 class="section-title">Standard VisionOps vs. OcuCycle</h2>
+        </div>
+
+        <div class="compare-grid reveal">
+          <div class="compare-card compare-standard">
+            <h3>Standard VisionOps Stack</h3>
+            <ul class="compare-list">
+              <li><span>✕</span><span>Scattered folders of raw MP4s and unversioned COCO/YOLO JSON files with silent train/val leakage.</span></li>
+              <li><span>✕</span><span>Static confidence thresholds tuned once by hand — false positives accumulate silently in production.</span></li>
+              <li><span>✕</span><span>Separate disconnected scripts for labeling, PII blurring, ONNX quantization checks, and VLM SFT formatting.</span></li>
+              <li><span>✕</span><span>Proprietary cloud uploads required before inspecting frames or auditing human rater agreement.</span></li>
+              <li><span>✕</span><span>Unconstrained agent scripts with direct filesystem access and zero human approval boundaries.</span></li>
+            </ul>
+          </div>
+
+          <div class="compare-card compare-ocucycle">
+            <h3>OcuCycle VisionOps Studio</h3>
+            <ul class="compare-list">
+              <li><span>✓</span><span>Git-style VisionVCS (3.44 ms CAS commits, 0.80 ms semantic IoU diffs, 3-way merge) &amp; 0-leak multi-cam episodes.</span></li>
+              <li><span>✓</span><span>Deterministic TIDE error decomposition + One-Shot VLM Judge that converges thresholds safely with rollback.</span></li>
+              <li><span>✓</span><span>One unified workspace &amp; CLI covering ingest, PII SHA-256 receipts, WebDataset 1,745 MB/s streaming, SFT &amp; GRPO/RLHF.</span></li>
+              <li><span>✓</span><span>100% local-first Apache-2.0 — runs on Apple Silicon, Linux, Windows, or CUDA 12.4 Docker with zero lock-in.</span></li>
+              <li><span>✓</span><span>Root-scoped canonical I/O and approval-gated MCP server — agents plan dry-runs, humans approve mutations.</span></li>
+            </ul>
+          </div>
+        </div>
+
+        <div style="text-align:center; margin-top:44px;" class="reveal">
+          <a href="index.html#deploy" class="btn btn-primary btn-lg">Start Locally in 2 Minutes <span class="btn-dot"></span></a>
+          <a href="docs.html" class="btn btn-ghost btn-lg" style="margin-left:8px;">Read Full Docs →</a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <div class="footer-grid">
+        <div>
+          <a href="index.html" class="brand">
+            <img src="assets/logo-mark.svg" alt="OcuCycle emblem" class="brand-mark" width="24" height="24" />
+            <span>OcuCycle</span>
+          </a>
+          <p class="footer-tagline">
+            End-to-End VisionOps Studio — self-hosted, inference-only computer vision data engineering,
+            Git VisionVCS, and SFT / RLHF / GRPO workspace under Apache-2.0.
+          </p>
+        </div>
+        <div class="footer-col">
+          <h5>Platform</h5>
+          <a href="index.html">Overview</a>
+          <a href="self-improving-vision.html">Self-Improving Vision</a>
+          <a href="index.html#sandbox">Interactive Model Lab</a>
+          <a href="index.html#benchmarks">M5 Pro Benchmarks</a>
+        </div>
+        <div class="footer-col">
+          <h5>Research &amp; Docs</h5>
+          <a href="research.html">Research &amp; Tenets</a>
+          <a href="docs.html">Documentation Home</a>
+          <a href="docs.html#vision-vcs">VisionVCS Guide</a>
+          <a href="docs.html#cli-reference">CLI &amp; REST Reference</a>
+        </div>
+        <div class="footer-col">
+          <h5>Community</h5>
+          <a href="https://github.com/nikhilgiji/VisionOps-Studio" target="_blank" rel="noopener noreferrer">GitHub Repository ↗</a>
+          <a href="https://visionops-studio.readthedocs.io/en/latest/" target="_blank" rel="noopener noreferrer">ReadTheDocs ↗</a>
+          <a href="https://medium.com/@nikhilfrancisgiji/inside-visionops-studio-building-a-self-hosted-mcp-native-computer-vision-workspace-with-safe-c1abae9925bb" target="_blank" rel="noopener noreferrer">Medium Deep Dive ↗</a>
+        </div>
+      </div>
+      <div class="footer-bottom">
+        <span>OcuCycle · End-to-End VisionOps Studio · Apache-2.0 License</span>
+        <span class="mono">80/80 Tests · Apple M5 Pro Benchmarked · Local-First</span>
+      </div>
+    </div>
+  </footer>
+
+  <div class="toast" id="toast" role="status" aria-live="polite">Copied to clipboard</div>
+  <script src="app.js"></script>
+</body>
+</html>

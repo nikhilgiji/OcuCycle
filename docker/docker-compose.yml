@@ -1,0 +1,152 @@
+# OcuCycle V3.5 — Official Docker Compose (Solo CPU, Solo NVIDIA GPU, & Shared Team Server)
+#
+# Single-User Local Docker:
+#   CPU:        docker compose -f docker/docker-compose.yml --profile cpu up --build
+#   NVIDIA GPU: docker compose -f docker/docker-compose.yml --profile gpu up --build
+#
+# Multi-Engineer Team Server (PostgreSQL 16 + Built-In Accounts & Project RBAC):
+#   Team CPU:   docker compose -f docker/docker-compose.yml --profile team-cpu up --build
+#   Team GPU:   docker compose -f docker/docker-compose.yml --profile team-gpu up --build
+
+services:
+  # ---------------------------------------------------------------------------
+  # Solo Profiles (SQLite WAL, zero login required)
+  # ---------------------------------------------------------------------------
+  ocucycle-cpu:
+    profiles: ["cpu"]
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.cpu
+    image: ocucycle:v3.5-cpu
+    container_name: ocucycle-cpu
+    ports:
+      - "${VISIONOPS_PORT:-8080}:8080"
+    environment:
+      VISIONOPS_HOST: "0.0.0.0"
+      VISIONOPS_PORT: "8080"
+      VISIONOPS_SERVER_MODE: "docker"
+      VISIONOPS_AUTH_MODE: "${VISIONOPS_AUTH_MODE:-off}"
+      HF_TOKEN: "${HF_TOKEN:-}"
+    volumes:
+      - ${VISIONOPS_INPUT_HOST:-../data/input}:/app/data/input
+      - ${VISIONOPS_OUTPUT_HOST:-../data/output}:/app/data/output
+      - ${VISIONOPS_MODELS_HOST:-../models}:/app/models
+      - ${VISIONOPS_STATE_HOST:-../var/state}:/app/var/state
+    restart: unless-stopped
+
+  ocucycle-gpu:
+    profiles: ["gpu"]
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.gpu
+    image: ocucycle:v3.5-gpu
+    container_name: ocucycle-gpu
+    ports:
+      - "${VISIONOPS_PORT:-8080}:8080"
+    environment:
+      VISIONOPS_HOST: "0.0.0.0"
+      VISIONOPS_PORT: "8080"
+      VISIONOPS_SERVER_MODE: "docker"
+      VISIONOPS_AUTH_MODE: "${VISIONOPS_AUTH_MODE:-off}"
+      NVIDIA_VISIBLE_DEVICES: "all"
+      NVIDIA_DRIVER_CAPABILITIES: "compute,utility,video"
+      HF_TOKEN: "${HF_TOKEN:-}"
+    volumes:
+      - ${VISIONOPS_INPUT_HOST:-../data/input}:/app/data/input
+      - ${VISIONOPS_OUTPUT_HOST:-../data/output}:/app/data/output
+      - ${VISIONOPS_MODELS_HOST:-../models}:/app/models
+      - ${VISIONOPS_STATE_HOST:-../var/state}:/app/var/state
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    restart: unless-stopped
+
+  # ---------------------------------------------------------------------------
+  # Team Server Profiles (Shared PostgreSQL 16 + Built-In Accounts + RBAC)
+  # ---------------------------------------------------------------------------
+  postgres:
+    profiles: ["team-cpu", "team-gpu"]
+    image: postgres:16-alpine
+    container_name: ocucycle-postgres
+    environment:
+      POSTGRES_DB: "${POSTGRES_DB:-ocucycle}"
+      POSTGRES_USER: "${POSTGRES_USER:-ocucycle}"
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:-ocucycle_change_me}"
+    volumes:
+      - ocucycle_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-ocucycle} -d ${POSTGRES_DB:-ocucycle}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  ocucycle-team-cpu:
+    profiles: ["team-cpu"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.cpu
+    image: ocucycle:v3.5-cpu
+    container_name: ocucycle-team-cpu
+    ports:
+      - "${VISIONOPS_PORT:-8080}:8080"
+    environment:
+      VISIONOPS_HOST: "0.0.0.0"
+      VISIONOPS_PORT: "8080"
+      VISIONOPS_SERVER_MODE: "team"
+      VISIONOPS_AUTH_MODE: "${VISIONOPS_AUTH_MODE:-local}"
+      VISIONOPS_JWT_SECRET: "${VISIONOPS_JWT_SECRET:-}"
+      VISIONOPS_DATABASE_URL: "postgresql+psycopg://${POSTGRES_USER:-ocucycle}:${POSTGRES_PASSWORD:-ocucycle_change_me}@postgres:5432/${POSTGRES_DB:-ocucycle}"
+      HF_TOKEN: "${HF_TOKEN:-}"
+    volumes:
+      - ${VISIONOPS_INPUT_HOST:-../data/input}:/app/data/input
+      - ${VISIONOPS_OUTPUT_HOST:-../data/output}:/app/data/output
+      - ${VISIONOPS_MODELS_HOST:-../models}:/app/models
+      - ${VISIONOPS_STATE_HOST:-../var/state}:/app/var/state
+    restart: unless-stopped
+
+  ocucycle-team-gpu:
+    profiles: ["team-gpu"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.gpu
+    image: ocucycle:v3.5-gpu
+    container_name: ocucycle-team-gpu
+    ports:
+      - "${VISIONOPS_PORT:-8080}:8080"
+    environment:
+      VISIONOPS_HOST: "0.0.0.0"
+      VISIONOPS_PORT: "8080"
+      VISIONOPS_SERVER_MODE: "team"
+      VISIONOPS_AUTH_MODE: "${VISIONOPS_AUTH_MODE:-local}"
+      VISIONOPS_JWT_SECRET: "${VISIONOPS_JWT_SECRET:-}"
+      VISIONOPS_DATABASE_URL: "postgresql+psycopg://${POSTGRES_USER:-ocucycle}:${POSTGRES_PASSWORD:-ocucycle_change_me}@postgres:5432/${POSTGRES_DB:-ocucycle}"
+      NVIDIA_VISIBLE_DEVICES: "all"
+      NVIDIA_DRIVER_CAPABILITIES: "compute,utility,video"
+      HF_TOKEN: "${HF_TOKEN:-}"
+    volumes:
+      - ${VISIONOPS_INPUT_HOST:-../data/input}:/app/data/input
+      - ${VISIONOPS_OUTPUT_HOST:-../data/output}:/app/data/output
+      - ${VISIONOPS_MODELS_HOST:-../models}:/app/models
+      - ${VISIONOPS_STATE_HOST:-../var/state}:/app/var/state
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    restart: unless-stopped
+
+volumes:
+  ocucycle_pgdata:

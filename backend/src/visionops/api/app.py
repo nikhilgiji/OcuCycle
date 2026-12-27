@@ -6,6 +6,7 @@ import json
 import logging
 import shutil
 import sys
+from contextvars import ContextVar
 from dataclasses import asdict
 from pathlib import Path
 from typing import Literal
@@ -17,14 +18,31 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from visionops import __version__
+from visionops.api.auth_routes import create_auth_router
+from visionops.api.v3_frontier_routes import create_v3_frontier_router
+from visionops.api.v3_intel_routes import create_v3_intel_router
+from visionops.api.v3_routes import create_v3_router
+from visionops.api.v3_scale_routes import create_v3_scale_router
+from visionops.api.v3_vcs_routes import create_v3_vcs_router
+from visionops.api.v3_versioning_routes import create_v3_versioning_router
 from visionops.config import Settings
+from visionops.core.media.thumbnails import ShardedMediaCache
+from visionops.core.similarity.engine import SimilarityEngine
+from visionops.storage.auth import (
+    SESSION_COOKIE_NAME,
+    TeamAuthStore,
+    reset_current_user,
+    set_current_user,
+)
+from visionops.storage.catalog import DEFAULT_PROJECT_ID, MediaCatalog
+from visionops.storage.versioning import VersioningStore
 from visionops.core.advisors.suite import (
     prioritize_active_learning_queue,
     recommend_foundation_model,
     run_agent_eval_arena,
 )
 from visionops.core.agent.copilot import CopilotPlanner
-from visionops.core.conversion.onnx_export import get_conversion_capabilities
+from visionops.core.conversion.onnx_export import CONVERSION_COMPATIBILITY_MATRIX, get_conversion_capabilities
 from visionops.core.datasets.builder import build_dataset_split
 from visionops.core.datasets.doctor import run_dataset_doctor
 from visionops.core.datasets.qc import run_dataset_qc
@@ -38,6 +56,11 @@ from visionops.core.detection.detector import (
     get_detection_model_registry,
 )
 from visionops.core.evaluation.auto_optimizer import optimize_autolabel_with_tide
+from visionops.core.evaluation.multitask import (
+    evaluate_classification,
+    evaluate_depth,
+    evaluate_segmentation,
+)
 from visionops.core.evaluation.tide import compute_tide_diagnostics
 from visionops.core.files.manager import build_rename_plan, execute_rename_plan
 from visionops.core.image.tiling_augment import augment_image_deterministic, tile_image_to_dir
@@ -63,9 +86,9 @@ from visionops.core.video.compare import extract_hard_frame_at_timestamp
 from visionops.core.video.naming import NamingConfig, format_frame_filename, sanitize_filename_component
 from visionops.core.video.extract import probe_video
 from visionops.jobs.store import JobStore
-from visionops.mcp.server import get_mcp_server_manifest
+from visionops.mcp.server import dispatch_mcp_tool, get_mcp_server_manifest
 from visionops.core.integrations.hub import push_run_to_mlflow, push_to_label_studio
-from visionops.storage.roots import ALLOWED_VIDEO_EXTENSIONS, PathSafetyError, SafeRootManager
+from visionops.storage.roots import ALLOWED_IMAGE_EXTENSIONS, ALLOWED_VIDEO_EXTENSIONS, PathSafetyError, SafeRootManager
 from visionops.storage.s3 import S3Config, S3StorageConnector
 from visionops.storage.sql_sink import SQLMetadataSink
 
@@ -211,6 +234,30 @@ class TideEvalRequest(BaseModel):
     iou_bg: float = Field(default=0.1, ge=0.0, lt=1.0)
 
 
+class SegEvalRequest(BaseModel):
+    samples: list[dict]
+    class_names: dict[str, str] | list[str] | None = None
+    ignore_background: bool = False
+
+
+class DepthEvalRequest(BaseModel):
+    samples: list[dict]
+    align_scale: bool = False
+    min_depth: float = Field(default=1e-3, gt=0.0)
+    max_depth: float = Field(default=100.0, gt=0.0)
+
+
+class ClsEvalRequest(BaseModel):
+    samples: list[dict]
+
+
+class SimilarExportRequest(BaseModel):
+    input_root_alias: str = "output"
+    output_relative_dir: str = Field(default="similar_matches", min_length=1, max_length=1024)
+    matches: list[dict] = Field(min_length=1, max_length=2000)
+    copy_images: bool = True
+
+
 class AutoOptimizeRequest(BaseModel):
     ground_truth: list[dict]
     predictions: list[dict]
@@ -228,12 +275,13 @@ class JobCreateRequest(BaseModel):
     input_root_alias: str = "input"
     output_root_alias: str = "output"
     output_relative_dir: str = Field(min_length=1, max_length=1024)
-    source_paths: list[str] = Field(min_length=1, max_length=500)
+    source_paths: list[str] = Field(min_length=1, max_length=50000)
     # Video extraction fields
     mode: Literal["every_nth", "fps"] = "every_nth"
     every_nth: int = Field(default=10, ge=1, le=10000)
     target_fps: float = Field(default=2.0, gt=0.0, le=120.0)
     offset: int = Field(default=0, ge=0)
+    merge_into_single_folder: bool = False
     naming: NamingPayload = Field(default_factory=NamingPayload)
     # Image transform fields
     resize_mode: Literal["none", "exact", "fit", "letterbox"] = "none"
@@ -247,20 +295,82 @@ class JobCreateRequest(BaseModel):
     quality: int = Field(default=90, ge=1, le=100)
 
 
+_CURRENT_PROJECT_ID: ContextVar[str] = ContextVar("visionops_project_id", default=DEFAULT_PROJECT_ID)
+
+
+class _ProjectScopedRootManager:
+    """Transparently routes every root operation to the active request's isolated project namespace."""
+
+    def __init__(self, default_roots: SafeRootManager, catalog: MediaCatalog) -> None:
+        self._default_roots = default_roots
+        self._catalog = catalog
+
+    def _active(self) -> SafeRootManager:
+        pid = _CURRENT_PROJECT_ID.get()
+        if pid == DEFAULT_PROJECT_ID:
+            return self._default_roots
+        return self._catalog.get_root_manager(pid)
+
+    def list_roots(self):
+        return self._active().list_roots()
+
+    def get_root(self, alias: str):
+        return self._active().get_root(alias)
+
+    def resolve(self, alias: str, relative_path: str = "", *, require_writable: bool = False) -> Path:
+        return self._active().resolve(alias, relative_path, require_writable=require_writable)
+
+    def scan_videos(self, alias: str, relative_dir: str = "", *, recursive: bool = True, limit: int = 500):
+        return self._active().scan_videos(alias, relative_dir, recursive=recursive, limit=limit)
+
+    def scan_images(self, alias: str, relative_dir: str = "", *, recursive: bool = True, limit: int = 500):
+        return self._active().scan_images(alias, relative_dir, recursive=recursive, limit=limit)
+
+
 def create_app(settings: Settings | None = None) -> FastAPI:
     cfg = settings or Settings()
     cfg.ensure_local_dirs()
-    roots = SafeRootManager(
+    default_roots = SafeRootManager(
         cfg.get_roots(),
         allow_local_absolute_paths=cfg.allow_local_absolute_paths,
     )
     store = JobStore(database_url=cfg.effective_database_url)
+    catalog = MediaCatalog(cfg, engine=store.engine)
+    auth_store = TeamAuthStore(cfg, engine=store.engine)
+    roots = _ProjectScopedRootManager(default_roots, catalog)
+    versioning = VersioningStore(cfg, catalog)
+    similarity = SimilarityEngine(cfg, catalog, versioning)
+    media_cache = ShardedMediaCache(
+        cfg.state_dir.resolve() / "cache",
+        max_thumb_bytes=cfg.thumbnail_cache_max_mb * 1024 * 1024,
+        max_proxy_bytes=cfg.proxy_cache_max_mb * 1024 * 1024,
+    )
     copilot = CopilotPlanner()
 
+    def _project_state_dir() -> Path:
+        pid = _CURRENT_PROJECT_ID.get()
+        if pid == DEFAULT_PROJECT_ID:
+            d = cfg.state_dir.resolve()
+        else:
+            proj = catalog.get_project(pid)
+            if not proj:
+                raise HTTPException(status_code=404, detail=f"Unknown project: {pid!r}")
+            d = Path(proj["artifacts_root_path"]).resolve()
+        d.mkdir(parents=True, exist_ok=True)
+        return d
+
     app = FastAPI(title=cfg.app_name, version=__version__)
+    app.include_router(create_auth_router(cfg, auth_store, catalog))
+    app.include_router(create_v3_router(cfg, store, catalog, media_cache, auth_store=auth_store))
+    app.include_router(create_v3_versioning_router(cfg, catalog, versioning))
+    app.include_router(create_v3_intel_router(cfg, store, catalog, similarity))
+    app.include_router(create_v3_frontier_router(cfg, catalog, versioning, similarity))
+    app.include_router(create_v3_vcs_router(cfg, catalog))
+    app.include_router(create_v3_scale_router(cfg, catalog, similarity))
     app.add_middleware(
         CORSMiddleware,
         allow_origins=["http://127.0.0.1:5173", "http://localhost:5173"],
+        allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
     )
@@ -275,23 +385,136 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         diag_logger.addHandler(fh)
         diag_logger.setLevel(logging.INFO)
 
+    _PUBLIC_AUTH_PATHS = {
+        "/api/v1/health/live",
+        "/api/v1/health/ready",
+        "/api/v1/auth/status",
+        "/api/v1/auth/bootstrap",
+        "/api/v1/auth/login",
+        "/api/v1/auth/logout",
+    }
+    _READ_ONLY_POST_PATHS = {
+        "/api/v1/videos/probe",
+        "/api/v1/preview/names",
+        "/api/v1/datasets/query",
+        "/api/v1/search/similar",
+        "/api/v1/evaluation/tide",
+        "/api/v1/evaluation/segmentation",
+        "/api/v1/evaluation/depth",
+        "/api/v1/evaluation/classification",
+        "/api/v1/advisors/eval-arena",
+        "/api/v1/advisors/model-recommend",
+        "/api/v1/v3/videos/probe-cached",
+        "/api/v1/v3/vcs/diff",
+        "/api/v1/v3/similarity/search",
+        "/api/v1/v3/similarity/duplicates",
+        "/api/v1/v3/similarity/leakage",
+        "/api/v1/v3/frontier/eval/label-noise",
+        "/api/v1/v3/frontier/eval/slice-regression",
+        "/api/v1/v3/frontier/eval/temporal-flicker",
+        "/api/v1/v3/frontier/eval/quantization-parity",
+        "/api/v1/v3/frontier/curation/slice-histograms",
+    }
+
     @app.middleware("http")
     async def diagnostic_logging_middleware(request: Request, call_next):
         import time as _time
         import traceback as _tb
+        from fastapi.responses import JSONResponse
 
+        req_path = request.url.path
+        req_pid = (
+            request.headers.get("x-visionops-project")
+            or request.query_params.get("project_id")
+            or DEFAULT_PROJECT_ID
+        ).strip() or DEFAULT_PROJECT_ID
+
+        # Team Auth & Project RBAC (strictly opt-in via VISIONOPS_AUTH_MODE=local|proxy)
+        resolved_user: dict | None = None
+        api_key_scope: str | None = None
+        if auth_store.auth_mode == "local":
+            auth_header = (request.headers.get("authorization") or "").strip()
+            if auth_header.lower().startswith("bearer "):
+                bearer = auth_header[7:].strip()
+                if bearer.startswith("ocu_live_"):
+                    pair = auth_store.resolve_api_key(bearer)
+                    if pair is not None:
+                        resolved_user, api_key_scope = pair
+                else:
+                    resolved_user = auth_store.resolve_session_token(bearer)
+            if resolved_user is None:
+                cookie_tok = request.cookies.get(SESSION_COOKIE_NAME)
+                if cookie_tok:
+                    resolved_user = auth_store.resolve_session_token(cookie_tok)
+
+            if req_path.startswith("/api/") and req_path not in _PUBLIC_AUTH_PATHS:
+                if resolved_user is None:
+                    return JSONResponse(status_code=401, content={"detail": "Authentication required. Sign in or supply a Bearer API key."})
+        elif auth_store.auth_mode == "proxy":
+            p_user = (request.headers.get(cfg.proxy_user_header) or "").strip()
+            p_email = (request.headers.get(cfg.proxy_email_header) or "").strip()
+            if p_user or p_email:
+                resolved_user = auth_store.ensure_proxy_user(p_user or p_email.split("@")[0], p_email or None)
+            elif req_path.startswith("/api/") and req_path not in _PUBLIC_AUTH_PATHS:
+                return JSONResponse(status_code=401, content={"detail": f"Missing reverse-proxy identity header ({cfg.proxy_user_header})."})
+
+        if (
+            req_pid != DEFAULT_PROJECT_ID
+            and req_path.startswith("/api/")
+            and not req_path.startswith("/api/v1/v3/projects")
+            and not req_path.startswith("/api/v1/auth/")
+            and catalog.get_project(req_pid) is None
+        ):
+            return JSONResponse(status_code=404, content={"detail": f"Unknown project: {req_pid!r}"})
+
+        # Enforce Project RBAC for non-auth API calls when auth_mode != off
+        if (
+            auth_store.auth_mode != "off"
+            and resolved_user is not None
+            and req_path.startswith("/api/")
+            and req_path not in _PUBLIC_AUTH_PATHS
+            and not req_path.startswith("/api/v1/auth/")
+        ):
+            method = request.method.upper()
+            is_read = method in {"GET", "HEAD", "OPTIONS"} or req_path in _READ_ONLY_POST_PATHS
+            if api_key_scope == "read" and not is_read:
+                return JSONResponse(status_code=403, content={"detail": "This Personal API Key is read-only."})
+
+            if req_path.startswith("/api/v1/v3/projects/") and "/members" not in req_path and method == "DELETE":
+                target_pid = req_path.split("/api/v1/v3/projects/", 1)[1].split("/", 1)[0]
+                if not auth_store.has_project_role(resolved_user, target_pid, "admin"):
+                    return JSONResponse(status_code=403, content={"detail": "Project Admin role required to delete a project."})
+            elif req_path == "/api/v1/v3/projects" and method == "POST":
+                # Creating a project requires at least editor on default or global admin
+                if not auth_store.has_project_role(resolved_user, DEFAULT_PROJECT_ID, "editor"):
+                    return JSONResponse(status_code=403, content={"detail": "Editor or Admin role required to create projects."})
+            elif not req_path.startswith("/api/v1/v3/projects"):
+                min_role = "viewer" if is_read else "editor"
+                if not auth_store.has_project_role(resolved_user, req_pid, min_role):
+                    msg = (
+                        "Viewer role is read-only on this project. Request Editor access from a Project Admin."
+                        if min_role == "editor" and auth_store.has_project_role(resolved_user, req_pid, "viewer")
+                        else f"You do not have {min_role} access to project {req_pid!r}."
+                    )
+                    return JSONResponse(status_code=403, content={"detail": msg})
+
+        tok = _CURRENT_PROJECT_ID.set(req_pid)
+        utok = set_current_user(resolved_user)
         t0 = _time.perf_counter()
         try:
             response = await call_next(request)
             elapsed_ms = round((_time.perf_counter() - t0) * 1000.0, 1)
-            if request.url.path.startswith("/api/"):
+            if req_path.startswith("/api/"):
                 lvl = logging.ERROR if response.status_code >= 500 else (logging.WARNING if response.status_code >= 400 else logging.INFO)
-                diag_logger.log(lvl, "%s %s -> %s (%.1f ms)", request.method, request.url.path, response.status_code, elapsed_ms)
+                diag_logger.log(lvl, "%s %s -> %s (%.1f ms)", request.method, req_path, response.status_code, elapsed_ms)
             return response
         except Exception as exc:  # noqa: BLE001
             elapsed_ms = round((_time.perf_counter() - t0) * 1000.0, 1)
-            diag_logger.error("UNHANDLED %s %s (%.1f ms): %s\n%s", request.method, request.url.path, elapsed_ms, exc, _tb.format_exc())
+            diag_logger.error("UNHANDLED %s %s (%.1f ms): %s\n%s", request.method, req_path, elapsed_ms, exc, _tb.format_exc())
             raise
+        finally:
+            reset_current_user(utok)
+            _CURRENT_PROJECT_ID.reset(tok)
 
     @app.get("/api/v1/diagnostics/logs/export")
     def export_diagnostic_logs():
@@ -306,11 +529,116 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.get("/api/v1/health/live")
     def health_live() -> dict:
-        return {"status": "ok", "version": __version__}
+        return {"status": "ok", "version": __version__, "server_mode": cfg.server_mode, "auth_mode": auth_store.auth_mode}
+
+    def _browse_roots_map() -> dict[str, Path]:
+        pid = _CURRENT_PROJECT_ID.get()
+        proj = catalog.get_project(pid)
+        out_root = roots.get_root("output").path.resolve()
+        in_root = roots.get_root("input").path.resolve()
+        proj_root = Path(proj["root_dir"]).resolve() if proj and proj.get("root_dir") else out_root.parent.resolve()
+        data_root = cfg.output_root.resolve().parent.resolve()
+        return {
+            "output": out_root,
+            "input": in_root,
+            "project": proj_root,
+            "data": data_root,
+            "models": cfg.models_dir.resolve(),
+        }
+
+    def _native_picker_available() -> bool:
+        if cfg.server_mode in {"docker", "team"} or Path("/.dockerenv").exists():
+            return False
+        if sys.platform == "darwin" or os.name == "nt":
+            return True
+        return bool(os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))
+
+    @app.get("/api/v1/system/browse-fs")
+    def browse_server_fs(
+        root: str = Query(default="output"),
+        rel: str = Query(default=""),
+        include_files: bool = Query(default=False),
+    ) -> dict:
+        """Docker- and remote-team-safe server directory/file browser scoped strictly inside workspace roots."""
+        rmap = _browse_roots_map()
+        base = rmap.get(root)
+        if base is None:
+            raise HTTPException(status_code=400, detail=f"Unknown browse root: {root!r}. Allowed: {sorted(rmap)}")
+        base.mkdir(parents=True, exist_ok=True)
+        clean_rel = rel.strip().replace("\\", "/").lstrip("/")
+        target = (base / clean_rel).resolve() if clean_rel else base
+        try:
+            target.relative_to(base)
+        except ValueError as exc:
+            raise HTTPException(status_code=403, detail="Path escapes approved workspace root.") from exc
+        if not target.exists() or not target.is_dir():
+            target = base
+            clean_rel = ""
+
+        dirs: list[dict] = []
+        files: list[dict] = []
+        try:
+            for entry in sorted(target.iterdir(), key=lambda p: p.name.lower()):
+                if entry.name.startswith("."):
+                    continue
+                entry_rel = entry.relative_to(base).as_posix()
+                if entry.is_dir():
+                    dirs.append({"name": entry.name, "rel_path": entry_rel, "abs_path": str(entry.resolve())})
+                elif include_files and entry.is_file():
+                    files.append(
+                        {
+                            "name": entry.name,
+                            "rel_path": entry_rel,
+                            "abs_path": str(entry.resolve()),
+                            "size_bytes": entry.stat().st_size,
+                        }
+                    )
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail=f"Permission denied reading {target}: {exc}") from exc
+
+        parent_rel = None
+        if target != base:
+            parent_rel = target.parent.relative_to(base).as_posix()
+            if parent_rel == ".":
+                parent_rel = ""
+
+        return {
+            "root": root,
+            "current_rel": target.relative_to(base).as_posix() if target != base else "",
+            "current_abs": str(target),
+            "parent_rel": parent_rel,
+            "native_picker_available": _native_picker_available(),
+            "roots": [{"id": k, "path": str(v)} for k, v in rmap.items()],
+            "dirs": dirs[:500],
+            "files": files[:500],
+        }
+
+    @app.post("/api/v1/system/mkdir", status_code=201)
+    def create_server_folder(payload: dict) -> dict:
+        root = str(payload.get("root") or "output")
+        rel = str(payload.get("rel") or "").strip().replace("\\", "/").lstrip("/")
+        name = sanitize_filename_component(str(payload.get("name") or "").strip())
+        if not name:
+            raise HTTPException(status_code=422, detail="Folder name is required.")
+        rmap = _browse_roots_map()
+        base = rmap.get(root)
+        if base is None:
+            raise HTTPException(status_code=400, detail=f"Unknown root: {root!r}")
+        parent = (base / rel).resolve() if rel else base
+        target = (parent / name).resolve()
+        try:
+            target.relative_to(base)
+        except ValueError as exc:
+            raise HTTPException(status_code=403, detail="Cannot create folder outside approved workspace root.") from exc
+        target.mkdir(parents=True, exist_ok=True)
+        return {"created": True, "rel_path": target.relative_to(base).as_posix(), "abs_path": str(target)}
 
     @app.post("/api/v1/system/pick-folder")
     def pick_local_folder(payload: dict | None = None) -> dict:
         import subprocess
+
+        if not _native_picker_available():
+            return {"path": "", "cancelled": True, "native_unavailable": True}
 
         title = str((payload or {}).get("title") or "Select Folder").replace('"', "").replace("'", "")
         selected = ""
@@ -413,6 +741,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.post("/api/v1/system/pick-file")
     def pick_local_file(payload: dict | None = None) -> dict:
         import subprocess
+
+        if not _native_picker_available():
+            return {"path": "", "cancelled": True, "native_unavailable": True}
 
         title = str((payload or {}).get("title") or "Select Image File").replace('"', "").replace("'", "")
         selected = ""
@@ -639,7 +970,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             ) from exc
 
         out_dir.mkdir(parents=True, exist_ok=True)
-        save_frames = bool(payload.get("save_frames", False))
+        input_mode = str(payload.get("input_mode") or "videos").strip().lower()
+        is_image_mode = input_mode == "images"
+        save_frames = bool(payload["save_frames"]) if "save_frames" in payload and payload["save_frames"] is not None else is_image_mode
+        save_video = bool(payload["save_video"]) if "save_video" in payload and payload["save_video"] is not None else (not is_image_mode)
+        if not save_frames and not save_video:
+            save_frames = True
         preview_rel_paths: list[str] = []
         color_frame_paths: list[Path] = []
         raw_frame_paths: list[Path] = []
@@ -663,8 +999,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             color_frame_paths.append(color_path)
             raw_frame_paths.append(raw_16_path)
             color_name = color_path.name
-            if save_frames and not Path(out_rel).is_absolute():
-                preview_rel_paths.append(f"{out_rel.strip('/')}/{color_name}")
+            if save_frames:
+                preview_rel_paths.append(str(color_path) if Path(out_rel).is_absolute() else f"{out_rel.strip('/')}/{color_name}")
             manifest_items.append(
                 {
                     "source": rel,
@@ -678,9 +1014,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             )
 
         overlay_video_path = out_dir / "depth_overlay.mp4"
-        video_ok = _compile_overlay_video(color_frame_paths, overlay_video_path, fps=8)
+        video_ok = _compile_overlay_video(color_frame_paths, overlay_video_path, fps=8) if save_video else False
         overlay_video_rel = (
-            f"{out_rel.strip('/')}/{overlay_video_path.name}" if (video_ok and not Path(out_rel).is_absolute()) else None
+            (str(overlay_video_path) if Path(out_rel).is_absolute() else f"{out_rel.strip('/')}/{overlay_video_path.name}")
+            if video_ok
+            else None
         )
         if not save_frames and video_ok:
             for p in color_frame_paths + raw_frame_paths:
@@ -786,7 +1124,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             )
         resolved = resolved_existing
 
-        save_frames = bool(payload.get("save_frames", False))
+        input_mode = str(payload.get("input_mode") or "videos").strip().lower()
+        is_image_mode = input_mode == "images"
+        save_frames = bool(payload["save_frames"]) if "save_frames" in payload and payload["save_frames"] is not None else is_image_mode
+        save_video = bool(payload["save_video"]) if "save_video" in payload and payload["save_video"] is not None else (not is_image_mode)
+        if not save_frames and not save_video:
+            save_frames = True
         out_dir.mkdir(parents=True, exist_ok=True)
         overlays_dir = out_dir / "overlays"
         overlays_dir.mkdir(parents=True, exist_ok=True)
@@ -795,51 +1138,99 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         all_detections: list[dict] = []
         total_boxes = 0
 
-        # Route 1: RT-DETR-Large OR custom uploaded Ultralytics detection model (.pt / .onnx)
-        custom_weight = (models_dir / Path(model_choice).name).resolve() if model_choice not in {"grounding-dino-tiny", "rtdetr-l"} else None
-        if model_choice == "rtdetr-l" or (custom_weight is not None and custom_weight.is_file()):
-            if model_choice == "rtdetr-l":
-                weight_path = (models_dir / "rtdetr-l.pt").resolve()
-                if not weight_path.exists():
+        # Route 1: Apache-2.0 RT-DETR (HuggingFace PekingU/rtdetr_r50vd) OR custom HF/ONNX detector
+        custom_weight = (models_dir / Path(model_choice).name).resolve() if model_choice not in {"grounding-dino-tiny", "rtdetr-l", "rtdetr-r50vd"} else None
+        if model_choice in {"rtdetr-l", "rtdetr-r50vd"} or (custom_weight is not None and custom_weight.exists()):
+            from PIL import ImageDraw
+
+            if model_choice in {"rtdetr-l", "rtdetr-r50vd"}:
+                local_rtdetr = (models_dir / "rtdetr-r50vd").resolve()
+                if not local_rtdetr.exists():
                     raise HTTPException(
                         status_code=503,
-                        detail=f"RT-DETR-Large not found in {weight_path}. Run: visionops-download-models --only rtdetr",
+                        detail=f"Apache-2.0 RT-DETR R50VD not found in {local_rtdetr}. Run: visionops-download-models --only rtdetr",
                     )
+                model_source = local_rtdetr
             else:
-                weight_path = custom_weight  # type: ignore[assignment]
-            try:
-                from ultralytics import RTDETR, YOLO  # type: ignore[import-not-found]
-            except ImportError as exc:
-                raise HTTPException(status_code=503, detail="Ultralytics is not installed (install optional [ai] extra).") from exc
+                model_source = custom_weight  # type: ignore[assignment]
 
-            det_model = RTDETR(str(weight_path)) if "rtdetr" in weight_path.name.lower() else YOLO(str(weight_path))
-            for img_path, rel in resolved:
-                with Image.open(img_path) as im:
-                    pil_rgb = im.convert("RGB")
-                    w, h = pil_rgb.size
-                    img_bgr = cv2.cvtColor(np.array(pil_rgb), cv2.COLOR_RGB2BGR)
-                r0 = det_model.predict(source=img_bgr, conf=box_threshold, max_det=max_boxes, device=device, verbose=False)[0]
-                boxes_out: list[dict] = []
-                if r0.boxes is not None and len(r0.boxes) > 0:
-                    names = r0.names or {}
-                    for xyxy, sc_t, cls_t in zip(r0.boxes.xyxy, r0.boxes.conf, r0.boxes.cls):
-                        x1, y1, x2, y2 = [round(float(v), 1) for v in xyxy.detach().cpu().tolist()]
-                        sc = round(float(sc_t.detach().cpu().item()), 3)
-                        lbl = str(names.get(int(cls_t.detach().cpu().item()), int(cls_t.detach().cpu().item())))
+            if model_source.is_dir() and (model_source / "config.json").is_file():
+                try:
+                    from transformers import AutoImageProcessor, AutoModelForObjectDetection  # type: ignore[import-not-found]
+                except ImportError as exc:
+                    raise HTTPException(status_code=503, detail="transformers is not installed (install optional [ai] extra).") from exc
+
+                proc = AutoImageProcessor.from_pretrained(str(model_source))
+                det_mod = AutoModelForObjectDetection.from_pretrained(str(model_source)).to(device).eval()
+                id2label = getattr(det_mod.config, "id2label", {}) or {}
+                for img_path, rel in resolved:
+                    with Image.open(img_path) as im:
+                        pil_rgb = im.convert("RGB")
+                        w, h = pil_rgb.size
+                    inputs = proc(images=pil_rgb, return_tensors="pt").to(device)
+                    with torch.no_grad():
+                        outputs = det_mod(**inputs)
+                    post = proc.post_process_object_detection(outputs, threshold=box_threshold, target_sizes=torch.tensor([[h, w]]))[0]
+                    boxes_out: list[dict] = []
+                    draw_im = pil_rgb.copy()
+                    draw = ImageDraw.Draw(draw_im)
+                    for sc_t, lbl_t, box_t in list(zip(post["scores"], post["labels"], post["boxes"]))[:max_boxes]:
+                        x1, y1, x2, y2 = [round(float(v), 1) for v in box_t.tolist()]
+                        sc = round(float(sc_t.item()), 3)
+                        cid = int(lbl_t.item())
+                        lbl = str(id2label.get(cid, id2label.get(str(cid), f"class_{cid}")))
                         boxes_out.append({"label": lbl, "score": sc, "bbox_xyxy": [x1, y1, x2, y2]})
-                total_boxes += len(boxes_out)
-                ov_name = f"{img_path.stem}_boxes.jpg"
-                ov_file = overlays_dir / ov_name
-                cv2.imwrite(str(ov_file), r0.plot(boxes=True))
-                overlay_paths.append(ov_file)
-                if save_frames and not Path(out_rel).is_absolute():
-                    preview_rel_paths.append(f"{out_rel.strip('/')}/overlays/{ov_name}")
-                all_detections.append({"source": rel, "width": w, "height": h, "detections": boxes_out})
+                        draw.rectangle([x1, y1, x2, y2], outline=(56, 189, 248), width=3)
+                        draw.text((max(2, x1 + 4), max(2, y1 + 4)), f"{lbl} {sc:.2f}", fill=(255, 255, 255))
+                    total_boxes += len(boxes_out)
+                    ov_name = f"{img_path.stem}_boxes.jpg"
+                    ov_file = overlays_dir / ov_name
+                    draw_im.save(ov_file, quality=92)
+                    overlay_paths.append(ov_file)
+                    if save_frames:
+                        preview_rel_paths.append(str(ov_file) if Path(out_rel).is_absolute() else f"{out_rel.strip('/')}/overlays/{ov_name}")
+                    all_detections.append({"source": rel, "width": w, "height": h, "detections": boxes_out})
+            elif model_source.is_file() and model_source.suffix.lower() == ".onnx":
+                import onnxruntime as ort
+                from visionops.core.inference.runner import _parse_onnx_or_tensor_detections
+
+                sess = ort.InferenceSession(str(model_source), providers=["CPUExecutionProvider"])
+                inp = sess.get_inputs()[0]
+                in_h = int(inp.shape[2]) if len(inp.shape) >= 4 and isinstance(inp.shape[2], int) and inp.shape[2] > 0 else 640
+                in_w = int(inp.shape[3]) if len(inp.shape) >= 4 and isinstance(inp.shape[3], int) and inp.shape[3] > 0 else 640
+                for img_path, rel in resolved:
+                    with Image.open(img_path) as im:
+                        pil_rgb = im.convert("RGB")
+                        w, h = pil_rgb.size
+                    arr = np.asarray(pil_rgb.resize((in_w, in_h)), dtype=np.float32) / 255.0
+                    outs = sess.run(None, {inp.name: np.transpose(arr, (2, 0, 1))[None, ...]})
+                    boxes_out = _parse_onnx_or_tensor_detections(outs[0], w, h, in_w, in_h, box_threshold, {})[:max_boxes]
+                    draw_im = pil_rgb.copy()
+                    draw = ImageDraw.Draw(draw_im)
+                    for b in boxes_out:
+                        x1, y1, x2, y2 = b["bbox_xyxy"]
+                        draw.rectangle([x1, y1, x2, y2], outline=(56, 189, 248), width=3)
+                        draw.text((max(2, x1 + 4), max(2, y1 + 4)), f"{b['label']} {b['score']:.2f}", fill=(255, 255, 255))
+                    total_boxes += len(boxes_out)
+                    ov_name = f"{img_path.stem}_boxes.jpg"
+                    ov_file = overlays_dir / ov_name
+                    draw_im.save(ov_file, quality=92)
+                    overlay_paths.append(ov_file)
+                    if save_frames:
+                        preview_rel_paths.append(str(ov_file) if Path(out_rel).is_absolute() else f"{out_rel.strip('/')}/overlays/{ov_name}")
+                    all_detections.append({"source": rel, "width": w, "height": h, "detections": boxes_out})
+            else:
+                raise HTTPException(
+                    status_code=422,
+                    detail=f"Unsupported custom detector '{model_source.name}'. Supply an ONNX (.onnx) detector or HuggingFace Transformers directory (pure Apache-2.0).",
+                )
 
             overlay_video_path = out_dir / "detections_overlay.mp4"
-            video_ok = _compile_overlay_video(overlay_paths, overlay_video_path, fps=8)
+            video_ok = _compile_overlay_video(overlay_paths, overlay_video_path, fps=8) if save_video else False
             overlay_video_rel = (
-                f"{out_rel.strip('/')}/{overlay_video_path.name}" if (video_ok and not Path(out_rel).is_absolute()) else None
+                (str(overlay_video_path) if Path(out_rel).is_absolute() else f"{out_rel.strip('/')}/{overlay_video_path.name}")
+                if video_ok
+                else None
             )
             if not save_frames and video_ok:
                 shutil.rmtree(overlays_dir, ignore_errors=True)
@@ -908,14 +1299,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             ov_file = overlays_dir / ov_name
             cv2.imwrite(str(ov_file), img_bgr)
             overlay_paths.append(ov_file)
-            if save_frames and not Path(out_rel).is_absolute():
-                preview_rel_paths.append(f"{out_rel.strip('/')}/overlays/{ov_name}")
+            if save_frames:
+                preview_rel_paths.append(str(ov_file) if Path(out_rel).is_absolute() else f"{out_rel.strip('/')}/overlays/{ov_name}")
             all_detections.append({"source": rel, "width": w, "height": h, "detections": boxes_out})
 
         overlay_video_path = out_dir / "detections_overlay.mp4"
-        video_ok = _compile_overlay_video(overlay_paths, overlay_video_path, fps=8)
+        video_ok = _compile_overlay_video(overlay_paths, overlay_video_path, fps=8) if save_video else False
         overlay_video_rel = (
-            f"{out_rel.strip('/')}/{overlay_video_path.name}" if (video_ok and not Path(out_rel).is_absolute()) else None
+            (str(overlay_video_path) if Path(out_rel).is_absolute() else f"{out_rel.strip('/')}/{overlay_video_path.name}")
+            if video_ok
+            else None
         )
         if not save_frames and video_ok:
             shutil.rmtree(overlays_dir, ignore_errors=True)
@@ -976,7 +1369,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.get("/api/v1/conversion/capabilities")
     def conversion_capabilities() -> dict:
-        return {"capabilities": get_conversion_capabilities()}
+        return {
+            "capabilities": get_conversion_capabilities(),
+            "supported_matrix": CONVERSION_COMPATIBILITY_MATRIX,
+        }
 
     @app.post("/api/v1/conversion/convert", status_code=201)
     def conversion_convert(payload: dict) -> dict:
@@ -1001,42 +1397,98 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if not src_path.exists():
             raise HTTPException(status_code=404, detail=f"Model '{model_name}' not found in ./models/")
 
+        src_ext = src_path.suffix.lower()
         out_dir.mkdir(parents=True, exist_ok=True)
-        try:
-            from ultralytics import YOLO
-
-            model = YOLO(str(src_path))
-            export_fmt = "torchscript" if target_format == "jit" else target_format
-            export_kwargs: dict = {"format": export_fmt, "imgsz": imgsz}
-            if export_fmt == "onnx":
-                export_kwargs["opset"] = opset
-            if precision == "fp16":
-                export_kwargs["half"] = True
-            elif precision == "int8" and export_fmt != "onnx":
-                export_kwargs["int8"] = True
-            exported_path = Path(str(model.export(**export_kwargs)))
-            dest_name = f"{src_path.stem}.jit.pt" if target_format == "jit" else exported_path.name
-            dest_path = out_dir / dest_name
-            if exported_path.is_dir():
-                if dest_path.exists():
-                    shutil.rmtree(dest_path)
-                shutil.copytree(exported_path, dest_path)
-            else:
-                shutil.copy2(exported_path, dest_path)
-
-            if target_format == "onnx" and precision == "int8" and dest_path.is_file():
+        # Validate conversion compatibility upfront so users get explicit guidance instead of cryptic errors
+        if src_ext == ".onnx":
+            if target_format != "onnx" or precision != "int8":
+                raise HTTPException(
+                    status_code=422,
+                    detail=(
+                        f"Cannot convert ONNX graph '{model_name}' to '{target_format}' ({precision}). "
+                        "An .onnx model can only be quantized directly to ONNX (INT8) via ONNX Runtime. "
+                        "To export TorchScript, CoreML, or TFLite, upload the original PyTorch (.pt) checkpoint."
+                    ),
+                )
+            try:
                 from onnxruntime.quantization import QuantType, quantize_dynamic
+                import onnxruntime as ort
 
-                q_dest = out_dir / f"{dest_path.stem}_int8.onnx"
-                quantize_dynamic(str(dest_path), str(q_dest), weight_type=QuantType.QUInt8)
-                dest_path = q_dest
+                dest_path = out_dir / f"{src_path.stem}_int8.onnx"
+                quantize_dynamic(str(src_path), str(dest_path), weight_type=QuantType.QUInt8)
+                sess = ort.InferenceSession(str(dest_path), providers=["CPUExecutionProvider"])
+                ort_verified = len(sess.get_inputs()) > 0
+            except Exception as exc:  # noqa: BLE001
+                raise HTTPException(status_code=422, detail=f"ONNX INT8 quantization failed: {exc}") from exc
+            return {
+                "source_model": model_name,
+                "target_format": "onnx",
+                "precision": "int8",
+                "output_path": str(dest_path),
+                "size_mb": round(dest_path.stat().st_size / (1024 * 1024), 2) if dest_path.is_file() else 0.0,
+                "onnxruntime_verified": ort_verified,
+            }
+
+        if src_ext not in {".pt", ".torchscript"}:
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    f"Unsupported source weight '{model_name}' ({src_ext}). "
+                    "Pure Apache-2.0 Conversion Studio supports PyTorch TorchScript / nn.Module (.pt, .torchscript) -> ONNX / TorchScript / JIT, "
+                    "or ONNX (.onnx) -> INT8 Quantized ONNX. Raw state dicts (.safetensors/.pth/.bin) and pre-compiled runtime files "
+                    "(.engine/.tflite/.mlpackage/.gguf) cannot be re-exported directly."
+                ),
+            )
+
+        try:
+            import torch
+
+            try:
+                module = torch.jit.load(str(src_path), map_location="cpu")
+            except Exception:
+                loaded = torch.load(str(src_path), map_location="cpu", weights_only=False)
+                if not (hasattr(loaded, "eval") and callable(loaded)):
+                    raise ValueError(
+                        "Source .pt file is a weight-only state_dict rather than a traced TorchScript/nn.Module. "
+                        "Export to TorchScript or ONNX first from your training script."
+                    )
+                module = loaded
+            module.eval()
+            dummy = torch.randn(1, 3, imgsz, imgsz)
+            if precision == "fp16":
+                module = module.half()
+                dummy = dummy.half()
 
             ort_verified = False
-            if target_format == "onnx" and dest_path.is_file():
+            if target_format in {"torchscript", "jit"}:
+                dest_name = f"{src_path.stem}.jit.pt" if target_format == "jit" else f"{src_path.stem}.torchscript"
+                dest_path = out_dir / dest_name
+                traced = torch.jit.trace(module, dummy) if not isinstance(module, torch.jit.ScriptModule) else module
+                traced.save(str(dest_path))
+            elif target_format == "onnx":
+                dest_path = out_dir / f"{src_path.stem}.onnx"
+                torch.onnx.export(
+                    module,
+                    dummy,
+                    str(dest_path),
+                    opset_version=opset,
+                    input_names=["input"],
+                    output_names=["output"],
+                )
+                if precision == "int8" and dest_path.is_file():
+                    from onnxruntime.quantization import QuantType, quantize_dynamic
+
+                    q_dest = out_dir / f"{dest_path.stem}_int8.onnx"
+                    quantize_dynamic(str(dest_path), str(q_dest), weight_type=QuantType.QUInt8)
+                    dest_path = q_dest
                 import onnxruntime as ort
 
                 sess = ort.InferenceSession(str(dest_path), providers=["CPUExecutionProvider"])
                 ort_verified = len(sess.get_inputs()) > 0
+            else:
+                raise ValueError(
+                    f"Target format '{target_format}' requires external vendor SDKs; supported pure open-source targets are 'onnx', 'torchscript', and 'jit'."
+                )
         except Exception as exc:  # noqa: BLE001
             raise HTTPException(status_code=422, detail=f"Model conversion failed: {exc}") from exc
 
@@ -1129,14 +1581,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.get("/api/v1/inference/runs")
     def list_inference_runs() -> dict:
-        run_store = InferenceRunStore(cfg.state_dir.resolve() / "inference_runs.json")
+        run_store = InferenceRunStore(_project_state_dir() / "inference_runs.json")
         return {"runs": run_store.list_runs()}
 
     @app.get("/api/v1/inference/runs/{run_id}/export")
     def export_inference_run(run_id: str, fmt: str = Query(default="csv", pattern="^(csv|json|html)$")):
         from fastapi.responses import HTMLResponse, PlainTextResponse
 
-        run_store = InferenceRunStore(cfg.state_dir.resolve() / "inference_runs.json")
+        run_store = InferenceRunStore(_project_state_dir() / "inference_runs.json")
         run = run_store.get_run(run_id)
         if not run:
             raise HTTPException(status_code=404, detail="Inference run not found")
@@ -1178,7 +1630,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
         raw_w = payload.get("input_width")
         raw_h = payload.get("input_height")
-        run_store = InferenceRunStore(cfg.state_dir.resolve() / "inference_runs.json")
+        run_store = InferenceRunStore(_project_state_dir() / "inference_runs.json")
         created_runs: list[dict] = []
         try:
             for vid_path, v_rel in targets:
@@ -1309,7 +1761,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         run_id = str(payload.get("run_id") or "").strip()
         if not run_id:
             raise HTTPException(status_code=422, detail="run_id is required")
-        run_store = InferenceRunStore(cfg.state_dir.resolve() / "inference_runs.json")
+        run_store = InferenceRunStore(_project_state_dir() / "inference_runs.json")
         run = run_store.get_run(run_id)
         if not run:
             raise HTTPException(status_code=404, detail="Inference run not found")
@@ -1432,7 +1884,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         run_id = str(payload.get("run_id") or "").strip()
         if not tracking_uri or not run_id:
             raise HTTPException(status_code=422, detail="tracking_uri and run_id are required")
-        run_store = InferenceRunStore(cfg.state_dir.resolve() / "inference_runs.json")
+        run_store = InferenceRunStore(_project_state_dir() / "inference_runs.json")
         run = run_store.get_run(run_id)
         if not run:
             raise HTTPException(status_code=404, detail=f"Inference run '{run_id}' not found")
@@ -1486,7 +1938,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         rel_paths: list[str] = payload.get("relative_paths") or []
         model_choice = str(payload.get("model_id") or "sam2").strip()
         out_rel = str(payload.get("output_relative_dir") or "sam2_predictions")
-        label = str(payload.get("label") or "Object")
+        raw_labels = payload.get("labels")
+        if isinstance(raw_labels, list):
+            class_labels = [str(x).strip() for x in raw_labels if str(x).strip()]
+        elif isinstance(raw_labels, str) and raw_labels.strip():
+            class_labels = [x.strip() for x in raw_labels.split(",") if x.strip()]
+        else:
+            class_labels = [x.strip() for x in str(payload.get("label") or "Object").split(",") if x.strip()]
+        if not class_labels:
+            class_labels = ["Object"]
+        label = class_labels[0]
         max_polygons = max(1, min(200, int(payload.get("max_polygons", 20))))
         max_points = max(3, min(256, int(payload.get("max_points_per_polygon", 24))))
         if not rel_paths:
@@ -1567,7 +2028,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             (14, 165, 233),
             (168, 85, 247),
         ]
-        save_frames = bool(payload.get("save_frames", False))
+        input_mode = str(payload.get("input_mode") or "videos").strip().lower()
+        is_image_mode = input_mode == "images"
+        save_frames = bool(payload["save_frames"]) if "save_frames" in payload and payload["save_frames"] is not None else is_image_mode
+        save_video = bool(payload["save_video"]) if "save_video" in payload and payload["save_video"] is not None else (not is_image_mode)
+        if not save_frames and not save_video:
+            save_frames = True
         out_dir.mkdir(parents=True, exist_ok=True)
         overlays_dir = out_dir / "overlays"
         overlays_dir.mkdir(parents=True, exist_ok=True)
@@ -1585,6 +2051,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     max_polygons=max_polygons,
                     max_points_per_polygon=max_points,
                 )
+                if len(class_labels) > 1:
+                    preds = [
+                        PolygonPrediction(
+                            label=class_labels[p_i % len(class_labels)],
+                            score=p.score,
+                            points_xy=p.points_xy,
+                        )
+                        for p_i, p in enumerate(preds)
+                    ]
             except MemoryError as exc:
                 raise HTTPException(
                     status_code=503,
@@ -1613,15 +2088,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 ov_path = overlays_dir / ov_name
                 composited.save(ov_path, format="JPEG", quality=92)
                 overlay_file_paths.append(ov_path)
-                if save_frames and not Path(out_rel).is_absolute():
-                    overlay_rel_paths.append(f"{out_rel}/overlays/{ov_name}".lstrip("/"))
+                if save_frames:
+                    overlay_rel_paths.append(str(ov_path) if Path(out_rel).is_absolute() else f"{out_rel}/overlays/{ov_name}".lstrip("/"))
 
             tasks.append({"image_url": f"/data/local-files/?d={root_alias}/{rel}", "original_width": w, "original_height": h, "predictions": preds})
 
         overlay_video_path = out_dir / "segmentation_overlay.mp4"
-        video_ok = _compile_overlay_video(overlay_file_paths, overlay_video_path, fps=8)
+        video_ok = _compile_overlay_video(overlay_file_paths, overlay_video_path, fps=8) if save_video else False
         overlay_video_rel = (
-            f"{out_rel.strip('/')}/{overlay_video_path.name}" if (video_ok and not Path(out_rel).is_absolute()) else None
+            (str(overlay_video_path) if Path(out_rel).is_absolute() else f"{out_rel.strip('/')}/{overlay_video_path.name}")
+            if video_ok
+            else None
         )
         if not save_frames and video_ok:
             shutil.rmtree(overlays_dir, ignore_errors=True)
@@ -1859,7 +2336,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         if not query_path.exists():
             raise HTTPException(status_code=404, detail="Query image not found")
-        index = IncrementalVisualIndex(cfg.state_dir.resolve() / "visual_index.json")
+        index = IncrementalVisualIndex(_project_state_dir() / "visual_index.json")
         sync_stats = index.sync_images(resolved)
         matches = index.search_similar(query_path, top_k=req.top_k)
         return {"index_stats": sync_stats, "matches": matches}
@@ -1905,6 +2382,35 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def mcp_manifest() -> dict:
         return get_mcp_server_manifest()
 
+    @app.post("/api/v1/mcp/call")
+    def mcp_call_tool(payload: dict) -> dict:
+        tool_name = str(payload.get("tool") or "").strip()
+        if not tool_name:
+            raise HTTPException(status_code=422, detail="tool name is required")
+        arguments = payload.get("arguments")
+        if arguments is not None and not isinstance(arguments, dict):
+            raise HTTPException(status_code=422, detail="arguments must be an object")
+        approve = bool(payload.get("approve", False))
+        try:
+            result = dispatch_mcp_tool(
+                tool_name,
+                arguments,
+                approve=approve,
+                active_project_id=_CURRENT_PROJECT_ID.get(),
+                cfg=cfg,
+                store=store,
+                catalog=catalog,
+                versioning=versioning,
+                similarity=similarity,
+            )
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
+        except (ValueError, PathSafetyError, FileNotFoundError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return {"tool": tool_name, "status": "completed", "result": result}
+
     @app.post("/api/v1/advisors/eval-arena")
     def advisors_eval_arena() -> dict:
         return run_agent_eval_arena()
@@ -1923,7 +2429,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return prioritize_active_learning_queue(
             preds,
             top_k=top_k,
-            reference_bank_path=cfg.state_dir.resolve() / "active_learning_queue.json",
+            reference_bank_path=_project_state_dir() / "active_learning_queue.json",
         )
 
     @app.post("/api/v1/agent/test-connection")
@@ -1978,6 +2484,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             provider=str(payload.get("provider") or "deterministic_local"),
             model=str(payload.get("model") or "rule-planner-v1"),
             available_sources=sources,
+            project_id=_CURRENT_PROJECT_ID.get(),
         )
 
     @app.post("/api/v1/agent/execute")
@@ -2003,7 +2510,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             if src_folder:
                 video_paths = [e.relative_path for e in roots.scan_videos("input", src_folder, recursive=True, limit=100)]
             else:
-                video_paths = [p for p in (ext_args.get("source_paths") or []) if (cfg.input_root.resolve() / p).exists()]
+                video_paths = [p for p in (ext_args.get("source_paths") or []) if (roots.get_root("input").path.resolve() / p).exists()]
 
             pipe_stages: list[dict] = [
                 {
@@ -2066,12 +2573,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 if src_folder:
                     valid_srcs = [e.relative_path for e in roots.scan_videos("input", src_folder, recursive=True, limit=100)]
                 else:
-                    valid_srcs = [p for p in (args.get("source_paths") or []) if (cfg.input_root.resolve() / p).exists()]
+                    valid_srcs = [p for p in (args.get("source_paths") or []) if (roots.get_root("input").path.resolve() / p).exists()]
                 if valid_srcs:
                     job, _ = store.create_job(
                         "video.extract",
                         {
                             "operation": "video.extract",
+                            "project_id": _CURRENT_PROJECT_ID.get(),
                             "input_root_alias": "input",
                             "output_root_alias": "output",
                             "output_relative_dir": args.get("output_relative_dir", "agent_run_01"),
@@ -2082,10 +2590,40 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                             "offset": 0,
                             "naming": {"prefix": "agent", "suffix": "", "zero_pad": 5, "start_index": 0, "include_source_stem": True, "image_format": "jpg"},
                         },
+                        project_id=_CURRENT_PROJECT_ID.get(),
                     )
                     dispatched.append({"tool": tool, "status": "queued", "job_id": job["id"]})
                 else:
                     dispatched.append({"tool": tool, "status": "skipped", "reason": "No matching input video file found"})
+            elif tool.startswith("v3_"):
+                try:
+                    res = dispatch_mcp_tool(
+                        tool,
+                        args,
+                        approve=approve,
+                        active_project_id=_CURRENT_PROJECT_ID.get(),
+                        cfg=cfg,
+                        store=store,
+                        catalog=catalog,
+                        versioning=versioning,
+                        similarity=similarity,
+                    )
+                    summary = ""
+                    if "count" in res:
+                        summary = f"{res['count']} item(s)"
+                    elif "scan" in res:
+                        summary = f"Scanned {res['scan'].get('files_scanned', 0)} file(s)"
+                    elif "project" in res:
+                        summary = f"Created project '{res['project'].get('name')}'"
+                    elif "total_leak_pairs" in res:
+                        summary = f"Leak pairs: {res['total_leak_pairs']} (has_leakage={res['has_leakage']})"
+                    elif "near_duplicate_groups_count" in res:
+                        summary = f"Exact: {res['exact_duplicate_groups_count']}, Near clusters: {res['near_duplicate_groups_count']}"
+                    elif "snapshot" in res:
+                        summary = f"Snapshot {res['snapshot'].get('tag')} created"
+                    dispatched.append({"tool": tool, "status": "completed", "note": summary, "result": res})
+                except Exception as exc:  # noqa: BLE001
+                    dispatched.append({"tool": tool, "status": "failed", "reason": str(exc)})
             else:
                 dispatched.append({"tool": tool, "status": "planned", "note": "Ready for downstream images"})
 
@@ -2281,7 +2819,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         if not query_path.exists():
             raise HTTPException(status_code=404, detail="Query image not found")
-        index = IncrementalVisualIndex(cfg.state_dir.resolve() / "visual_index.json")
+        index = IncrementalVisualIndex(_project_state_dir() / "visual_index.json")
         sync_stats = index.sync_images(resolved)
         matches = index.search_similar(query_path, top_k=req.top_k)
         return {"index_stats": sync_stats, "matches": matches}
@@ -2327,6 +2865,35 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def mcp_manifest() -> dict:
         return get_mcp_server_manifest()
 
+    @app.post("/api/v1/mcp/call")
+    def mcp_call_tool(payload: dict) -> dict:
+        tool_name = str(payload.get("tool") or "").strip()
+        if not tool_name:
+            raise HTTPException(status_code=422, detail="tool name is required")
+        arguments = payload.get("arguments")
+        if arguments is not None and not isinstance(arguments, dict):
+            raise HTTPException(status_code=422, detail="arguments must be an object")
+        approve = bool(payload.get("approve", False))
+        try:
+            result = dispatch_mcp_tool(
+                tool_name,
+                arguments,
+                approve=approve,
+                active_project_id=_CURRENT_PROJECT_ID.get(),
+                cfg=cfg,
+                store=store,
+                catalog=catalog,
+                versioning=versioning,
+                similarity=similarity,
+            )
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
+        except (ValueError, PathSafetyError, FileNotFoundError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return {"tool": tool_name, "status": "completed", "result": result}
+
     @app.post("/api/v1/advisors/eval-arena")
     def advisors_eval_arena() -> dict:
         return run_agent_eval_arena()
@@ -2345,7 +2912,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return prioritize_active_learning_queue(
             preds,
             top_k=top_k,
-            reference_bank_path=cfg.state_dir.resolve() / "active_learning_queue.json",
+            reference_bank_path=_project_state_dir() / "active_learning_queue.json",
         )
 
     @app.post("/api/v1/agent/test-connection")
@@ -2400,6 +2967,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             provider=str(payload.get("provider") or "deterministic_local"),
             model=str(payload.get("model") or "rule-planner-v1"),
             available_sources=sources,
+            project_id=_CURRENT_PROJECT_ID.get(),
         )
 
     @app.post("/api/v1/agent/execute")
@@ -2425,7 +2993,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             if src_folder:
                 video_paths = [e.relative_path for e in roots.scan_videos("input", src_folder, recursive=True, limit=100)]
             else:
-                video_paths = [p for p in (ext_args.get("source_paths") or []) if (cfg.input_root.resolve() / p).exists()]
+                video_paths = [p for p in (ext_args.get("source_paths") or []) if (roots.get_root("input").path.resolve() / p).exists()]
 
             pipe_stages: list[dict] = [
                 {
@@ -2488,12 +3056,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 if src_folder:
                     valid_srcs = [e.relative_path for e in roots.scan_videos("input", src_folder, recursive=True, limit=100)]
                 else:
-                    valid_srcs = [p for p in (args.get("source_paths") or []) if (cfg.input_root.resolve() / p).exists()]
+                    valid_srcs = [p for p in (args.get("source_paths") or []) if (roots.get_root("input").path.resolve() / p).exists()]
                 if valid_srcs:
                     job, _ = store.create_job(
                         "video.extract",
                         {
                             "operation": "video.extract",
+                            "project_id": _CURRENT_PROJECT_ID.get(),
                             "input_root_alias": "input",
                             "output_root_alias": "output",
                             "output_relative_dir": args.get("output_relative_dir", "agent_run_01"),
@@ -2504,10 +3073,40 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                             "offset": 0,
                             "naming": {"prefix": "agent", "suffix": "", "zero_pad": 5, "start_index": 0, "include_source_stem": True, "image_format": "jpg"},
                         },
+                        project_id=_CURRENT_PROJECT_ID.get(),
                     )
                     dispatched.append({"tool": tool, "status": "queued", "job_id": job["id"]})
                 else:
                     dispatched.append({"tool": tool, "status": "skipped", "reason": "No matching input video file found"})
+            elif tool.startswith("v3_"):
+                try:
+                    res = dispatch_mcp_tool(
+                        tool,
+                        args,
+                        approve=approve,
+                        active_project_id=_CURRENT_PROJECT_ID.get(),
+                        cfg=cfg,
+                        store=store,
+                        catalog=catalog,
+                        versioning=versioning,
+                        similarity=similarity,
+                    )
+                    summary = ""
+                    if "count" in res:
+                        summary = f"{res['count']} item(s)"
+                    elif "scan" in res:
+                        summary = f"Scanned {res['scan'].get('files_scanned', 0)} file(s)"
+                    elif "project" in res:
+                        summary = f"Created project '{res['project'].get('name')}'"
+                    elif "total_leak_pairs" in res:
+                        summary = f"Leak pairs: {res['total_leak_pairs']} (has_leakage={res['has_leakage']})"
+                    elif "near_duplicate_groups_count" in res:
+                        summary = f"Exact: {res['exact_duplicate_groups_count']}, Near clusters: {res['near_duplicate_groups_count']}"
+                    elif "snapshot" in res:
+                        summary = f"Snapshot {res['snapshot'].get('tag')} created"
+                    dispatched.append({"tool": tool, "status": "completed", "note": summary, "result": res})
+                except Exception as exc:  # noqa: BLE001
+                    dispatched.append({"tool": tool, "status": "failed", "reason": str(exc)})
             else:
                 dispatched.append({"tool": tool, "status": "planned", "note": "Ready for downstream images"})
 
@@ -2550,7 +3149,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if ext not in ALLOWED_VIDEO_EXTENSIONS:
             raise HTTPException(status_code=400, detail=f"Unsupported video extension: {ext}")
         safe_stem = sanitize_filename_component(Path(raw_name).stem, fallback="uploaded_video")
-        upload_dir = cfg.input_root.resolve() / "uploads"
+        in_root = roots.get_root("input").path.resolve()
+        upload_dir = in_root / "uploads"
         upload_dir.mkdir(parents=True, exist_ok=True)
         dest = upload_dir / f"{safe_stem}{ext}"
         tmp_dest = upload_dir / f".upload_{safe_stem}_{id(request)}{ext}"
@@ -2575,30 +3175,183 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             tmp_dest.unlink(missing_ok=True)
             raise
 
-        rel = dest.relative_to(cfg.input_root.resolve()).as_posix()
-        return {"root_alias": "input", "relative_path": rel, "size_bytes": total_bytes}
+        rel = dest.relative_to(in_root).as_posix()
+        return {"project_id": _CURRENT_PROJECT_ID.get(), "root_alias": "input", "relative_path": rel, "size_bytes": total_bytes}
+
+    @app.post("/api/v1/images/uploads", status_code=201)
+    async def upload_image(
+        request: Request,
+        filename: str = Query(..., min_length=1),
+        sub_dir: str = Query(default="uploads_images"),
+    ) -> dict:
+        raw_name = Path(filename).name
+        ext = Path(raw_name).suffix.lower()
+        if ext not in ALLOWED_IMAGE_EXTENSIONS:
+            raise HTTPException(status_code=400, detail=f"Unsupported image extension: {ext}")
+        safe_stem = sanitize_filename_component(Path(raw_name).stem, fallback="uploaded_image")
+        try:
+            out_root = roots.get_root("output").path.resolve()
+            upload_dir = roots.resolve("output", sub_dir or "uploads_images", require_writable=True)
+        except PathSafetyError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        upload_dir.mkdir(parents=True, exist_ok=True)
+        dest = upload_dir / f"{safe_stem}{ext}"
+        tmp_dest = upload_dir / f".upload_{safe_stem}_{id(request)}{ext}"
+
+        total_bytes = 0
+        try:
+            with tmp_dest.open("wb") as fh:
+                async for chunk in request.stream():
+                    if not chunk:
+                        continue
+                    total_bytes += len(chunk)
+                    if total_bytes > cfg.max_upload_bytes:
+                        raise HTTPException(
+                            status_code=413,
+                            detail=f"Upload exceeds limit of {cfg.max_upload_bytes} bytes",
+                        )
+                    fh.write(chunk)
+            if total_bytes == 0:
+                raise HTTPException(status_code=400, detail="Empty upload body")
+            tmp_dest.replace(dest)
+        except Exception:
+            tmp_dest.unlink(missing_ok=True)
+            raise
+
+        rel = dest.relative_to(out_root).as_posix() if dest.is_relative_to(out_root) else str(dest)
+        return {"project_id": _CURRENT_PROJECT_ID.get(), "root_alias": "output", "relative_path": rel, "size_bytes": total_bytes}
 
     @app.get("/api/v1/images")
     def list_images(
         root_alias: str = Query(default="output"),
         relative_dir: str = Query(default=""),
         recursive: bool = Query(default=True),
-        limit: int = Query(default=200, ge=1, le=1000),
+        limit: int = Query(default=2000, ge=1, le=20000),
+        offset: int = Query(default=0, ge=0),
     ) -> dict:
         try:
-            entries = roots.scan_images(root_alias, relative_dir, recursive=recursive, limit=limit)
+            scan_cap = min(20001, offset + limit + 1)
+            all_entries = roots.scan_images(root_alias, relative_dir, recursive=recursive, limit=scan_cap)
         except PathSafetyError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
-        return {"root_alias": root_alias, "count": len(entries), "items": [asdict(e) for e in entries]}
+        page = all_entries[offset : offset + limit]
+        has_more = len(all_entries) > offset + limit
+        return {
+            "root_alias": root_alias,
+            "count": len(page),
+            "offset": offset,
+            "has_more": has_more,
+            "total_count": len(all_entries) if not has_more else offset + limit + 1,
+            "items": [asdict(e) for e in page],
+        }
+
+    @app.post("/api/v1/search/similar/export", status_code=201)
+    def export_similar_matches(req: SimilarExportRequest) -> dict:
+        import csv
+        from xml.sax.saxutils import escape as xml_escape
+
+        try:
+            out_dir = roots.resolve("output", req.output_relative_dir, require_writable=True)
+        except PathSafetyError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        out_dir.mkdir(parents=True, exist_ok=True)
+        copied = 0
+        rows: list[dict] = []
+        for idx, m in enumerate(req.matches):
+            rel = str(m.get("relative_path") or "").strip()
+            score = m.get("similarity", m.get("score", 0.0))
+            copied_name = None
+            if req.copy_images and rel:
+                try:
+                    src = roots.resolve(req.input_root_alias, rel, require_writable=False)
+                    if src.exists() and src.is_file():
+                        dest_name = f"{idx:04d}_{sanitize_filename_component(src.stem)}{src.suffix.lower()}"
+                        shutil.copy2(src, out_dir / dest_name)
+                        copied_name = dest_name
+                        copied += 1
+                except PathSafetyError:
+                    pass
+            rows.append({"rank": idx + 1, "relative_path": rel, "similarity": score, "copied_filename": copied_name or ""})
+
+        json_path = out_dir / "similar_matches.json"
+        json_path.write_text(json.dumps({"count": len(rows), "matches": rows}, indent=2), encoding="utf-8")
+
+        csv_path = out_dir / "similar_matches.csv"
+        with csv_path.open("w", newline="", encoding="utf-8") as fh:
+            writer = csv.DictWriter(fh, fieldnames=["rank", "relative_path", "similarity", "copied_filename"])
+            writer.writeheader()
+            writer.writerows(rows)
+
+        xml_lines = ['<?xml version="1.0" encoding="UTF-8"?>', f'<similar_matches count="{len(rows)}">']
+        for r in rows:
+            xml_lines.append(
+                f'  <match rank="{r["rank"]}" similarity="{xml_escape(str(r["similarity"]))}" '
+                f'relative_path="{xml_escape(str(r["relative_path"]))}" copied_filename="{xml_escape(str(r["copied_filename"]))}" />'
+            )
+        xml_lines.append("</similar_matches>")
+        xml_path = out_dir / "similar_matches.xml"
+        xml_path.write_text("\n".join(xml_lines), encoding="utf-8")
+
+        return {
+            "output_dir": str(out_dir),
+            "matches_exported": len(rows),
+            "images_copied": copied,
+            "files": {"json": str(json_path), "csv": str(csv_path), "xml": str(xml_path)},
+        }
+
+    @app.post("/api/v1/evaluation/segmentation")
+    def evaluate_segmentation_route(req: SegEvalRequest) -> dict:
+        try:
+            return evaluate_segmentation(
+                req.samples,
+                class_names=req.class_names,
+                ignore_background=req.ignore_background,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    @app.post("/api/v1/evaluation/depth")
+    def evaluate_depth_route(req: DepthEvalRequest) -> dict:
+        try:
+            return evaluate_depth(
+                req.samples,
+                align_scale=req.align_scale,
+                min_depth=req.min_depth,
+                max_depth=req.max_depth,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    @app.post("/api/v1/evaluation/classification")
+    def evaluate_classification_route(req: ClsEvalRequest) -> dict:
+        try:
+            return evaluate_classification(req.samples)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     @app.get("/api/v1/media/preview")
     def media_preview(
         root_alias: str = Query(default="output"),
         relative_path: str = Query(...),
-    ) -> FileResponse:
+        project_id: str | None = Query(default=None),
+    ):
+        import mimetypes
+        from fastapi.responses import Response
+
+        eff_pid = (project_id or _CURRENT_PROJECT_ID.get() or DEFAULT_PROJECT_ID).strip() or DEFAULT_PROJECT_ID
+        if root_alias.startswith("s3:"):
+            try:
+                raw_bytes, _, _ = catalog.resolve_cloud_asset_bytes(eff_pid, root_alias, relative_path)
+            except FileNotFoundError as exc:
+                raise HTTPException(status_code=404, detail=str(exc)) from exc
+            except (ValueError, PathSafetyError) as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+            mime, _ = mimetypes.guess_type(relative_path)
+            return Response(content=raw_bytes, media_type=mime or "application/octet-stream")
         try:
-            target = roots.resolve(root_alias, relative_path, require_writable=False)
-        except PathSafetyError as exc:
+            active_roots = default_roots if eff_pid == DEFAULT_PROJECT_ID else catalog.get_root_manager(eff_pid)
+            target = active_roots.resolve(root_alias, relative_path, require_writable=False)
+        except (ValueError, PathSafetyError) as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         if not target.exists() or not target.is_file():
             raise HTTPException(status_code=404, detail="Media file not found")
@@ -2606,17 +3359,43 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.post("/api/v1/videos/probe")
     def video_probe(req: ProbeRequest) -> dict:
+        pid = _CURRENT_PROJECT_ID.get()
         try:
             path = roots.resolve(req.root_alias, req.relative_path, require_writable=False)
         except PathSafetyError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         if not path.exists() or not path.is_file():
             raise HTTPException(status_code=404, detail="Source file not found")
+        st = path.stat()
+        cached = catalog.get_cached_metadata(
+            project_id=pid,
+            root_alias=req.root_alias,
+            relative_path=req.relative_path.replace("\\", "/"),
+            current_mtime_ns=st.st_mtime_ns,
+            current_size_bytes=st.st_size,
+        )
+        if cached is not None:
+            return {"root_alias": req.root_alias, "relative_path": req.relative_path, "cache_hit": True, "metadata": cached}
         try:
             meta = probe_video(path)
         except RuntimeError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
-        return {"root_alias": req.root_alias, "relative_path": req.relative_path, "metadata": asdict(meta)}
+        catalog.upsert_asset_metadata(
+            project_id=pid,
+            root_alias=req.root_alias,
+            media_type="video",
+            relative_path=req.relative_path,
+            size_bytes=st.st_size,
+            mtime_ns=st.st_mtime_ns,
+            width=meta.width,
+            height=meta.height,
+            duration_seconds=meta.duration_seconds,
+            avg_fps=meta.avg_fps,
+            codec=meta.codec,
+            pixel_format=meta.pixel_format,
+            nb_frames=meta.nb_frames,
+        )
+        return {"root_alias": req.root_alias, "relative_path": req.relative_path, "cache_hit": False, "metadata": asdict(meta)}
 
     @app.post("/api/v1/preview/names")
     def preview_names(req: NamePreviewRequest) -> dict:
@@ -2629,6 +3408,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         req: JobCreateRequest,
         idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     ) -> dict:
+        pid = _CURRENT_PROJECT_ID.get()
         try:
             roots.resolve(req.output_root_alias, req.output_relative_dir, require_writable=True)
             for rel_src in req.source_paths:
@@ -2643,6 +3423,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 req.operation,
                 req.model_dump(),
                 idempotency_key=idempotency_key,
+                project_id=pid,
             )
         except ValueError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
@@ -2650,7 +3431,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.get("/api/v1/jobs")
     def get_jobs(limit: int = Query(default=50, ge=1, le=200)) -> dict:
-        return {"items": store.list_jobs(limit=limit)}
+        return {"items": store.list_jobs(limit=limit, project_id=_CURRENT_PROJECT_ID.get())}
 
     @app.get("/api/v1/jobs/{job_id}")
     def get_job(job_id: str) -> dict:
@@ -2681,11 +3462,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if not job:
             raise HTTPException(status_code=404, detail="Job not found")
         cfg_map = job.get("config") or {}
+        job_pid = str(job.get("project_id") or cfg_map.get("project_id") or DEFAULT_PROJECT_ID).strip() or DEFAULT_PROJECT_ID
         out_alias = cfg_map.get("output_root_alias", "output")
         out_rel = cfg_map.get("output_relative_dir", "")
         try:
-            return roots.resolve(out_alias, out_rel, require_writable=False)
-        except PathSafetyError as exc:
+            job_roots = default_roots if job_pid == DEFAULT_PROJECT_ID else catalog.get_root_manager(job_pid)
+            return job_roots.resolve(out_alias, out_rel, require_writable=False)
+        except (ValueError, PathSafetyError) as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     @app.get("/api/v1/jobs/{job_id}/artifacts")
@@ -2723,8 +3506,30 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(status_code=404, detail="Artifact file not found")
         return FileResponse(target)
 
-    # Serve built React frontend if present (supports PyInstaller bundle, installed .venv cwd, and source checkout)
+    # Serve unified local Documentation & Platform Portal at /docs-portal if website/ exists
     meipass = getattr(sys, "_MEIPASS", None)
+    website_dir = next(
+        (
+            p
+            for p in (
+                (Path(meipass) / "website" if meipass else None),
+                Path.cwd() / "website",
+                Path(__file__).resolve().parents[4] / "website",
+            )
+            if p is not None and p.exists() and (p / "docs.html").exists()
+        ),
+        None,
+    )
+    if website_dir is not None:
+        from fastapi.responses import RedirectResponse
+
+        @app.get("/docs-portal", include_in_schema=False)
+        def _docs_portal_redirect():
+            return RedirectResponse(url="/docs-portal/docs.html")
+
+        app.mount("/docs-portal", StaticFiles(directory=str(website_dir), html=True), name="docs_portal")
+
+    # Serve built React frontend if present (supports PyInstaller bundle, installed .venv cwd, and source checkout)
     frontend_dist = next(
         (
             p

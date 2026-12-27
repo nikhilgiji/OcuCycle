@@ -6,7 +6,7 @@
 
 ## 1. Why We Built VisionOps Studio (and Our Hard Scope Boundary)
 
-Most computer vision teams don't struggle with training loops — PyTorch, Ultralytics, and Hugging Face already make training a few lines of code. Where teams quietly lose **70% of their engineering hours** is everything *around* training:
+Most computer vision teams don't struggle with training loops — PyTorch, RF-DETR, and Hugging Face already make training a few lines of code. Where teams quietly lose **70% of their engineering hours** is everything *around* training:
 
 - Fragile one-off `ffmpeg` and OpenCV scripts for extracting, deduplicating, resizing, and splitting raw video frames.
 - Auto-labeling pipelines glued together across incompatible JSON schemas (COCO, YOLO, Label Studio).
@@ -88,10 +88,10 @@ flowchart TB
 
 A core engineering principle of VisionOps Studio is **zero fake fallbacks and honest hardware/model reporting**:
 
-- **Dynamic Capability Registries:** `/api/v1/models`, `/api/v1/depth/models`, `/api/v1/detection/models`, and `/api/v1/conversion/capabilities` inspect the live Python environment (`torch`, `transformers`, `ultralytics`, `onnxruntime`, CUDA/MPS availability) and actual local checkpoints in `models_dir` — never hardcoding availability.
+- **Dynamic Capability Registries:** `/api/v1/models`, `/api/v1/depth/models`, `/api/v1/detection/models`, and `/api/v1/conversion/capabilities` inspect the live Python environment (`torch`, `transformers`, `onnxruntime`, CUDA/MPS availability) and actual local checkpoints in `models_dir` — never hardcoding availability (zero AGPL dependencies).
 - **Auto Segment (`SAM2Adapter`):** Supports both Hugging Face `model.safetensors` (via native `transformers.Sam2Model`, requiring zero external C++ build tools on Windows) and Meta `.pt` checkpoints, plus explicit request routing for `SAM 3` and `DINOv3 + SAM 2`. Exports simplified Label Studio `polygonlabels` JSON and stitches H.264 overlay videos.
 - **Auto Depth (`DepthPredictor`):** Runs genuine neural depth estimation via **Depth Anything V2 (Relative & Metric Hugging Face snapshots)** (`AutoModelForDepthEstimation`) or **Custom ONNX Depth models** (`*depth*.onnx` via `onnxruntime`), producing 16-bit lossless PNG depth maps, colormap previews (`Inferno`, `Viridis`, `Plasma`, `Magma`, `Grayscale`), and H.264 overlay MP4s.
-- **Auto Detect:** Routes cleanly between **Grounding DINO Tiny** (quoted zero-shot text prompts), **RT-DETR-Large**, and custom uploaded Ultralytics detection models (`.pt` / `.onnx`), with real COCO JSON, YOLO TXT, and Label Studio exports.
+- **Auto Detect:** Routes cleanly between **Grounding DINO Tiny** (quoted zero-shot text prompts), **RT-DETR R50VD** (HuggingFace Apache-2.0), and custom uploaded ONNX/HF detectors, with real COCO JSON, YOLO TXT, and Label Studio exports.
 - **Live Video Inference & MLflow-Style Metrics (`VO-049`):** Evaluates single videos or entire folders against uploaded YOLO detection/segmentation weights or real `DepthPredictor` models, enforcing strict vs. letterbox/stretch resolution checks, tracking per-frame latency/FPS/confidence, generating interactive Plotly HTML dashboards, and compiling annotated H.264 playback videos.
 - **Overlay Video + Optional Frame Storage:** Across Auto Segment, Auto Depth, Auto Detect, and Live Inference, overlays are always compiled into an H.264 MP4 video; a UI checkbox (`save_frames`) lets engineers decide whether to also retain every individual frame on disk or keep only the compact overlay video + JSON labels.
 
@@ -217,51 +217,45 @@ Zero code was touched. Zero weights were retrained. The loop converged in millis
 
 ---
 
-## 6. Cross-Platform Packaging & NVIDIA GPU Docker Deployment
+## 6. Deployment Strategy: Docker (Solo & Team Server) + Build from Source
 
-One of the hardest problems in open-source CV tooling is shipping heavy native dependencies (`PyTorch`, `CUDA`, `ONNX Runtime`, `FFmpeg`, `OpenCV`) without forcing users to fight environment conflicts. VisionOps Studio uses three purpose-built distribution strategies:
+One of the hardest problems in open-source CV tooling is shipping heavy native dependencies (`PyTorch`, `CUDA`, `ONNX Runtime`, `FFmpeg`, `OpenCV`, `Polars`, `FAISS`) reliably across diverse GPUs. Starting with **OcuCycle V3.5**, we intentionally dropped fragile standalone `.exe` / `.dmg` desktop installers in favor of **two clean, production-grade deployment options**:
 
-### A. Docker with NVIDIA CUDA 12.4 GPU Acceleration
-Our multi-stage `docker/Dockerfile.gpu` builds the React frontend in a slim `node:22-slim` stage, then copies only the compiled static assets into a clean `python:3.12-slim` runtime image with FFmpeg, **CUDA 12.4 PyTorch (`cu124`)**, **`onnxruntime-gpu`**, Ultralytics, and Transformers.
-
-Pairing `compose.yaml` with `compose.gpu.yaml` attaches host NVIDIA GPUs via the **NVIDIA Container Toolkit** and mounts persistent host directories for `input/`, `output/`, and `models/`:
+### A. Docker & Docker Compose (CPU, NVIDIA CUDA 12.4 GPU, & Shared Team Server)
+Our multi-stage `docker/Dockerfile.gpu` and `docker/Dockerfile.cpu` build the React frontend in a slim `node:22-slim` stage, then bundle the compiled UI, built-in Documentation Portal (`/docs-portal/docs.html`), FFmpeg, CUDA 12.4 PyTorch (`cu124`), `onnxruntime-gpu`, PostgreSQL driver (`psycopg`), and Apache-2.0 scale accelerators inside a clean `python:3.12-slim` image:
 
 ```bash
-# Pre-download default open-source models into ./models/ on your host
-docker compose -f compose.yaml -f compose.gpu.yaml run --rm api \
-  visionops-download-models --models-dir /app/models --only all
+# Solo NVIDIA CUDA 12.4 GPU Workstation
+docker compose -f docker/docker-compose.yml --profile gpu up --build
 
-# Start GPU-accelerated API + Durable Worker + React UI
-docker compose -f compose.yaml -f compose.gpu.yaml up --build
+# Multi-Engineer Team Server (PostgreSQL 16 + Built-In Accounts + Project RBAC)
+docker compose -f docker/docker-compose.yml --profile team-gpu up --build
 ```
 
-### B. Windows Desktop Setup (`VisionOpsStudio-Setup.exe`)
-Rather than bundling a fragile 4 GB monolithic PyInstaller binary, our **Inno Setup** installer runs an isolated post-install bootstrap (`bootstrap_runtime.ps1`) *inside the installer progress window*:
-1. Provisions Python 3.12 into `<install_dir>\.venv` using `uv` (pure binary wheels — no Visual Studio C++ build tools or `git` required).
-2. Auto-detects `nvidia-smi`: installs **CUDA 12.4 PyTorch + `onnxruntime-gpu`** on NVIDIA machines, or CPU wheels on standard laptops.
-3. Pre-installs FFmpeg/ffprobe and downloads all default open-source models into `<install_dir>\models`.
-4. Launches cleanly via windowless `pythonw.exe` + `pywebview` (`--noconsole`) with stdout/stderr routed safely to `var\state\visionops_diagnostics.log`.
+In Team Server mode (`VISIONOPS_AUTH_MODE=local`, `VISIONOPS_SERVER_MODE=team`), teammates collaborate through their browsers on a shared GPU host with PostgreSQL 16 concurrency, `Admin` / `Editor` / `Viewer` project RBAC, Personal API Keys for CLI/SDK automation, Docker-safe in-browser server directory browsing, and automatic engineer attribution on VisionVCS commits and RLHF-V Arena votes.
 
-### C. Linux & macOS Auto-GPU Installer (`scripts/install_local.sh`)
-On macOS (Apple Silicon `arm64`), PyTorch automatically unlocks **Apple Metal (MPS)** unified-memory acceleration; on Linux, `install_local.sh` detects `nvidia-smi` for CUDA 12.4 or supports explicit `--gpu` / `--cpu` flags.
+### B. Build & Run from Source (macOS Apple Silicon MPS, Linux & WSL2)
+On macOS (Apple Silicon `arm64`), PyTorch automatically unlocks **Apple Metal (MPS)** unified-memory acceleration; on Linux and WSL2, installing `.[gpu,scale]` enables CUDA 12.4 directly in a standard Python 3.12 virtual environment:
+
+```bash
+git clone https://github.com/nikhilgiji/VisionOps-Studio.git
+cd VisionOps-Studio
+python3 -m venv .venv && source .venv/bin/activate
+pip install -e ".[ai,scale]"
+npm --prefix frontend ci && npm --prefix frontend run build
+VISIONOPS_OPEN_IN_BROWSER=1 python -m visionops.desktop
+```
 
 ---
 
 ## 7. Security, Verification, and Getting Involved
 
-VisionOps Studio is built to be auditable enough for real engineering teams from day one:
+OcuCycle is built to be auditable enough for real engineering teams from day one:
 
-- **Security Controls:** Root-aliased path confinement (`SafeRootManager`), streaming upload size caps & extension allowlists, symlink/traversal rejection, mandatory approval gates for mutating agent tools, and zero model weights committed to Git.
-- **Automated Verification:** 36 automated `pytest` acceptance, security, SDK parity, TIDE optimization, and regression tests run against live FastAPI `TestClient` + SQLite + FFmpeg fixtures.
+- **Security Controls:** Root-aliased path confinement (`SafeRootManager`), streaming upload size caps & extension allowlists, opt-in PBKDF2-HMAC-SHA256 + HS256 JWT / Personal API Key authentication with project-level RBAC, Docker-safe server directory traversal checks, mandatory human dry-run approval gates for mutating MCP tools, and zero model weights committed to Git.
+- **Automated Verification:** Comprehensive `pytest` acceptance, security, RBAC, SDK parity, VisionVCS, SFT/RLHF, TIDE optimization, and regression suites run against live FastAPI `TestClient` + SQLite + FFmpeg fixtures.
 - **Open Source (Apache-2.0):** Clone the repository, inspect every line of code, add custom model adapters, or connect your own MCP agent workflows.
-
-```bash
-git clone https://github.com/nikhilgiji/visionops-studio.git
-cd visionops-studio
-./scripts/install_local.sh
-.venv/bin/python -m visionops.desktop
-```
 
 ---
 
-*If you found this architecture walkthrough helpful, give VisionOps Studio a star on GitHub, try running the TIDE Self-Optimization Loop on your own detection outputs, and share what computer vision workflow bottlenecks your team wants solved next!*
+*If you found this architecture walkthrough helpful, give OcuCycle (VisionOps Studio) a star on GitHub, try deploying the Docker Team Server with VisionVCS branching, and share what computer vision workflow bottlenecks your team wants solved next!*

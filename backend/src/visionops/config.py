@@ -23,7 +23,7 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    app_name: str = "VisionOps Studio"
+    app_name: str = "OcuCycle — VisionOps Studio"
     host: str = "127.0.0.1"
     port: int = 8080
     input_root: Path = Path("./data/input")
@@ -35,7 +35,17 @@ class Settings(BaseSettings):
     lease_seconds: int = 30
     max_scan_entries: int = 2000
     max_upload_bytes: int = 500 * 1024 * 1024  # 500 MB default upload cap
+    thumbnail_cache_max_mb: int = 2048  # 2 GB sharded thumbnail LRU budget (V3.0)
+    proxy_cache_max_mb: int = 4096  # 4 GB video proxy LRU budget (V3.0)
+    catalog_scan_batch_size: int = 2500  # Rows per transaction during streaming indexing (V3.0)
     allow_local_absolute_paths: bool = False  # Opt-in for local desktop absolute output paths
+    # Team Collaboration, RBAC & Deployment Mode (V3.5)
+    auth_mode: str = "off"  # "off" (single-user local) | "local" (built-in accounts + JWT/API keys) | "proxy" (SSO header)
+    jwt_secret: str | None = None
+    session_ttl_hours: int = 72
+    proxy_user_header: str = "X-Forwarded-User"
+    proxy_email_header: str = "X-Forwarded-Email"
+    server_mode: str = "local"  # "local" | "docker" | "team"
     sam2_checkpoint: Path = Path("./models/sam2.1_hiera_large.pt")
     sam2_config: str = "configs/sam2.1/sam2.1_hiera_l.yaml"
 

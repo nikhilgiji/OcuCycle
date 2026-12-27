@@ -14,6 +14,8 @@ from visionops.core.video.naming import bound_assembled_filename, sanitize_filen
 def _ffmpeg_extract_single(video_path: Path, timestamp_seconds: float, dest: Path) -> None:
     if not shutil.which("ffmpeg"):
         raise RuntimeError("ffmpeg was not found on PATH. Ensure VisionOps Studio FFmpeg provisioning completed.")
+    is_webp = dest.suffix.lower() == ".webp"
+    tmp_target = dest.with_suffix(".tmp_frame.png") if is_webp else dest
     cmd = [
         "ffmpeg",
         "-y",
@@ -21,11 +23,21 @@ def _ffmpeg_extract_single(video_path: Path, timestamp_seconds: float, dest: Pat
         "-ss", f"{timestamp_seconds:.4f}",
         "-i", str(video_path),
         "-frames:v", "1",
-        str(dest),
+        str(tmp_target),
     ]
     proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
-    if proc.returncode != 0 or not dest.exists():
+    if proc.returncode != 0 or not tmp_target.exists():
+        tmp_target.unlink(missing_ok=True)
         raise RuntimeError(f"Failed to extract frame at {timestamp_seconds}s: {proc.stderr.strip() or 'no frame output'}")
+    if is_webp:
+        from PIL import Image
+
+        try:
+            with Image.open(tmp_target) as im:
+                out_im = im.convert("RGB") if im.mode not in {"RGB", "RGBA", "L"} else im
+                out_im.save(dest, format="WEBP", quality=90, method=4)
+        finally:
+            tmp_target.unlink(missing_ok=True)
 
 
 def extract_hard_frame_at_timestamp(

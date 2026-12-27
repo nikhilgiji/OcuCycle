@@ -1,4 +1,4 @@
-# VisionOps Studio — NVIDIA CUDA GPU Docker Image (PyTorch cu124 + ONNX Runtime GPU + Built UI)
+# OcuCycle V3.5 — NVIDIA CUDA 12.4 GPU + Built React UI + Built-In Docs Portal + Scale Engine
 FROM node:22-slim AS ui-builder
 WORKDIR /ui
 COPY frontend/package*.json ./
@@ -12,6 +12,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     ffmpeg \
     libgl1 \
     libglib2.0-0 \
+    curl \
     && rm -rf /var/lib/apt/lists/*
 
 RUN useradd --create-home --shell /bin/bash visionops
@@ -19,20 +20,38 @@ WORKDIR /app
 
 COPY pyproject.toml README.md ./
 COPY backend ./backend
+COPY website ./website
 COPY --from=ui-builder /ui/dist ./frontend/dist
 
-# Install CUDA 12.4 PyTorch + full AI stack (SAM 2, Depth Anything V2, Grounding DINO, RT-DETR, YOLO, ONNX GPU)
+# Install CUDA 12.4 PyTorch + pure Apache-2.0/MIT/BSD AI & Scale stack (zero AGPL dependencies)
 RUN pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cu124 \
     torch torchvision && \
     pip install --no-cache-dir . \
-    ultralytics \
+    "psycopg[binary]" \
     transformers \
     safetensors \
     huggingface-hub \
     onnx \
     onnxruntime-gpu \
-    opencv-python-headless
+    opencv-python-headless \
+    polars \
+    duckdb \
+    aiohttp \
+    blake3 \
+    faiss-cpu
 
-RUN mkdir -p /app/models && chown -R visionops:visionops /app
+RUN mkdir -p /app/data/input /app/data/output /app/var/state /app/models && \
+    chown -R visionops:visionops /app
+
+ENV VISIONOPS_HOST=0.0.0.0 \
+    VISIONOPS_PORT=8080 \
+    VISIONOPS_SERVER_MODE=docker \
+    VISIONOPS_OPEN_IN_BROWSER=false
+
 USER visionops
 EXPOSE 8080
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
+  CMD curl -fsS http://127.0.0.1:8080/api/v1/health/live || exit 1
+
+CMD ["sh", "-c", "visionops worker & exec uvicorn visionops.api.app:create_app --factory --host 0.0.0.0 --port 8080"]

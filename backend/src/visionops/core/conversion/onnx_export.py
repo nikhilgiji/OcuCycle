@@ -14,6 +14,38 @@ class ConversionCapabilities:
     cuda_available: bool
 
 
+CONVERSION_COMPATIBILITY_MATRIX: list[dict] = [
+    {
+        "source_ext": ".pt / .torchscript",
+        "model_family": "PyTorch TorchScript / nn.Module Checkpoints (BSD / Apache-2.0)",
+        "supported_targets": ["onnx", "torchscript", "jit"],
+        "supported_precisions": ["fp32", "fp16", "int8"],
+        "notes": "Native torch.onnx.export & torch.jit tracing with automatic ONNX Runtime parity verification and INT8 dynamic quantization.",
+    },
+    {
+        "source_ext": ".onnx",
+        "model_family": "ONNX Computation Graph (Apache-2.0 / MIT ORT)",
+        "supported_targets": ["onnx"],
+        "supported_precisions": ["int8"],
+        "notes": "Direct ONNX -> INT8 dynamic quantized ONNX via ONNX Runtime without re-exporting from PyTorch.",
+    },
+    {
+        "source_ext": ".safetensors / .pth / .bin",
+        "model_family": "Raw Weight-Only State Dicts (SAM 2 / Depth Anything / HF)",
+        "supported_targets": [],
+        "supported_precisions": [],
+        "notes": "State-dict weights lack computation graphs; export via HuggingFace Optimum or trace your nn.Module to TorchScript/ONNX first.",
+    },
+    {
+        "source_ext": ".engine / .plan / .tflite / .mlpackage / .gguf",
+        "model_family": "Pre-Compiled Target Runtime Artifacts",
+        "supported_targets": [],
+        "supported_precisions": [],
+        "notes": "Already compiled for a specific edge/GPU runtime and cannot be re-exported to another format.",
+    },
+]
+
+
 def get_conversion_capabilities() -> dict:
     def _has(mod: str) -> bool:
         try:

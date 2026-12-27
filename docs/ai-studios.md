@@ -70,7 +70,7 @@ Evaluate your own externally trained vision models on a **single video** or an *
 ### Supported Formats & Model Types
 - **Extensions:** `.pt`, `.pth`, `.onnx`, `.safetensors`, `.torchscript`, `.jit`, `.engine`, `.plan`, `.tflite`, `.mlpackage`, `.mlmodel`, `.gguf`, `.bin`, `.h5`, `.pb`.
 - **Tasks:** Object Detection, Segmentation (boxes + masks), Classification, OCR, Vision-Language Model (VLM with custom prompt), Depth, Custom.
-- **Ultralytics `.pt` / `.onnx` Live Execution:** Automatically loads on `cuda` / `mps` / `cpu`, draws real bounding boxes + segmentation masks, and stitches an H.264 annotated preview video (`annotated_preview.mp4`).
+- **Pure Permissive Live Execution (`.onnx` / HuggingFace / TorchScript):** Automatically loads on `cuda` / `mps` / `cpu` via ONNX Runtime (MIT), HuggingFace Transformers (Apache-2.0), or PyTorch TorchScript (BSD-3), draws real bounding boxes + labels, and stitches an H.264 annotated preview video (`annotated_preview.mp4`).
 
 ### Model Config Files (YAML / JSON / TOML)
 Click **Upload Config (YAML/JSON)** to upload an inference config into `./models/`. Any key present in the config overrides the UI defaults (`conf`, `iou`, `classes`, `names`, `imgsz`, `auto_resize`, `resize_mode`, `boxes`, `masks`, `every_nth`, `max_frames`, `prompt`). If no config is selected, UI defaults are used.

@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import csv
 import json
+import os
 import shutil
 import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -143,47 +145,74 @@ def transform_image_batch(
     pil_fmt = "JPEG" if ext in {"jpg", "jpeg"} else ext.upper()
 
     records: list[dict] = []
+    # Pre-assign collision-free output names deterministically so parallel workers never collide
+    planned_names: list[tuple[int, Path, str, str]] = []
+    used_names: set[str] = set()
+    for idx, (src_path, rel_src) in enumerate(sources):
+        safe_stem = sanitize_filename_component(src_path.stem, fallback=f"img_{idx:05d}")
+        out_name = f"{safe_stem}.{ext}"
+        if out_name in used_names or (output_dir / out_name).exists():
+            out_name = f"{safe_stem}_{idx:05d}.{ext}"
+        used_names.add(out_name)
+        planned_names.append((idx, src_path, rel_src, out_name))
+
+    def _process_one(item: tuple[int, Path, str, str]) -> dict:
+        idx, src_path, rel_src, out_name = item
+        if is_cancelled and is_cancelled():
+            raise InterruptedError("Image transform cancelled by user")
+        with Image.open(src_path) as im:
+            out_im, prov = transform_single_image(im, config)
+            if pil_fmt == "JPEG" and out_im.mode not in {"RGB", "L"}:
+                out_im = out_im.convert("RGB")
+            elif pil_fmt == "WEBP" and out_im.mode not in {"RGB", "RGBA", "L"}:
+                out_im = out_im.convert("RGB")
+            elif pil_fmt == "PNG" and out_im.mode == "CMYK":
+                out_im = out_im.convert("RGB")
+
+            tmp_file = staging_dir / out_name
+            save_kwargs: dict = {}
+            if pil_fmt == "JPEG":
+                save_kwargs = {"quality": max(1, min(100, int(config.quality)))}
+            elif pil_fmt == "WEBP":
+                save_kwargs = {"quality": max(1, min(100, int(config.quality))), "method": 4}
+            elif pil_fmt == "PNG":
+                save_kwargs = {"compress_level": 3}
+            out_im.save(tmp_file, format=pil_fmt, **save_kwargs)
+            final_path = output_dir / out_name
+            tmp_file.replace(final_path)
+
+        return {
+            "index": idx,
+            "source_relative_path": rel_src,
+            "output_filename": out_name,
+            "orig_width": prov.orig_width,
+            "orig_height": prov.orig_height,
+            "out_width": prov.out_width,
+            "out_height": prov.out_height,
+            "scale_x": prov.scale_x,
+            "scale_y": prov.scale_y,
+            "pad_left": prov.pad_left,
+            "pad_top": prov.pad_top,
+            "size_bytes": final_path.stat().st_size,
+            "format": ext,
+        }
+
     try:
-        for idx, (src_path, rel_src) in enumerate(sources):
-            if is_cancelled and is_cancelled():
-                raise InterruptedError("Image transform cancelled by user")
-
-            with Image.open(src_path) as im:
-                out_im, prov = transform_single_image(im, config)
-                if pil_fmt == "JPEG" and out_im.mode not in {"RGB", "L"}:
-                    out_im = out_im.convert("RGB")
-
-                safe_stem = sanitize_filename_component(src_path.stem, fallback=f"img_{idx:05d}")
-                out_name = f"{safe_stem}.{ext}"
-                # Avoid collisions if multiple subdirectories share a filename
-                if (output_dir / out_name).exists() or (staging_dir / out_name).exists():
-                    out_name = f"{safe_stem}_{idx:05d}.{ext}"
-
-                tmp_file = staging_dir / out_name
-                save_kwargs = {"quality": max(1, min(100, int(config.quality)))} if pil_fmt in {"JPEG", "WEBP"} else {}
-                out_im.save(tmp_file, format=pil_fmt, **save_kwargs)
-                final_path = output_dir / out_name
-                tmp_file.replace(final_path)
-
-            records.append(
-                {
-                    "index": idx,
-                    "source_relative_path": rel_src,
-                    "output_filename": out_name,
-                    "orig_width": prov.orig_width,
-                    "orig_height": prov.orig_height,
-                    "out_width": prov.out_width,
-                    "out_height": prov.out_height,
-                    "scale_x": prov.scale_x,
-                    "scale_y": prov.scale_y,
-                    "pad_left": prov.pad_left,
-                    "pad_top": prov.pad_top,
-                    "size_bytes": final_path.stat().st_size,
-                    "format": ext,
-                }
-            )
-            if on_progress:
-                on_progress(idx + 1, len(sources))
+        if len(planned_names) >= 8:
+            workers = max(2, min(8, os.cpu_count() or 4))
+            done = 0
+            with ThreadPoolExecutor(max_workers=workers) as pool:
+                for rec in pool.map(_process_one, planned_names):
+                    records.append(rec)
+                    done += 1
+                    if on_progress and (done % 4 == 0 or done == len(planned_names)):
+                        on_progress(done, len(planned_names))
+        else:
+            for item in planned_names:
+                rec = _process_one(item)
+                records.append(rec)
+                if on_progress:
+                    on_progress(len(records), len(planned_names))
 
         elapsed = round(time.perf_counter() - started, 4)
         now_utc = datetime.now(timezone.utc).isoformat()

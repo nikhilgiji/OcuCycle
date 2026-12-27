@@ -1,7 +1,18 @@
+# OcuCycle V3.5 — CPU + Built React UI + Built-In Docs Portal + Apache-2.0 Scale Engine
+FROM node:22-slim AS ui-builder
+WORKDIR /ui
+COPY frontend/package*.json ./
+RUN npm ci
+COPY frontend ./
+RUN npm run build
+
 FROM python:3.12-slim
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ffmpeg \
+    libgl1 \
+    libglib2.0-0 \
+    curl \
     && rm -rf /var/lib/apt/lists/*
 
 RUN useradd --create-home --shell /bin/bash visionops
@@ -9,7 +20,30 @@ WORKDIR /app
 
 COPY pyproject.toml README.md ./
 COPY backend ./backend
-RUN pip install --no-cache-dir .
+COPY website ./website
+COPY --from=ui-builder /ui/dist ./frontend/dist
+
+RUN pip install --no-cache-dir . \
+    "psycopg[binary]" \
+    polars \
+    duckdb \
+    aiohttp \
+    blake3 \
+    faiss-cpu \
+    opencv-python-headless
+
+RUN mkdir -p /app/data/input /app/data/output /app/var/state /app/models && \
+    chown -R visionops:visionops /app
+
+ENV VISIONOPS_HOST=0.0.0.0 \
+    VISIONOPS_PORT=8080 \
+    VISIONOPS_SERVER_MODE=docker \
+    VISIONOPS_OPEN_IN_BROWSER=false
 
 USER visionops
 EXPOSE 8080
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+  CMD curl -fsS http://127.0.0.1:8080/api/v1/health/live || exit 1
+
+CMD ["sh", "-c", "visionops worker & exec uvicorn visionops.api.app:create_app --factory --host 0.0.0.0 --port 8080"]

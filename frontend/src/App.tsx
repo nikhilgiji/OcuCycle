@@ -5,11 +5,13 @@ import {
   Bookmark,
   Check,
   CheckCircle2,
+  ChevronLeft,
   ChevronRight,
   Code2,
   Cpu,
   Database,
   Download,
+  Eye,
   Film,
   FolderOpen,
   GitBranch,
@@ -17,18 +19,33 @@ import {
   Image as ImageIcon,
   Layers,
   LayoutDashboard,
+  PanelLeftClose,
+  PanelLeftOpen,
   Play,
+  Plus,
   RefreshCw,
   RotateCcw,
   Scan,
   ShieldCheck,
   Sparkles,
+  Trash2,
+  Users,
   Wrench,
+  X,
   XCircle,
 } from 'lucide-react';
-import { api, JobRecord, MediaEntry, VideoMetadata } from './api';
+import { api, getApiActiveProject, JobRecord, MediaEntry, setApiActiveProject, V3Project, VideoMetadata } from './api';
+import { FrontierLabV3 } from './components/FrontierLabV3';
+import { InfoTooltip } from './components/InfoTooltip';
+import { OcuCycleLogo } from './components/OcuCycleLogo';
+import { PostTrainingAuditsPanel } from './components/PostTrainingAuditsPanel';
+import { ScaleExplorerV3 } from './components/ScaleExplorerV3';
+import { ServerBrowseModal } from './components/ServerBrowseModal';
+import { SimilarityAndOneShotV3 } from './components/SimilarityAndOneShotV3';
+import { AuthUser, TeamLoginScreen, TeamWorkspaceModal } from './components/TeamAuthModals';
+import { VersioningHubV3 } from './components/VersioningHubV3';
 
-type Tab = 'dashboard' | 'extract' | 'image' | 'dataset' | 'pipelines' | 'segmentation' | 'auto_depth' | 'auto_detect' | 'live_inference' | 'tide_eval' | 'conversion' | 'copilot' | 'integrations' | 'jobs';
+type Tab = 'dashboard' | 'scale_explorer' | 'versioning_v3' | 'similarity_oneshot_v3' | 'frontier_lab_v3' | 'extract' | 'image' | 'dataset' | 'pipelines' | 'segmentation' | 'auto_depth' | 'auto_detect' | 'live_inference' | 'tide_eval' | 'conversion' | 'copilot' | 'integrations' | 'jobs';
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -36,18 +53,105 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-function FolderPickerInput({
+function downloadTextFile(filename: string, content: string, mime = 'text/plain;charset=utf-8'): void {
+  const blob = new Blob([content], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
+function escapeXml(str: string): string {
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
+
+function FilePickerInput({
   value,
   onChange,
   placeholder,
-  title = 'Select Folder',
+  title = 'Select File',
+  initialRoot = 'input',
 }: {
   value: string;
   onChange: (val: string) => void;
   placeholder?: string;
   title?: string;
+  initialRoot?: 'output' | 'input' | 'project' | 'data' | 'models';
 }) {
   const [picking, setPicking] = useState(false);
+  const [serverModalOpen, setServerModalOpen] = useState(false);
+  return (
+    <div className="flex gap-1.5">
+      <input
+        type="text"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder={placeholder}
+        className="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-800"
+      />
+      <button
+        type="button"
+        disabled={picking}
+        onClick={async () => {
+          setPicking(true);
+          try {
+            const res = await api.pickFile(title);
+            if (res.native_unavailable) {
+              setServerModalOpen(true);
+            } else if (!res.cancelled && res.path) {
+              onChange(res.path);
+            }
+          } catch {
+            setServerModalOpen(true);
+          } finally {
+            setPicking(false);
+          }
+        }}
+        title={title}
+        className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-50"
+      >
+        <FolderOpen className="h-3.5 w-3.5" />
+        {picking ? '...' : 'Browse'}
+      </button>
+      <ServerBrowseModal
+        open={serverModalOpen}
+        mode="file"
+        title={title}
+        initialRoot={initialRoot}
+        returnAbsolute
+        onSelect={onChange}
+        onClose={() => setServerModalOpen(false)}
+      />
+    </div>
+  );
+}
+
+function FolderPickerInput({
+  value,
+  onChange,
+  placeholder,
+  title = 'Select Folder',
+  initialRoot = 'output',
+  returnAbsolute = true,
+}: {
+  value: string;
+  onChange: (val: string) => void;
+  placeholder?: string;
+  title?: string;
+  initialRoot?: 'output' | 'input' | 'project' | 'data' | 'models';
+  returnAbsolute?: boolean;
+}) {
+  const [picking, setPicking] = useState(false);
+  const [serverModalOpen, setServerModalOpen] = useState(false);
   return (
     <div className="flex gap-1.5">
       <input
@@ -64,9 +168,13 @@ function FolderPickerInput({
           setPicking(true);
           try {
             const res = await api.pickFolder(title);
-            if (!res.cancelled && res.path) onChange(res.path);
+            if (res.native_unavailable) {
+              setServerModalOpen(true);
+            } else if (!res.cancelled && res.path) {
+              onChange(res.path);
+            }
           } catch {
-            // ignore picker errors
+            setServerModalOpen(true);
           } finally {
             setPicking(false);
           }
@@ -77,6 +185,15 @@ function FolderPickerInput({
         <FolderOpen className="h-3.5 w-3.5" />
         {picking ? '...' : 'Browse'}
       </button>
+      <ServerBrowseModal
+        open={serverModalOpen}
+        mode="folder"
+        title={title}
+        initialRoot={initialRoot}
+        returnAbsolute={returnAbsolute}
+        onSelect={onChange}
+        onClose={() => setServerModalOpen(false)}
+      />
     </div>
   );
 }
@@ -104,6 +221,32 @@ function StatusBadge({ status }: { status: string }) {
 
 export default function App() {
   const [tab, setTab] = useState<Tab>('dashboard');
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(false);
+  const [syncing, setSyncing] = useState<boolean>(false);
+  const [syncBadge, setSyncBadge] = useState<string | null>(null);
+  const [projects, setProjects] = useState<V3Project[]>([]);
+  const [activeProjectId, setActiveProjectId] = useState<string>(() => getApiActiveProject());
+  const [overviewProjectOpened, setOverviewProjectOpened] = useState<boolean>(false);
+  const [projectFilter, setProjectFilter] = useState<string>('');
+  // Team Collaboration Auth, RBAC & Docker-Safe Browse Modal State (V3.5)
+  const [authChecked, setAuthChecked] = useState<boolean>(false);
+  const [authMode, setAuthMode] = useState<'off' | 'local' | 'proxy'>('off');
+  const [authInitialized, setAuthInitialized] = useState<boolean>(false);
+  const [requiresLogin, setRequiresLogin] = useState<boolean>(false);
+  const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
+  const [teamModalOpen, setTeamModalOpen] = useState<boolean>(false);
+  const [globalBrowseModal, setGlobalBrowseModal] = useState<{
+    open: boolean;
+    mode: 'folder' | 'file';
+    title: string;
+    initialRoot: 'output' | 'input' | 'project' | 'data' | 'models';
+    onSelect: (p: string) => void;
+  } | null>(null);
+  const [newProjectOpen, setNewProjectOpen] = useState<boolean>(false);
+  const [newProjectName, setNewProjectName] = useState<string>('');
+  const [newProjectDesc, setNewProjectDesc] = useState<string>('');
+  const [newProjectRootDir, setNewProjectRootDir] = useState<string>('');
+  const [creatingProject, setCreatingProject] = useState<boolean>(false);
   const [ready, setReady] = useState<boolean | null>(null);
   const [deviceNote, setDeviceNote] = useState<string>('Checking compute devices...');
   const [sources, setSources] = useState<MediaEntry[]>([]);
@@ -119,6 +262,8 @@ export default function App() {
   const [everyNth, setEveryNth] = useState<number>(10);
   const [targetFps, setTargetFps] = useState<number>(2);
   const [outputDir, setOutputDir] = useState<string>('dataset_run_01');
+  const [videoMergeSingleFolder, setVideoMergeSingleFolder] = useState<boolean>(false);
+  const [activeVideoJobId, setActiveVideoJobId] = useState<string | null>(null);
   const [prefix, setPrefix] = useState<string>('frame');
   const [zeroPad, setZeroPad] = useState<number>(5);
   const [imageFormat, setImageFormat] = useState<'jpg' | 'png' | 'webp'>('jpg');
@@ -139,6 +284,19 @@ export default function App() {
   const [cmpFolder, setCmpFolder] = useState<string>('hard_frames_raw');
   const [cmpPredOutFolder, setCmpPredOutFolder] = useState<string>('hard_frames_seg');
   const [cmpFormat, setCmpFormat] = useState<'jpg' | 'png' | 'webp'>('jpg');
+  const [cmpReasonClasses, setCmpReasonClasses] = useState<string[]>(() => {
+    try {
+      const saved = window.localStorage.getItem('ocucycle_failure_reasons');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      }
+    } catch {
+      // ignore
+    }
+    return ['missed_object', 'false_positive', 'bad_boundary', 'wrong_class'];
+  });
+  const [cmpNewReasonInput, setCmpNewReasonInput] = useState<string>('');
   const [cmpReason, setCmpReason] = useState<string>('missed_object');
   const [cmpExtracted, setCmpExtracted] = useState<{ output_filename: string; timestamp_seconds: number; failure_reason: string }[]>([]);
 
@@ -202,6 +360,9 @@ export default function App() {
   // Image Studio
   const [imgRoot, setImgRoot] = useState<'output' | 'input'>('output');
   const [imageEntries, setImageEntries] = useState<MediaEntry[]>([]);
+  const [imgHasMore, setImgHasMore] = useState<boolean>(false);
+  const [imgPreviewIndex, setImgPreviewIndex] = useState<number | null>(null);
+  const [activeImageJobId, setActiveImageJobId] = useState<string | null>(null);
   const [selectedImages, setSelectedImages] = useState<string[]>([]);
   const [imgResizeMode, setImgResizeMode] = useState<'none' | 'exact' | 'fit' | 'letterbox'>('letterbox');
   const [imgWidth, setImgWidth] = useState<number>(640);
@@ -214,6 +375,7 @@ export default function App() {
   const [imgOutputDir, setImgOutputDir] = useState<string>('image_studio_run_01');
 
   // Dataset & QC (all user-configurable)
+  const [dsSubTab, setDsSubTab] = useState<'split' | 'qc' | 'doctor' | 'similarity' | 'sql'>('split');
   const [dsSubdir, setDsSubdir] = useState<string>('');
   const [splitOutDir, setSplitOutDir] = useState<string>('dataset_split_01');
   const [splitTrain, setSplitTrain] = useState<number>(0.7);
@@ -223,6 +385,11 @@ export default function App() {
   const [splitGroupBySource, setSplitGroupBySource] = useState<boolean>(false);
   const [qcBlurThreshold, setQcBlurThreshold] = useState<number>(15.0);
   const [qcReportDir, setQcReportDir] = useState<string>('qc_report_latest');
+  const [simQueryImg, setSimQueryImg] = useState<string>('');
+  const [simTopK, setSimTopK] = useState<number>(10);
+  const [simOutDir, setSimOutDir] = useState<string>('similar_matches');
+  const [simExportMsg, setSimExportMsg] = useState<string | null>(null);
+  const [sqlOutDir, setSqlOutDir] = useState<string>('sql_exports');
   const [splitResult, setSplitResult] = useState<{ counts: { train: number; val: number; test: number }; group_count: number | null } | null>(null);
   const [qcResult, setQcResult] = useState<{
     summary: { total_images: number; ok_count: number; flagged_count: number; corrupt_count: number; duplicate_count: number; blurry_count: number };
@@ -233,7 +400,9 @@ export default function App() {
   const [pipeVideoPath, setPipeVideoPath] = useState<string>('');
   const [pipeFolderPath, setPipeFolderPath] = useState<string>('');
   const [pipeOutDir, setPipeOutDir] = useState<string>('pipeline_run_01');
+  const [pipeMode, setPipeMode] = useState<'every_nth' | 'fps'>('every_nth');
   const [pipeEveryNth, setPipeEveryNth] = useState<number>(10);
+  const [pipeTargetFps, setPipeTargetFps] = useState<number>(2.0);
   const [pipeEnableTransform, setPipeEnableTransform] = useState<boolean>(true);
   const [pipeResizeMode, setPipeResizeMode] = useState<'letterbox' | 'fit' | 'exact'>('letterbox');
   const [pipeWidth, setPipeWidth] = useState<number>(640);
@@ -251,6 +420,9 @@ export default function App() {
     stages: { stage_index: number; operation: string; status: string; elapsed_seconds: number }[];
   } | null>(null);
   const [renamePrefix, setRenamePrefix] = useState<string>('clean_');
+  const [renameSuffix, setRenameSuffix] = useState<string>('');
+  const [renameRemove, setRenameRemove] = useState<string>('');
+  const [renameReplace, setRenameReplace] = useState<string>('');
   const [renamePlan, setRenamePlan] = useState<{
     plan_id: string;
     has_collisions: boolean;
@@ -289,17 +461,26 @@ export default function App() {
   const [samMaxPolygons, setSamMaxPolygons] = useState<number>(20);
   const [samMaxPoints, setSamMaxPoints] = useState<number>(24);
   const [samOutDir, setSamOutDir] = useState<string>('sam2_polygons');
+  const [samInputMode, setSamInputMode] = useState<'videos' | 'images'>('videos');
+  const [samSaveVideo, setSamSaveVideo] = useState<boolean>(true);
   const [samSaveFrames, setSamSaveFrames] = useState<boolean>(false);
   const [samVideoRel, setSamVideoRel] = useState<string | null>(null);
+  const [depthInputMode, setDepthInputMode] = useState<'videos' | 'images'>('videos');
+  const [depthSaveVideo, setDepthSaveVideo] = useState<boolean>(true);
   const [depthSaveFrames, setDepthSaveFrames] = useState<boolean>(false);
   const [depthVideoRel, setDepthVideoRel] = useState<string | null>(null);
+  const [detInputMode, setDetInputMode] = useState<'videos' | 'images'>('videos');
+  const [detSaveVideo, setDetSaveVideo] = useState<boolean>(true);
   const [detSaveFrames, setDetSaveFrames] = useState<boolean>(false);
   const [detVideoRel, setDetVideoRel] = useState<string | null>(null);
   const [infSaveFrames, setInfSaveFrames] = useState<boolean>(false);
+  const [infCompareRunId, setInfCompareRunId] = useState<string>('');
+  const [uploadingImages, setUploadingImages] = useState<boolean>(false);
   const [imgSourceLabel, setImgSourceLabel] = useState<string>('');
   const [samRunning, setSamRunning] = useState<boolean>(false);
   const [lsExportPreview, setLsExportPreview] = useState<string | null>(null);
   const [convCaps, setConvCaps] = useState<Record<string, boolean> | null>(null);
+  const [convMatrix, setConvMatrix] = useState<{ source_ext: string; model_family: string; supported_targets: string[]; supported_precisions: string[]; notes: string }[]>([]);
   const [convModel, setConvModel] = useState<string>('yolo11n-seg.pt');
   const [convFormat, setConvFormat] = useState<'onnx' | 'jit' | 'torchscript' | 'coreml'>('onnx');
   const [convPrecision, setConvPrecision] = useState<'fp32' | 'fp16' | 'int8'>('fp32');
@@ -374,6 +555,64 @@ export default function App() {
     )
   );
   const [tideIou, setTideIou] = useState<number>(0.5);
+  const [evalSubTab, setEvalSubTab] = useState<'detection' | 'segmentation' | 'depth' | 'classification' | 'audits'>('detection');
+  const [segEvalJson, setSegEvalJson] = useState<string>(
+    JSON.stringify(
+      [
+        {
+          gt_mask: [[0, 0, 1, 1], [0, 1, 1, 1], [2, 2, 1, 0], [2, 2, 0, 0]],
+          pred_mask: [[0, 0, 1, 1], [0, 1, 1, 0], [2, 2, 1, 0], [2, 0, 0, 0]],
+        },
+      ],
+      null,
+      2
+    )
+  );
+  const [segEvalOut, setSegEvalOut] = useState<{
+    samples_evaluated: number;
+    total_pixels: number;
+    summary: { mIoU: number; mean_dice: number; pixel_accuracy: number; frequency_weighted_iou: number };
+    per_class: { class_id: number; class_name: string; iou: number; dice: number; precision: number; recall: number; support_pixels: number }[];
+    recommendations: string[];
+  } | null>(null);
+  const [depthEvalAlign, setDepthEvalAlign] = useState<boolean>(true);
+  const [depthEvalJson, setDepthEvalJson] = useState<string>(
+    JSON.stringify(
+      [
+        { sample_id: 'frame_001', gt_depth: [1.5, 2.0, 3.5, 5.0, 8.2], pred_depth: [1.45, 2.1, 3.3, 5.4, 7.9] },
+        { sample_id: 'frame_002', gt_depth: [2.2, 4.0, 6.5, 10.0, 12.5], pred_depth: [2.3, 3.8, 6.9, 9.6, 13.1] },
+      ],
+      null,
+      2
+    )
+  );
+  const [depthEvalOut, setDepthEvalOut] = useState<{
+    samples_evaluated: number;
+    align_scale: boolean;
+    summary: { abs_rel: number; sq_rel: number; rmse: number; rmse_log: number; silog: number; delta1: number; delta2: number; delta3: number };
+    per_sample: { sample_id: string; valid_pixels: number; median_scale_applied: number; abs_rel: number; rmse: number; delta1: number }[];
+    recommendations: string[];
+  } | null>(null);
+  const [clsEvalJson, setClsEvalJson] = useState<string>(
+    JSON.stringify(
+      [
+        { sample_id: 'img_01', gt_label: 'scratch', pred_label: 'scratch', top_k_preds: ['scratch', 'dent', 'ok'], confidence: 0.94 },
+        { sample_id: 'img_02', gt_label: 'dent', pred_label: 'scratch', top_k_preds: ['scratch', 'dent', 'ok'], confidence: 0.61 },
+        { sample_id: 'img_03', gt_label: 'ok', pred_label: 'ok', top_k_preds: ['ok', 'scratch', 'dent'], confidence: 0.98 },
+        { sample_id: 'img_04', gt_label: 'dent', pred_label: 'dent', top_k_preds: ['dent', 'ok', 'scratch'], confidence: 0.87 },
+      ],
+      null,
+      2
+    )
+  );
+  const [clsEvalOut, setClsEvalOut] = useState<{
+    samples_evaluated: number;
+    summary: { top1_accuracy: number; top5_accuracy: number; macro_precision: number; macro_recall: number; macro_f1: number; weighted_f1: number };
+    per_class: { label: string; tp: number; fp: number; fn: number; precision: number; recall: number; f1: number; support: number }[];
+    confusion_matrix: { labels: string[]; matrix: number[][] };
+    misclassified_samples: { sample_id: string; gt_label: string; pred_label: string; confidence: number | null }[];
+    recommendations: string[];
+  } | null>(null);
 
   // Copilot & MCP State (BYOM: Local Open-Weight or Cloud API)
   const [llmProvider, setLlmProvider] = useState<'deterministic_local' | 'ollama' | 'vllm' | 'openai' | 'gemini'>('ollama');
@@ -391,7 +630,8 @@ export default function App() {
     steps: { tool: string; requires_approval: boolean; arguments: Record<string, unknown> }[];
   } | null>(null);
   const [copilotDispatched, setCopilotDispatched] = useState<{ tool: string; status: string; job_id?: string; count?: number; reason?: string; note?: string }[]>([]);
-  const [mcpInfo, setMcpInfo] = useState<{ server_name: string; transport: string; tools: { name: string; description: string; requires_approval: boolean }[] } | null>(null);
+  const [mcpInfo, setMcpInfo] = useState<{ server_name: string; transport: string; tools: { name: string; description: string; requires_approval: boolean; category?: string }[] } | null>(null);
+  const [mcpLiveOut, setMcpLiveOut] = useState<{ tool: string; result: unknown } | null>(null);
   const [llmStatus, setLlmStatus] = useState<{ connected: boolean; message: string; available_models?: string[] } | null>(null);
   const [arenaRes, setArenaRes] = useState<{ total_tasks: number; passed: number; pass_rate: number; unauthorized_operations_executed: number } | null>(null);
   const [modelObj, setModelObj] = useState<'speed_first' | 'accuracy_first' | 'memory_constrained'>('speed_first');
@@ -473,39 +713,206 @@ export default function App() {
     }
   }
 
-  const loadAll = async () => {
+  const activeProject = projects.find((p) => p.id === activeProjectId) || null;
+  const activeProjectName = activeProject?.name || (activeProjectId === 'default' ? 'Default Workspace' : activeProjectId);
+  const activeProjectRootLabel = activeProject
+    ? activeProject.is_default
+      ? 'data/'
+      : `projects/${activeProject.slug}/`
+    : activeProjectId === 'default'
+      ? 'data/'
+      : `projects/${activeProjectId}/`;
+
+  const switchProject = (nextProjectId: string, nextTab?: Tab) => {
+    const cleanId = (nextProjectId || 'default').trim() || 'default';
+    setApiActiveProject(cleanId);
+    setActiveProjectId(cleanId);
+    // Clear all ephemeral selections/previews from the previous project so nothing leaks across projects
+    setSelected([]);
+    setSelectedImages([]);
+    setProbed(null);
+    setPreviewVideoIdx(0);
+    setSourceSubdir('');
+    setDsSubdir('');
+    setCmpRawVideo('');
+    setCmpPredVideo('');
+    setCmpMatchedPairs([]);
+    setCmpExtracted([]);
+    setInfRuns([]);
+    setInfActiveRun(null);
+    setInfSelectedVideo('');
+    setMlfRunId('');
+    setSamVideoPath('');
+    setSamOverlays([]);
+    setSamVideoRel(null);
+    setSamStatus(null);
+    setDepthPreviews([]);
+    setDepthVideoRel(null);
+    setDepthStatus(null);
+    setDetPreviews([]);
+    setDetVideoRel(null);
+    setDetStatus(null);
+    setExpandedJob(null);
+    setSplitResult(null);
+    setQcResult(null);
+    setPipeResult(null);
+    setPipeVideoPath('');
+    setPipeFolderPath('');
+    setDoctorResult(null);
+    setSearchMatches([]);
+    setError(null);
+    if (nextTab) setTab(nextTab);
+  };
+
+  const handleDeleteProject = async (proj: V3Project) => {
+    if (proj.is_default) return;
+    if (!window.confirm(`Delete project "${proj.name}"? Its local catalog entries, job history, and dataset versions will be removed.`)) {
+      return;
+    }
+    setError(null);
     try {
-      const [r, d, s, imgs, j, p] = await Promise.all([
+      await api.v3DeleteProject(proj.id);
+      const pr = await api.v3Projects();
+      setProjects(pr.items);
+      if (activeProjectId === proj.id) {
+        switchProject('default');
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Failed to delete project');
+    }
+  };
+
+  const loadAll = async (showFeedback = false) => {
+    if (showFeedback) setSyncing(true);
+    try {
+      setApiActiveProject(activeProjectId);
+      const [r, d, s, imgs, j, p, runsRes, prRes] = await Promise.all([
         api.ready(),
         api.devices(),
         api.sources(),
-        api.images(imgRoot),
+        api.images(imgRoot, imgSourceLabel || undefined, 2000, 0),
         api.jobs(),
         api.presets(),
+        api.inferenceRuns().catch(() => ({ runs: [] })),
+        api.v3Projects().catch(() => ({ count: 0, items: [] as V3Project[] })),
       ]);
       setReady(r.ready);
       setDeviceNote(d.note);
       setSources(s.items);
-      api.sources('', 'output').then((ov) => setOutputVideos(ov.items)).catch(() => {});
-      if (s.items.length > 0 && selected.length === 0) setSelected([s.items[0].relative_path]);
+      api.sources('', 'output').then((ov) => setOutputVideos(ov.items)).catch(() => setOutputVideos([]));
+      setSelected((prev) => {
+        const valid = prev.filter((rel) => s.items.some((item) => item.relative_path === rel));
+        if (valid.length > 0) return valid;
+        return s.items.length > 0 ? [s.items[0].relative_path] : [];
+      });
       setImageEntries(imgs.items);
-      if (imgs.items.length > 0 && selectedImages.length === 0) {
-        setSelectedImages(imgs.items.slice(0, 30).map((i) => i.relative_path));
-      }
+      setImgHasMore(Boolean(imgs.has_more));
+      setSelectedImages((prev) => {
+        const valid = prev.filter((rel) => imgs.items.some((item) => item.relative_path === rel));
+        if (valid.length > 0) return valid;
+        return imgs.items.length > 0 ? imgs.items.slice(0, 30).map((i) => i.relative_path) : [];
+      });
       setJobs(j.items);
       setPresets(p.items);
+      setInfRuns(runsRes.runs);
+      setInfActiveRun((prev) => {
+        if (prev && runsRes.runs.some((run) => run.run_id === prev.run_id)) return prev;
+        return runsRes.runs.length > 0 ? runsRes.runs[0] : null;
+      });
+      if (runsRes.runs.length > 0) {
+        setMlfRunId((prev) => (prev && runsRes.runs.some((run) => run.run_id === prev) ? prev : runsRes.runs[0].run_id));
+      } else {
+        setMlfRunId('');
+      }
+      if (prRes.items.length > 0) setProjects(prRes.items);
+      // Also refresh tab-specific registries when user manually clicks Sync
+      if (showFeedback) {
+        api.models().then((res) => setModels(res.models)).catch(() => {});
+        api.depthModels().then((res) => setDepthModels(res.models)).catch(() => {});
+        api.detectionModels().then((res) => setDetModels(res.models)).catch(() => {});
+        api.inferenceModels().then((res) => { setInfModels(res.models); setInfConfigs(res.configs || []); }).catch(() => {});
+        setSyncBadge(`Synced · ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`);
+        setTimeout(() => setSyncBadge(null), 3000);
+      }
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Failed to connect to VisionOps API');
+      const msg = e instanceof Error ? e.message : 'Failed to connect to VisionOps API';
+      if (activeProjectId !== 'default' && msg.toLowerCase().includes('unknown project')) {
+        switchProject('default');
+        return;
+      }
+      setError(msg);
+    } finally {
+      if (showFeedback) setSyncing(false);
+    }
+  };
+
+  const loadImagesFromPath = async (pickedPath: string, isSingleFile = false) => {
+    try {
+      const res = await api.images('output', pickedPath, 2000, 0);
+      setImgRoot('output');
+      setImageEntries(res.items);
+      setImgHasMore(isSingleFile ? false : Boolean(res.has_more));
+      setSelectedImages(res.items.map((i) => i.relative_path));
+      setImgSourceLabel(pickedPath);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Failed to load selected path');
+    }
+  };
+
+  const browseImagesWithDockerFallback = async (mode: 'folder' | 'file', title: string) => {
+    setError(null);
+    try {
+      const picked = mode === 'file' ? await api.pickFile(title) : await api.pickFolder(title);
+      if (picked.native_unavailable) {
+        setGlobalBrowseModal({
+          open: true,
+          mode,
+          title,
+          initialRoot: 'output',
+          onSelect: (p) => loadImagesFromPath(p, mode === 'file'),
+        });
+      } else if (!picked.cancelled && picked.path) {
+        await loadImagesFromPath(picked.path, mode === 'file');
+      }
+    } catch {
+      setGlobalBrowseModal({
+        open: true,
+        mode,
+        title,
+        initialRoot: 'output',
+        onSelect: (p) => loadImagesFromPath(p, mode === 'file'),
+      });
+    }
+  };
+
+  const refreshAuthStatus = async () => {
+    try {
+      const st = await api.authStatus();
+      setAuthMode(st.auth_mode);
+      setAuthInitialized(st.initialized);
+      setRequiresLogin(st.requires_login);
+      setCurrentUser(st.user);
+    } catch {
+      setAuthMode('off');
+      setRequiresLogin(false);
+    } finally {
+      setAuthChecked(true);
     }
   };
 
   useEffect(() => {
+    refreshAuthStatus();
+  }, []);
+
+  useEffect(() => {
+    if (!authChecked || requiresLogin) return;
+    setApiActiveProject(activeProjectId);
     loadAll();
     const timer = setInterval(() => {
       api.jobs().then((j) => setJobs(j.items)).catch(() => {});
     }, 3000);
     return () => clearInterval(timer);
-  }, []);
+  }, [activeProjectId, authChecked, requiresLogin]);
 
   useEffect(() => {
     const stem = selected[0] ? selected[0].split('/').pop()!.replace(/\.[^.]+$/, '') : 'sample_clip';
@@ -520,6 +927,11 @@ export default function App() {
   }, [selected, prefix, zeroPad, imageFormat]);
 
   useEffect(() => {
+    if (tab === 'dashboard') {
+      api.v3Projects().then((pr) => setProjects(pr.items)).catch(() => {});
+      api.sources().then((s) => setSources(s.items)).catch(() => {});
+      api.images(imgRoot).then((imgs) => setImageEntries(imgs.items)).catch(() => {});
+    }
     if (tab === 'image' || tab === 'dataset' || tab === 'pipelines') {
       api.images(imgRoot).then((res) => {
         setImageEntries(res.items);
@@ -531,9 +943,9 @@ export default function App() {
       api.depthModels().then((res) => setDepthModels(res.models)).catch(() => {});
       api.detectionModels().then((res) => setDetModels(res.models)).catch(() => {});
     }
-    if (tab === 'conversion') api.conversionCapabilities().then((res) => setConvCaps(res.capabilities)).catch(() => {});
+    if (tab === 'conversion') api.conversionCapabilities().then((res) => { setConvCaps(res.capabilities); setConvMatrix(res.supported_matrix || []); }).catch(() => {});
     if (tab === 'copilot') api.mcpManifest().then((res) => setMcpInfo(res)).catch(() => {});
-  }, [tab, imgRoot]);
+  }, [tab, imgRoot, activeProjectId]);
 
   const handleExtractSyncedHardFrame = async () => {
     if (!cmpRawVideo) return;
@@ -615,7 +1027,7 @@ export default function App() {
     setSubmitting(true);
     setError(null);
     try {
-      await api.submitJob({
+      const created = await api.submitJob({
         operation: 'video.extract',
         input_root_alias: 'input',
         output_root_alias: 'output',
@@ -625,10 +1037,11 @@ export default function App() {
         every_nth: everyNth,
         target_fps: targetFps,
         offset: 0,
+        merge_into_single_folder: videoMergeSingleFolder,
         naming: { prefix, suffix: '', zero_pad: zeroPad, start_index: 0, include_source_stem: true, image_format: imageFormat },
       });
+      setActiveVideoJobId(created.job.id);
       setJobs((await api.jobs()).items);
-      setTab('jobs');
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Failed to submit job');
     } finally {
@@ -641,7 +1054,7 @@ export default function App() {
     setSubmitting(true);
     setError(null);
     try {
-      await api.submitJob({
+      const created = await api.submitJob({
         operation: 'image.transform',
         input_root_alias: imgRoot,
         output_root_alias: 'output',
@@ -657,14 +1070,28 @@ export default function App() {
         output_format: imgFormat,
         quality: 90,
       });
+      setActiveImageJobId(created.job.id);
       setJobs((await api.jobs()).items);
-      setTab('jobs');
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Failed to submit image job');
     } finally {
       setSubmitting(false);
     }
   };
+
+  const activeVideoJob = activeVideoJobId ? jobs.find((j) => j.id === activeVideoJobId) || null : null;
+  const activeImageJob = activeImageJobId ? jobs.find((j) => j.id === activeImageJobId) || null : null;
+
+  useEffect(() => {
+    if (imgPreviewIndex === null) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setImgPreviewIndex(null);
+      else if (e.key === 'ArrowRight') setImgPreviewIndex((idx) => (idx === null ? null : Math.min(imageEntries.length - 1, idx + 1)));
+      else if (e.key === 'ArrowLeft') setImgPreviewIndex((idx) => (idx === null ? null : Math.max(0, idx - 1)));
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [imgPreviewIndex, imageEntries.length]);
 
   const completedJobsCount = jobs.filter((j) => j.status === 'completed').length;
 
@@ -682,7 +1109,7 @@ export default function App() {
     if (!infSelectedVideo && sources.length > 0) {
       setInfSelectedVideo(sources[0].relative_path);
     }
-  }, [tab, sources]);
+  }, [tab, sources, activeProjectId]);
 
   const navGroups: { label: string; items: { id: Tab; title: string; icon: typeof Film; badge?: string }[] }[] = [
     {
@@ -692,6 +1119,10 @@ export default function App() {
     {
       label: 'Data Engine',
       items: [
+        { id: 'scale_explorer', title: 'Dataset Catalog', icon: HardDrive, badge: '1M+' },
+        { id: 'versioning_v3', title: 'Versioning & VCS', icon: GitBranch, badge: 'VCS' },
+        { id: 'similarity_oneshot_v3', title: 'Embeddings & 1-Shot', icon: Sparkles, badge: 'VLM' },
+        { id: 'frontier_lab_v3', title: 'Data Curation & SFT', icon: Database, badge: 'SFT' },
         { id: 'extract', title: 'Video Studio', icon: Film, badge: String(sources.length) },
         { id: 'image', title: 'Image Studio', icon: ImageIcon, badge: String(imageEntries.length) },
         { id: 'dataset', title: 'Dataset & QC', icon: Database },
@@ -705,7 +1136,7 @@ export default function App() {
         { id: 'auto_depth', title: 'Auto Depth', icon: Layers },
         { id: 'auto_detect', title: 'Auto Detect', icon: Sparkles },
         { id: 'live_inference', title: 'Live Inference & Metrics', icon: Play, badge: infRuns.length ? String(infRuns.length) : undefined },
-        { id: 'tide_eval', title: 'Model Evaluation (TIDE)', icon: ShieldCheck },
+        { id: 'tide_eval', title: 'Model Evaluation', icon: ShieldCheck },
         { id: 'conversion', title: 'Conversion Studio', icon: Wrench },
       ],
     },
@@ -720,40 +1151,80 @@ export default function App() {
   ];
 
   const tabTitles: Record<Tab, { title: string; subtitle: string }> = {
-    dashboard: { title: 'Workspace Overview', subtitle: 'Monitor storage roots, launch workflows, and inspect recent durable jobs.' },
-    extract: { title: 'Video Studio', subtitle: 'Extract frames or compare raw vs. segmentation videos side-by-side.' },
+    dashboard: { title: 'Workspace Overview', subtitle: 'Manage isolated local projects and open studio workflows inside each project.' },
+    scale_explorer: { title: 'Dataset Catalog (1M+)', subtitle: 'Indexed keyset-paginated catalog, virtualized grid, cached WebP thumbnails, S3 mounts & streaming batch jobs.' },
+    versioning_v3: { title: 'Dataset & Pipeline Versioning', subtitle: 'Independent train/val/test split versioning, Git-style Dataset VCS, multi-camera episodes & pipeline DAG rollback.' },
+    similarity_oneshot_v3: { title: 'Embeddings & One-Shot Labeling', subtitle: 'Embedding-based similarity search, cross-split leakage matrix, and One-/Few-Shot Proposer + VLM Judge -> RF-DETR/YOLO export.' },
+    frontier_lab_v3: { title: 'Data Curation, Shards & Post-Training', subtitle: 'WebDataset .tar sharding, motion-gated & SemDeDup curation, PII redaction, mixtures, post-training audits, and SFT / RLHF / GRPO packaging.' },
+    extract: { title: 'Video Studio', subtitle: 'Extract frames or compare raw vs. predicted videos side-by-side.' },
     image: { title: 'Image Studio', subtitle: 'Visual batch image transforms with exact inverse-coordinate provenance.' },
-    dataset: { title: 'Dataset Builder & QC', subtitle: 'Source-grouped train/val/test splits and automated corruption/duplicate/blur checks.' },
+    dataset: { title: 'Dataset Builder & QC', subtitle: 'Source-grouped train/val/test splits, blur/duplicate QC, Dataset Doctor, visual similarity & SQL exports.' },
     pipelines: { title: 'Pipelines & Safe File Manager', subtitle: 'Chain multi-stage workflows or execute collision-checked batch renames.' },
-    segmentation: { title: 'Auto Segment & Label Studio Export', subtitle: 'Automatic SAM 2 segmentation with polygon controls, overlay frames, and Label Studio export.' },
-    auto_depth: { title: 'Auto Depth', subtitle: 'Generate 16-bit lossless depth maps and colorized depth previews using Depth Anything V2 or custom models.' },
-    auto_detect: { title: 'Auto Detect', subtitle: 'Automatic bounding-box detection using Grounding DINO, RT-DETR-Large, or custom uploaded models, plus COCO/YOLO/Label Studio export.' },
-    live_inference: { title: 'Live Video Inference & MLflow-Style Metrics', subtitle: 'Load local trained weights (.pt/.onnx/.safetensors), run video inference, and compare per-frame latency & confidence charts.' },
-    tide_eval: { title: 'Model Evaluation (TIDE Diagnostics)', subtitle: 'Pinpoint why object detectors lose accuracy: Classification, Localization, Duplicate, Background, and Missed errors.' },
-    conversion: { title: 'Conversion Studio', subtitle: 'PyTorch → ONNX → TensorRT runtime qualification and parity verification.' },
-    copilot: { title: 'VisionOps Agent & MCP', subtitle: 'Connect open-weight local LLMs (Ollama/vLLM) or OpenAI/Gemini APIs to plan and execute MCP workflows.' },
+    segmentation: { title: 'Auto Segment & Label Studio Export', subtitle: 'Automatic segmentation on images or videos with polygon controls, overlays, and Label Studio export.' },
+    auto_depth: { title: 'Auto Depth', subtitle: 'Generate 16-bit lossless depth maps and colorized previews using Depth Anything V2 (Relative & Metric).' },
+    auto_detect: { title: 'Auto Detect', subtitle: 'Automatic bounding-box detection using Grounding DINO or RT-DETR-Large on images or videos, plus COCO/YOLO/Label Studio export.' },
+    live_inference: { title: 'Live Video Inference & MLflow-Style Metrics', subtitle: 'Load local trained weights, run video inference, and compare runs with latency & confidence telemetry.' },
+    tide_eval: { title: 'Multi-Task Model Evaluation & Safe RSI', subtitle: 'Evaluate Object Detection (TIDE + Safe RSI), Segmentation (mIoU/Dice), Depth (AbsRel/RMSE/δ), and Classification (Top-1/5 & F1).' },
+    conversion: { title: 'Conversion Studio', subtitle: 'PyTorch → ONNX / TorchScript / CoreML conversion with compatibility validation and ONNX Runtime verification.' },
+    copilot: { title: 'OcuCycle Agent & MCP', subtitle: 'Connect open-weight local LLMs (Ollama/vLLM) or OpenAI/Gemini APIs to plan and execute MCP workflows.' },
     integrations: { title: 'Integrations Hub', subtitle: 'Connect MinIO/S3 buckets, push polygons directly to Label Studio, sync runs to MLflow, and export to SQL databases.' },
     jobs: { title: 'Jobs & Artifact Gallery', subtitle: 'Durable background job queue with live status, cancel/retry, and visual output inspection.' },
   };
 
+  const tabDocSections: Record<Tab, string> = {
+    dashboard: 'workspaces-projects',
+    scale_explorer: 'dataset-catalog',
+    versioning_v3: 'dataset-versioning',
+    similarity_oneshot_v3: 'embeddings-oneshot',
+    frontier_lab_v3: 'curation-post-training',
+    extract: 'video-studio',
+    image: 'image-studio',
+    dataset: 'dataset-qc',
+    pipelines: 'pipelines-files',
+    segmentation: 'auto-segment',
+    auto_depth: 'auto-depth',
+    auto_detect: 'auto-detect',
+    live_inference: 'live-inference',
+    tide_eval: 'model-evaluation',
+    conversion: 'conversion-studio',
+    copilot: 'agent-mcp',
+    integrations: 'integrations-jobs',
+    jobs: 'integrations-jobs',
+  };
+
+  if (authChecked && requiresLogin) {
+    return (
+      <TeamLoginScreen
+        initialized={authInitialized}
+        onAuthenticated={async () => {
+          await refreshAuthStatus();
+        }}
+      />
+    );
+  }
+
   return (
-    <div className="flex h-screen overflow-hidden bg-slate-50 text-slate-900">
-      {/* Executive Dark Sidebar */}
-      <aside className="flex w-64 shrink-0 flex-col bg-slate-950 text-slate-300">
-        <div className="flex items-center gap-3 border-b border-slate-800/80 px-5 py-4">
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-500 to-violet-600 text-white shadow-md shadow-indigo-950/50">
-            <Layers className="h-5 w-5" />
+    <div className="flex h-screen overflow-hidden bg-[#F6F8FB] text-slate-900">
+      {/* Executive Dark Sidebar (Collapsible) */}
+      {!sidebarCollapsed && (
+      <aside className="flex w-64 shrink-0 flex-col border-r border-slate-800/70 bg-[#0B0F19] text-slate-300">
+        <div className="flex items-center gap-3 border-b border-slate-800/70 px-4 py-3.5">
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center">
+            <OcuCycleLogo className="h-8 w-8" />
           </div>
-          <div>
-            <div className="text-sm font-bold tracking-tight text-white">VisionOps Studio</div>
-            <div className="text-[11px] font-medium text-slate-400">v1.0 · Open Source</div>
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5">
+              <span className="text-sm font-bold tracking-tight text-white">OcuCycle</span>
+              <span className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-cyan-300">v3.5</span>
+            </div>
+            <div className="truncate text-[11px] font-medium text-slate-400">End-to-End VisionOps</div>
           </div>
         </div>
 
-        <nav className="flex-1 space-y-6 overflow-y-auto px-3 py-5">
+        <nav className="flex-1 space-y-5 overflow-y-auto px-2.5 py-4">
           {navGroups.map((group) => (
             <div key={group.label}>
-              <div className="mb-2 px-3 text-[10px] font-semibold tracking-widest text-slate-500 uppercase">{group.label}</div>
+              <div className="mb-1.5 px-2.5 text-[10px] font-semibold tracking-wider text-slate-500 uppercase">{group.label}</div>
               <div className="space-y-0.5">
                 {group.items.map(({ id, title, icon: Icon, badge }) => {
                   const active = tab === id;
@@ -761,18 +1232,18 @@ export default function App() {
                     <button
                       key={id}
                       onClick={() => setTab(id)}
-                      className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-[13px] font-medium transition ${
+                      className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-[12.5px] font-medium transition ${
                         active
-                          ? 'bg-indigo-600/20 text-white ring-1 ring-indigo-500/40'
-                          : 'text-slate-400 hover:bg-slate-900 hover:text-slate-100'
+                          ? 'bg-indigo-500/15 text-white ring-1 ring-indigo-400/30 shadow-2xs'
+                          : 'text-slate-400 hover:bg-slate-800/60 hover:text-slate-100'
                       }`}
                     >
-                      <span className="flex items-center gap-2.5">
-                        <Icon className={`h-4 w-4 ${active ? 'text-indigo-400' : 'text-slate-500'}`} />
-                        {title}
+                      <span className="flex min-w-0 flex-1 items-center gap-2.5">
+                        <Icon className={`h-4 w-4 shrink-0 ${active ? 'text-indigo-400' : 'text-slate-500'}`} />
+                        <span className="truncate">{title}</span>
                       </span>
                       {badge && (
-                        <span className={`rounded-md px-1.5 py-0.5 text-[11px] tabular-nums ${active ? 'bg-indigo-500/30 text-indigo-200' : 'bg-slate-800 text-slate-400'}`}>
+                        <span className={`shrink-0 rounded-md px-1.5 py-0.5 text-[10px] font-semibold tabular-nums ${active ? 'bg-indigo-500/25 text-indigo-200' : 'bg-slate-800/90 text-slate-400'}`}>
                           {badge}
                         </span>
                       )}
@@ -784,9 +1255,9 @@ export default function App() {
           ))}
         </nav>
 
-        <div className="border-t border-slate-800/80 p-4">
-          <div className="rounded-xl bg-slate-900/90 p-3 ring-1 ring-slate-800">
-            <div className="mb-2 flex items-center justify-between text-xs">
+        <div className="border-t border-slate-800/70 p-3">
+          <div className="rounded-xl bg-slate-900/80 p-3 ring-1 ring-slate-800/80">
+            <div className="mb-1.5 flex items-center justify-between text-xs">
               <span className="font-medium text-slate-300">Engine Status</span>
               <span className={`inline-flex items-center gap-1.5 font-semibold ${ready ? 'text-emerald-400' : 'text-amber-400'}`}>
                 <span className={`h-1.5 w-1.5 rounded-full ${ready ? 'bg-emerald-400' : 'bg-amber-400'}`} />
@@ -794,47 +1265,110 @@ export default function App() {
               </span>
             </div>
             <div title={deviceNote} className="flex items-center gap-1.5 text-[11px] text-slate-400">
-              <Cpu className="h-3.5 w-3.5 text-slate-500" />
-              CPU Worker Active · SQLite
+              <Cpu className="h-3.5 w-3.5 shrink-0 text-slate-500" />
+              <span className="truncate">SQLite WAL · Safe Root I/O</span>
             </div>
           </div>
         </div>
       </aside>
+      )}
 
       {/* Main Content Shell */}
       <div className="flex flex-1 flex-col overflow-hidden">
-        {/* Top Command Bar */}
-        <header className="flex h-16 shrink-0 items-center justify-between border-b border-slate-200 bg-white px-8">
-          <div className="flex items-center gap-2 text-sm">
-            <span className="font-medium text-slate-400">VisionOps</span>
-            <ChevronRight className="h-4 w-4 text-slate-300" />
-            <span className="font-semibold text-slate-900">{tabTitles[tab].title}</span>
+        {/* Clean Production Command Header */}
+        <header className="flex h-14 shrink-0 items-center justify-between gap-4 border-b border-slate-200/80 bg-white/95 px-5 backdrop-blur">
+          <div className="flex min-w-0 items-center gap-2 text-sm">
+            <button
+              type="button"
+              onClick={() => setSidebarCollapsed((c) => !c)}
+              title={sidebarCollapsed ? 'Show Navigation Sidebar' : 'Hide Navigation Sidebar'}
+              aria-label={sidebarCollapsed ? 'Show Sidebar' : 'Hide Sidebar'}
+              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-50 hover:text-slate-900"
+            >
+              {sidebarCollapsed ? <PanelLeftOpen className="h-4 w-4" /> : <PanelLeftClose className="h-4 w-4" />}
+            </button>
+            <div className="flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50/80 p-0.5">
+              <select
+                value={activeProjectId}
+                onChange={(e) => {
+                  switchProject(e.target.value);
+                  setOverviewProjectOpened(true);
+                }}
+                aria-label="Active Project"
+                title="Switch Isolated Project Workspace"
+                className="max-w-[165px] rounded-md border-0 bg-transparent px-2 py-1 text-xs font-semibold text-slate-800 focus:outline-none"
+              >
+                {projects.length === 0 ? (
+                  <option value="default">Default Workspace</option>
+                ) : (
+                  projects.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))
+                )}
+              </select>
+              <button
+                type="button"
+                onClick={() => setNewProjectOpen(true)}
+                title="Create New Isolated Project"
+                className="inline-flex h-6 w-6 items-center justify-center rounded-md bg-white text-xs font-bold text-slate-600 shadow-2xs hover:bg-indigo-50 hover:text-indigo-700"
+              >
+                <Plus className="h-3.5 w-3.5" />
+              </button>
+            </div>
+            <ChevronRight className="h-3.5 w-3.5 shrink-0 text-slate-300" />
+            <span className="truncate font-semibold text-slate-900">{tabTitles[tab].title}</span>
+            <InfoTooltip
+              title={tabTitles[tab].title}
+              body={tabTitles[tab].subtitle}
+              docSection={tabDocSections[tab]}
+            />
           </div>
-          <div className="flex items-center gap-3">
+
+          <div className="flex shrink-0 items-center gap-2">
+            <button
+              onClick={() => setChatDrawerOpen((v) => !v)}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                chatDrawerOpen
+                  ? 'bg-indigo-600 text-white shadow-xs'
+                  : 'bg-indigo-50 text-indigo-700 hover:bg-indigo-100'
+              }`}
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              {chatDrawerOpen ? 'Close Agent' : 'Ask Agent'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setTeamModalOpen(true)}
+              title="Team Collaboration, Project RBAC & Personal API Keys"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50"
+            >
+              <Users className="h-3.5 w-3.5 text-indigo-600" />
+              <span className="max-w-[100px] truncate">{currentUser ? currentUser.username : 'Team'}</span>
+            </button>
+            <a
+              href={`/docs-portal/docs.html#${tabDocSections[tab]}`}
+              target="_blank"
+              rel="noreferrer"
+              title="Open Full OcuCycle Documentation"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50"
+            >
+              <Bookmark className="h-3.5 w-3.5 text-indigo-600" /> Docs
+            </a>
             <select
               value={theme}
               onChange={(e) => setTheme(e.target.value as 'system' | 'light' | 'dark')}
               aria-label="Theme"
               className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700"
             >
-              <option value="system">Theme: System</option>
-              <option value="dark">Theme: Dark</option>
-              <option value="light">Theme: Light</option>
+              <option value="system">System</option>
+              <option value="dark">Dark</option>
+              <option value="light">Light</option>
             </select>
             <button
-              onClick={() => setChatDrawerOpen((v) => !v)}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold shadow-2xs transition ${
-                chatDrawerOpen ? 'bg-indigo-600 text-white' : 'bg-indigo-50 text-indigo-700 hover:bg-indigo-100'
-              }`}
-            >
-              <Sparkles className="h-3.5 w-3.5" />
-              {chatDrawerOpen ? 'Close Agent Chat' : 'Ask Agent'}
-            </button>
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-3 py-1 text-xs font-medium text-slate-600">
-              <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" /> Root-Scoped Safe I/O
-            </span>
-            <button
               type="button"
+              title="Export Diagnostic Logs"
               onClick={async () => {
                 try {
                   const res = await fetch('/api/v1/diagnostics/logs/export');
@@ -853,30 +1387,26 @@ export default function App() {
                   setError(`Export logs failed: ${String(err)}`);
                 }
               }}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 shadow-2xs transition hover:bg-slate-50"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50"
             >
-              <Download className="h-3.5 w-3.5 text-emerald-600" /> Export Logs
+              <Download className="h-3.5 w-3.5 text-slate-500" /> Logs
             </button>
-            <a
-              href="https://visionops-studio.readthedocs.io/en/latest/?badge=latest"
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 shadow-2xs transition hover:bg-slate-50"
-            >
-              <Bookmark className="h-3.5 w-3.5 text-indigo-600" /> Docs
-            </a>
             <button
-              onClick={loadAll}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 shadow-2xs transition hover:bg-slate-50"
+              type="button"
+              disabled={syncing}
+              title="Refresh Workspace State"
+              onClick={() => loadAll(true)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50 disabled:opacity-60"
             >
-              <RefreshCw className="h-3.5 w-3.5" /> Sync
+              <RefreshCw className={`h-3.5 w-3.5 ${syncing ? 'animate-spin text-indigo-600' : 'text-slate-500'}`} />
+              {syncing ? 'Syncing' : syncBadge ? 'Synced ✓' : 'Sync'}
             </button>
           </div>
         </header>
 
         {/* Scrollable Workspace Body */}
-        <main className="flex-1 overflow-y-auto px-8 py-7">
-          <div className="mx-auto max-w-6xl space-y-6">
+        <main className="flex-1 overflow-y-auto px-6 py-6 lg:px-8">
+          <div className="mx-auto max-w-7xl space-y-6">
             {error && (
               <div className="flex items-center justify-between rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
                 <span>{error}</span>
@@ -884,98 +1414,360 @@ export default function App() {
               </div>
             )}
 
-            {/* DASHBOARD OVERVIEW */}
-            {tab === 'dashboard' && (
+            {/* V3 SCALE EXPLORER */}
+            {tab === 'scale_explorer' && (
+              <ScaleExplorerV3
+                projectId={activeProjectId}
+                projectName={projects.find((p) => p.id === activeProjectId)?.name || 'Default Workspace'}
+                onJobSubmitted={() => {
+                  api.jobs().then((j) => setJobs(j.items)).catch(() => {});
+                  api.v3Projects().then((pr) => setProjects(pr.items)).catch(() => {});
+                }}
+                onError={(msg) => setError(msg)}
+              />
+            )}
+
+            {/* V3 PHASE 3B: DATASET & PIPELINE VERSIONING HUB */}
+            {tab === 'versioning_v3' && (
+              <VersioningHubV3
+                projectId={activeProjectId}
+                projectName={projects.find((p) => p.id === activeProjectId)?.name || 'Default Workspace'}
+                onError={(msg) => setError(msg)}
+              />
+            )}
+
+            {/* V3 PHASE 3C: EMBEDDING SIMILARITY & ONE-SHOT VLM */}
+            {tab === 'similarity_oneshot_v3' && (
+              <SimilarityAndOneShotV3
+                projectId={activeProjectId}
+                projectName={projects.find((p) => p.id === activeProjectId)?.name || 'Default Workspace'}
+                onJobSubmitted={() => api.jobs().then((j) => setJobs(j.items)).catch(() => {})}
+                onError={(msg) => setError(msg)}
+              />
+            )}
+
+            {/* V3.5 FRONTIER LAB: SHARDS, MOTION-GATED, SEMDEDUP, PII, MIXTURES, DPO ARENA & POST-TRAINING AUDITS */}
+            {tab === 'frontier_lab_v3' && (
+              <FrontierLabV3
+                projectId={activeProjectId}
+                projectName={activeProjectName}
+                videos={sources}
+                images={imageEntries}
+                onError={(msg) => setError(msg)}
+              />
+            )}
+
+            {/* DASHBOARD OVERVIEW — Projects first; Quick-Launch Workflows appear ONLY after opening a project */}
+            {tab === 'dashboard' && (() => {
+              const totalVideos = projects.reduce((acc, p) => acc + (p.video_count || 0), 0);
+              const totalImages = projects.reduce((acc, p) => acc + (p.image_count || 0), 0);
+              const totalJobs = projects.reduce((acc, p) => acc + (p.jobs_count || 0), 0);
+              const totalRuns = projects.reduce((acc, p) => acc + (p.inference_runs_count || 0), 0);
+              const q = projectFilter.trim().toLowerCase();
+              const filteredProjects = q
+                ? projects.filter(
+                    (p) =>
+                      p.name.toLowerCase().includes(q) ||
+                      (p.description || '').toLowerCase().includes(q) ||
+                      (p.root_dir || '').toLowerCase().includes(q)
+                  )
+                : projects;
+
+              return (
               <div className="space-y-6">
-                {/* KPI Cards */}
-                <div className="grid gap-4 sm:grid-cols-4">
-                  {[
-                    { label: 'Input Videos', value: sources.length, sub: 'Approved input root', icon: Film, color: 'text-indigo-600 bg-indigo-50' },
-                    { label: 'Indexed Images', value: imageEntries.length, sub: 'Output & dataset frames', icon: ImageIcon, color: 'text-violet-600 bg-violet-50' },
-                    { label: 'Completed Jobs', value: completedJobsCount, sub: `${jobs.length} total durable runs`, icon: CheckCircle2, color: 'text-emerald-600 bg-emerald-50' },
-                    { label: 'Storage Roots', value: '2', sub: 'input (RO) · output (RW)', icon: HardDrive, color: 'text-slate-700 bg-slate-100' },
-                  ].map((kpi) => (
-                    <div key={kpi.label} className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-2xs">
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-semibold tracking-wide text-slate-500 uppercase">{kpi.label}</span>
-                        <span className={`flex h-8 w-8 items-center justify-center rounded-lg ${kpi.color}`}>
-                          <kpi.icon className="h-4 w-4" />
-                        </span>
-                      </div>
-                      <div className="mt-3 text-2xl font-bold tracking-tight text-slate-900 tabular-nums">{kpi.value}</div>
-                      <div className="mt-1 text-xs text-slate-500">{kpi.sub}</div>
-                    </div>
-                  ))}
-                </div>
-
-                {/* Quick Launch Workflows */}
-                <div>
-                  <h2 className="mb-3 text-sm font-semibold text-slate-900">Quick-Launch Workflows</h2>
-                  <div className="grid gap-4 sm:grid-cols-3">
-                    {[
-                      { id: 'extract' as Tab, title: 'Extract Video Frames', desc: 'Sample frames by Nth frame or FPS with atomic manifests.', icon: Film },
-                      { id: 'image' as Tab, title: 'Visual Image Studio', desc: 'Letterbox, resize, rotate, and convert images with provenance.', icon: ImageIcon },
-                      { id: 'pipelines' as Tab, title: 'Run 4-Stage Pipeline', desc: 'Chain Extract → Transform → QC → Split in one click.', icon: GitBranch },
-                    ].map((card) => (
-                      <button
-                        key={card.id}
-                        onClick={() => setTab(card.id)}
-                        className="group flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-5 text-left shadow-2xs transition hover:border-indigo-300 hover:shadow-md"
-                      >
-                        <div>
-                          <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-xl bg-slate-900 text-white transition group-hover:bg-indigo-600">
-                            <card.icon className="h-5 w-5" />
+                {overviewProjectOpened ? (
+                  <div className="space-y-6">
+                    {/* Opened Project Workspace Banner */}
+                    <section className="rounded-2xl border border-slate-200/90 bg-white p-6 shadow-xs">
+                      <div className="flex flex-wrap items-start justify-between gap-4">
+                        <div className="flex items-start gap-3.5 min-w-0">
+                          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-indigo-600 text-white shadow-sm">
+                            <FolderOpen className="h-5 w-5" />
                           </div>
-                          <div className="text-sm font-semibold text-slate-900">{card.title}</div>
-                          <p className="mt-1 text-xs leading-relaxed text-slate-500">{card.desc}</p>
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <h2 className="truncate text-lg font-bold tracking-tight text-slate-900">{activeProjectName}</h2>
+                              <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700 ring-1 ring-emerald-200">
+                                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                                Active Workspace
+                              </span>
+                            </div>
+                            <p className="mt-1 truncate font-mono text-xs text-slate-500" title={activeProject?.root_dir || activeProject?.output_root_path}>
+                              {activeProject?.root_dir || activeProject?.output_root_path || activeProjectRootLabel}
+                            </p>
+                          </div>
                         </div>
-                        <div className="mt-4 inline-flex items-center gap-1 text-xs font-semibold text-indigo-600">
-                          Open Studio <ArrowRight className="h-3.5 w-3.5 transition group-hover:translate-x-0.5" />
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setOverviewProjectOpened(false)}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
+                          >
+                            <ChevronLeft className="h-3.5 w-3.5" /> All Projects
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setNewProjectOpen(true)}
+                            className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow-xs transition hover:bg-indigo-700"
+                          >
+                            <Plus className="h-3.5 w-3.5" /> New Project
+                          </button>
                         </div>
-                      </button>
-                    ))}
-                  </div>
-                </div>
+                      </div>
 
-                {/* Recent Jobs Table */}
-                <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xs">
-                  <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4">
-                    <h2 className="text-sm font-semibold text-slate-900">Recent Durable Jobs</h2>
-                    <button onClick={() => setTab('jobs')} className="text-xs font-semibold text-indigo-600 hover:text-indigo-700">
-                      View All →
+                      <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
+                        {[
+                          { label: 'Videos', value: (activeProject?.video_count ?? sources.length).toLocaleString(), sub: 'input/' },
+                          { label: 'Images', value: (activeProject?.image_count ?? imageEntries.length).toLocaleString(), sub: 'output/' },
+                          { label: 'Durable Jobs', value: (activeProject?.jobs_count ?? jobs.length).toLocaleString(), sub: 'SQLite WAL' },
+                          { label: 'Inference Runs', value: (activeProject?.inference_runs_count ?? infRuns.length).toLocaleString(), sub: 'Telemetry' },
+                        ].map((stat) => (
+                          <div key={stat.label} className="rounded-xl border border-slate-100 bg-slate-50/80 px-4 py-3">
+                            <div className="text-[11px] font-medium text-slate-500">{stat.label}</div>
+                            <div className="mt-1 flex items-baseline justify-between gap-2">
+                              <span className="text-lg font-bold tracking-tight text-slate-900 tabular-nums">{stat.value}</span>
+                              <span className="font-mono text-[10px] text-slate-400">{stat.sub}</span>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </section>
+
+                    {/* Quick-Launch Workflows inside the Opened Project */}
+                    <div>
+                      <div className="mb-3 flex items-center justify-between">
+                        <h3 className="text-xs font-semibold tracking-wider text-slate-500 uppercase">Quick-Launch Studios</h3>
+                        <a
+                          href="/docs-portal/docs.html#workspaces-projects"
+                          target="_blank"
+                          rel="noreferrer"
+                          className="text-xs font-medium text-indigo-600 hover:underline"
+                        >
+                          Workspace Guide ↗
+                        </a>
+                      </div>
+                      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                        {[
+                          { id: 'extract' as Tab, title: 'Video Studio', desc: 'Batch extract frames by Nth frame or FPS, or review model predictions side-by-side.', icon: Film, tag: 'Data Engine' },
+                          { id: 'image' as Tab, title: 'Image Studio', desc: 'Scroll all images, inspect details, and apply letterbox, resize, crop, or WebP transforms.', icon: ImageIcon, tag: 'Data Engine' },
+                          { id: 'dataset' as Tab, title: 'Dataset & Quality Control', desc: 'Split train/val/test, audit blur & Dataset Doctor issues, find visual duplicates, or export SQL.', icon: Database, tag: 'Curation' },
+                          { id: 'scale_explorer' as Tab, title: 'Dataset Catalog (1M+)', desc: 'Browse million-scale datasets with keyset pagination, 720p proxies, and virtual S3 mounts.', icon: HardDrive, tag: 'Scale' },
+                          { id: 'segmentation' as Tab, title: 'Auto Segment & Label', desc: 'Generate masks & polygon JSON on images or videos with SAM 2, SAM 3, or DINOv3 + SAM 2.', icon: Scan, tag: 'AI Studio' },
+                          { id: 'live_inference' as Tab, title: 'Live Inference & Metrics', desc: 'Run custom checkpoints on video with overlays, MLflow telemetry charts, and run history.', icon: Play, tag: 'Evaluation' },
+                        ].map((card) => (
+                          <button
+                            key={card.id}
+                            onClick={() => setTab(card.id)}
+                            className="group flex flex-col justify-between rounded-2xl border border-slate-200/90 bg-white p-5 text-left shadow-2xs transition hover:-translate-y-0.5 hover:border-indigo-300 hover:shadow-md"
+                          >
+                            <div>
+                              <div className="mb-3.5 flex items-center justify-between">
+                                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-900 text-white transition group-hover:bg-indigo-600">
+                                  <card.icon className="h-5 w-5" />
+                                </div>
+                                <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-500">
+                                  {card.tag}
+                                </span>
+                              </div>
+                              <div className="text-sm font-semibold text-slate-900">{card.title}</div>
+                              <p className="mt-1 text-xs leading-relaxed text-slate-500">{card.desc}</p>
+                            </div>
+                            <div className="mt-4 inline-flex items-center gap-1 text-xs font-semibold text-indigo-600">
+                              Open Studio <ArrowRight className="h-3.5 w-3.5 transition group-hover:translate-x-0.5" />
+                            </div>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                /* Locally Hosted Isolated Projects (Homepage Default View) */
+                <div className="space-y-6">
+                  {/* Production Workspace Header & Aggregate Strip */}
+                  <section className="rounded-2xl border border-slate-200/90 bg-white p-6 shadow-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-4">
+                      <div className="flex items-center gap-3.5">
+                        <OcuCycleLogo className="h-10 w-10 shrink-0" />
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <h2 className="text-lg font-bold tracking-tight text-slate-900">Local Workspaces</h2>
+                            <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-600 tabular-nums">
+                              {projects.length || 1} {projects.length === 1 ? 'project' : 'projects'}
+                            </span>
+                          </div>
+                          <p className="mt-0.5 text-xs text-slate-500">
+                            Every project isolates its own root directory, videos, frames, datasets, version history, and inference runs on disk.
+                          </p>
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2.5">
+                        <input
+                          type="search"
+                          value={projectFilter}
+                          onChange={(e) => setProjectFilter(e.target.value)}
+                          placeholder="Filter projects..."
+                          className="w-48 rounded-lg border border-slate-200 bg-slate-50/70 px-3 py-1.5 text-xs text-slate-800 placeholder:text-slate-400 focus:border-indigo-400 focus:bg-white focus:outline-none"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setNewProjectOpen(true)}
+                          className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow-xs transition hover:bg-indigo-700"
+                        >
+                          <Plus className="h-3.5 w-3.5" />
+                          New Project
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="mt-5 grid grid-cols-2 gap-3 border-t border-slate-100 pt-4 sm:grid-cols-4">
+                      <div className="rounded-xl bg-slate-50/80 px-3.5 py-2.5">
+                        <div className="text-[11px] font-medium text-slate-500">Total Videos</div>
+                        <div className="mt-0.5 text-base font-bold text-slate-900 tabular-nums">{totalVideos.toLocaleString()}</div>
+                      </div>
+                      <div className="rounded-xl bg-slate-50/80 px-3.5 py-2.5">
+                        <div className="text-[11px] font-medium text-slate-500">Total Images</div>
+                        <div className="mt-0.5 text-base font-bold text-slate-900 tabular-nums">{totalImages.toLocaleString()}</div>
+                      </div>
+                      <div className="rounded-xl bg-slate-50/80 px-3.5 py-2.5">
+                        <div className="text-[11px] font-medium text-slate-500">Durable Jobs</div>
+                        <div className="mt-0.5 text-base font-bold text-slate-900 tabular-nums">{totalJobs.toLocaleString()}</div>
+                      </div>
+                      <div className="rounded-xl bg-slate-50/80 px-3.5 py-2.5">
+                        <div className="text-[11px] font-medium text-slate-500">Inference Runs</div>
+                        <div className="mt-0.5 text-base font-bold text-slate-900 tabular-nums">{totalRuns.toLocaleString()}</div>
+                      </div>
+                    </div>
+                  </section>
+
+                  <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                    {filteredProjects.map((proj) => {
+                      const isActive = proj.id === activeProjectId;
+                      const relLocation = proj.root_dir || (proj.is_default ? 'data/' : `projects/${proj.slug}/`);
+                      return (
+                        <div
+                          key={proj.id}
+                          onClick={() => {
+                            if (!isActive) switchProject(proj.id);
+                          }}
+                          className={`group relative flex flex-col justify-between rounded-2xl border p-5 transition duration-150 ${
+                            isActive
+                              ? 'border-indigo-400/90 bg-white ring-2 ring-indigo-500/15 shadow-sm'
+                              : 'cursor-pointer border-slate-200/90 bg-white shadow-2xs hover:-translate-y-0.5 hover:border-indigo-300 hover:shadow-md'
+                          }`}
+                        >
+                          <div>
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="flex items-center gap-3 min-w-0">
+                                <div
+                                  className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl transition ${
+                                    isActive
+                                      ? 'bg-indigo-600 text-white shadow-xs'
+                                      : 'bg-slate-100 text-slate-600 group-hover:bg-indigo-50 group-hover:text-indigo-600'
+                                  }`}
+                                >
+                                  <FolderOpen className="h-4.5 w-4.5" />
+                                </div>
+                                <div className="min-w-0">
+                                  <div className="truncate text-sm font-semibold text-slate-900">{proj.name}</div>
+                                  <div className="mt-0.5 truncate font-mono text-[11px] text-slate-400" title={relLocation}>
+                                    {relLocation}
+                                  </div>
+                                </div>
+                              </div>
+                              <div className="flex shrink-0 items-center gap-1">
+                                {isActive && (
+                                  <span className="inline-flex items-center gap-1 rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-semibold text-indigo-700 ring-1 ring-indigo-200/80">
+                                    <span className="h-1.5 w-1.5 rounded-full bg-indigo-500" />
+                                    Active
+                                  </span>
+                                )}
+                                {!proj.is_default && (
+                                  <button
+                                    type="button"
+                                    title={`Delete project ${proj.name}`}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      handleDeleteProject(proj);
+                                    }}
+                                    className="rounded-md p-1 text-slate-400 transition hover:bg-rose-50 hover:text-rose-600"
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+
+                            <p className="mt-3 line-clamp-2 min-h-[2.25rem] text-xs leading-relaxed text-slate-500">
+                              {proj.description || (proj.is_default ? 'Primary local root workspace (data/input & data/output).' : 'Isolated local project with dedicated input, output, jobs, and catalog.')}
+                            </p>
+
+                            <div className="mt-4 grid grid-cols-4 gap-2 rounded-xl border border-slate-100 bg-slate-50/80 px-2.5 py-2.5 text-center">
+                              <div>
+                                <div className="text-xs font-bold text-slate-900 tabular-nums">{proj.video_count.toLocaleString()}</div>
+                                <div className="text-[10px] text-slate-500">Videos</div>
+                              </div>
+                              <div>
+                                <div className="text-xs font-bold text-slate-900 tabular-nums">{proj.image_count.toLocaleString()}</div>
+                                <div className="text-[10px] text-slate-500">Images</div>
+                              </div>
+                              <div>
+                                <div className="text-xs font-bold text-slate-900 tabular-nums">{(proj.jobs_count ?? 0).toLocaleString()}</div>
+                                <div className="text-[10px] text-slate-500">Jobs</div>
+                              </div>
+                              <div>
+                                <div className="text-xs font-bold text-slate-900 tabular-nums">{(proj.inference_runs_count ?? 0).toLocaleString()}</div>
+                                <div className="text-[10px] text-slate-500">Runs</div>
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="mt-4 flex items-center justify-between gap-2 border-t border-slate-100 pt-3.5">
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                if (!isActive) switchProject(proj.id);
+                                setOverviewProjectOpened(true);
+                              }}
+                              className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white shadow-2xs transition hover:bg-indigo-700"
+                            >
+                              Open Project <ArrowRight className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                switchProject(proj.id, 'scale_explorer');
+                              }}
+                              className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-medium text-slate-600 transition hover:bg-slate-50 hover:text-slate-900"
+                            >
+                              Catalog
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+
+                    {/* Quick Create Project Card */}
+                    <button
+                      type="button"
+                      onClick={() => setNewProjectOpen(true)}
+                      className="flex min-h-[215px] flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-slate-300 bg-white/60 p-6 text-center transition hover:border-indigo-400 hover:bg-indigo-50/30"
+                    >
+                      <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-100 text-slate-500">
+                        <Plus className="h-5 w-5" />
+                      </span>
+                      <span className="text-sm font-semibold text-slate-800">Create New Project</span>
+                      <span className="max-w-[220px] text-xs text-slate-500">
+                        Bind a local folder for isolated videos, frames, datasets, and runs.
+                      </span>
                     </button>
                   </div>
-                  {jobs.length === 0 ? (
-                    <div className="p-8 text-center text-sm text-slate-500">No jobs recorded yet. Launch a workflow above to get started.</div>
-                  ) : (
-                    <table className="w-full text-left text-sm">
-                      <thead className="bg-slate-50/80 text-xs font-semibold text-slate-500 uppercase">
-                        <tr>
-                          <th className="px-6 py-3">Operation</th>
-                          <th className="px-6 py-3">Status</th>
-                          <th className="px-6 py-3">Output</th>
-                          <th className="px-6 py-3 text-right">Duration</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100">
-                        {jobs.slice(0, 5).map((j) => (
-                          <tr key={j.id} className="hover:bg-slate-50/70">
-                            <td className="px-6 py-3 font-medium text-slate-900">
-                              {j.operation} <span className="ml-1.5 font-mono text-xs text-slate-400">{j.id.slice(0, 8)}</span>
-                            </td>
-                            <td className="px-6 py-3"><StatusBadge status={j.status} /></td>
-                            <td className="px-6 py-3 font-mono text-xs text-slate-600">{j.result?.output_relative_dir ?? '—'}</td>
-                            <td className="px-6 py-3 text-right text-xs text-slate-600 tabular-nums">
-                              {j.result?.elapsed_seconds !== undefined ? `${j.result.elapsed_seconds}s` : '—'}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  )}
-                </section>
+                </div>
+                )}
               </div>
-            )}
+              );
+            })()}
 
             {/* VIDEO STUDIO — SUB-TABS: EXTRACT FRAMES | SIDE-BY-SIDE COMPARE */}
             {tab === 'extract' && (
@@ -1006,8 +1798,8 @@ export default function App() {
                   <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xs">
                     <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-4">
                       <div>
-                        <h2 className="text-sm font-semibold text-slate-900">Source Media Browser</h2>
-                        <p className="text-xs text-slate-500">Mounted root: <code className="font-mono">data/input</code> (set via <code className="font-mono">VISIONOPS_INPUT_ROOT</code>)</p>
+                        <h2 className="text-sm font-semibold text-slate-900">Source Media Browser · {activeProjectName}</h2>
+                        <p className="text-xs text-slate-500">Isolated project root: <code className="font-mono">{activeProjectRootLabel}input</code></p>
                       </div>
                       <div className="flex items-center gap-2">
                         <label className="cursor-pointer rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800">
@@ -1032,6 +1824,7 @@ export default function App() {
                                 const refreshed = await api.sources(sourceSubdir);
                                 setSources(refreshed.items);
                                 setSelected((prev) => Array.from(new Set([...prev, ...uploadedPaths])));
+                                api.v3Projects().then((pr) => setProjects(pr.items)).catch(() => {});
                               } catch (err) {
                                 setError(err instanceof Error ? err.message : 'Upload failed');
                               } finally {
@@ -1075,7 +1868,7 @@ export default function App() {
                     </div>
                     {sources.length === 0 ? (
                       <div className="p-8 text-center text-sm text-slate-500">
-                        No videos in <code className="font-mono text-xs">data/input</code>. Run <code className="font-mono text-xs">python scripts/generate_fixtures.py</code>.
+                        No videos in <code className="font-mono text-xs">{activeProjectRootLabel}input</code> yet. Click <span className="font-semibold text-slate-700">+ Upload Video(s)</span> above to add videos to <span className="font-semibold text-slate-700">{activeProjectName}</span>.
                       </div>
                     ) : (
                       <div className="divide-y divide-slate-100">
@@ -1148,11 +1941,13 @@ export default function App() {
                       </div>
                       <div className="bg-slate-950">
                         <video
-                          key={sources[Math.min(previewVideoIdx, sources.length - 1)]?.relative_path}
+                          key={`${activeProjectId}:${sources[Math.min(previewVideoIdx, sources.length - 1)]?.relative_path}`}
                           controls
-                          src={`/api/v1/media/preview?root_alias=input&relative_path=${encodeURIComponent(
-                            sources[Math.min(previewVideoIdx, sources.length - 1)]?.relative_path || ''
-                          )}`}
+                          src={api.mediaPreviewUrl(
+                            'input',
+                            sources[Math.min(previewVideoIdx, sources.length - 1)]?.relative_path || '',
+                            activeProjectId
+                          )}
                           className="aspect-video max-h-[340px] w-full"
                         />
                       </div>
@@ -1249,7 +2044,24 @@ export default function App() {
                       <div>
                         <label className="mb-1.5 block text-xs font-semibold text-slate-700">Output Directory</label>
                         <FolderPickerInput value={outputDir} onChange={setOutputDir} placeholder="dataset_run_01" title="Select Video Studio Output Folder" />
+                        <p className="mt-1 truncate font-mono text-[10px] text-slate-500" title={activeProject?.output_root_path}>
+                          {outputDir.startsWith('/') || /^[A-Za-z]:/.test(outputDir)
+                            ? `Custom folder: ${outputDir}`
+                            : `Inside project root: ${activeProject?.output_root_path || `${activeProjectRootLabel}output`}/${outputDir || 'dataset_run_01'}`}
+                        </p>
                       </div>
+
+                      {selected.length > 1 && (
+                        <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-700">
+                          <input
+                            type="checkbox"
+                            checked={videoMergeSingleFolder}
+                            onChange={(e) => setVideoMergeSingleFolder(e.target.checked)}
+                            className="h-4 w-4 rounded border-slate-300 text-indigo-600"
+                          />
+                          <span>Save all {selected.length} videos&apos; frames into one single folder (no per-video subfolders)</span>
+                        </label>
+                      )}
 
                       <div className="grid grid-cols-3 gap-2">
                         <div>
@@ -1290,6 +2102,66 @@ export default function App() {
                           <Code2 className="h-3.5 w-3.5" />
                           {copiedSdk ? 'Copied Python SDK Snippet!' : 'Copy as Python (SDK)'}
                         </button>
+
+                        {/* Inline Extraction Status (stays right inside Video Studio!) */}
+                        {activeVideoJob && (
+                          <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-xs">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-semibold text-slate-900">Extraction Status</span>
+                              <StatusBadge status={activeVideoJob.status} />
+                            </div>
+                            {activeVideoJob.progress_total > 0 && (
+                              <div className="mt-2">
+                                <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-200">
+                                  <div
+                                    className="h-full rounded-full bg-indigo-600 transition-all"
+                                    style={{ width: `${Math.min(100, Math.round((activeVideoJob.progress_current / activeVideoJob.progress_total) * 100))}%` }}
+                                  />
+                                </div>
+                                <div className="mt-1 text-[11px] text-slate-500 tabular-nums">
+                                  Video {activeVideoJob.progress_current} / {activeVideoJob.progress_total}
+                                </div>
+                              </div>
+                            )}
+                            {activeVideoJob.status === 'completed' && activeVideoJob.result && (
+                              <div className="mt-2 space-y-2 text-emerald-700">
+                                <div className="font-semibold">
+                                  Extracted {activeVideoJob.result.total_frames_extracted ?? 0} frame(s) in {activeVideoJob.result.elapsed_seconds ?? 0}s → <code className="font-mono">{activeVideoJob.result.output_relative_dir}</code>
+                                </div>
+                                <div className="flex flex-wrap gap-2">
+                                  <button
+                                    type="button"
+                                    onClick={async () => {
+                                      const target = activeVideoJob.result?.output_relative_dir || outputDir;
+                                      const res = await api.images('output', target, 2000, 0);
+                                      setImgRoot('output');
+                                      setImgSourceLabel(target);
+                                      setImageEntries(res.items);
+                                      setImgHasMore(Boolean(res.has_more));
+                                      setSelectedImages(res.items.map((i) => i.relative_path));
+                                      setTab('image');
+                                    }}
+                                    className="rounded-lg bg-indigo-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-indigo-700"
+                                  >
+                                    Open in Image Studio
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setTab('jobs')}
+                                    className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
+                                  >
+                                    Jobs &amp; Gallery
+                                  </button>
+                                </div>
+                              </div>
+                            )}
+                            {activeVideoJob.status === 'failed' && (
+                              <div className="mt-2 rounded-lg bg-rose-50 p-2 text-[11px] text-rose-700">
+                                {activeVideoJob.error_message || 'Extraction failed.'}
+                              </div>
+                            )}
+                          </div>
+                        )}
                       </div>
                     </div>
                   </section>
@@ -1303,27 +2175,37 @@ export default function App() {
                 {/* Auto-Match Folder Loader */}
                 <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
                   <div className="mb-3 flex flex-wrap items-end gap-3">
-                    <div className="flex-1 min-w-[180px]">
-                      <label className="mb-1 block text-[11px] font-semibold text-slate-600">Segmentation Folder (under input/)</label>
-                      <input type="text" value={cmpPredFolder} onChange={(e) => setCmpPredFolder(e.target.value)} placeholder="e.g. seg_videos" className="w-full rounded-lg border border-slate-300 px-3 py-1.5 font-mono text-xs" />
+                    <div className="flex-1 min-w-[220px]">
+                      <label className="mb-1 block text-[11px] font-semibold text-slate-600">Segmentation / Predicted Folder</label>
+                      <FolderPickerInput value={cmpPredFolder} onChange={setCmpPredFolder} placeholder="e.g. seg_videos or Browse folder" title="Select Segmentation Videos Folder" />
                     </div>
-                    <div className="flex-1 min-w-[180px]">
-                      <label className="mb-1 block text-[11px] font-semibold text-slate-600">Raw Videos Folder (under input/)</label>
-                      <input type="text" value={cmpRawFolder} onChange={(e) => setCmpRawFolder(e.target.value)} placeholder="e.g. raw_videos" className="w-full rounded-lg border border-slate-300 px-3 py-1.5 font-mono text-xs" />
+                    <div className="flex-1 min-w-[220px]">
+                      <label className="mb-1 block text-[11px] font-semibold text-slate-600">Raw Videos Folder</label>
+                      <FolderPickerInput value={cmpRawFolder} onChange={setCmpRawFolder} placeholder="e.g. raw_videos or Browse folder" title="Select Raw Videos Folder" />
                     </div>
                     <button
                       onClick={async () => {
                         setError(null);
                         try {
-                          const [rawRes, predRes] = await Promise.all([api.sources(cmpRawFolder.trim()), api.sources(cmpPredFolder.trim())]);
+                          const [rawRes, predInRes, predOutRes] = await Promise.all([
+                            api.sources(cmpRawFolder.trim(), 'input'),
+                            api.sources(cmpPredFolder.trim(), 'input').catch(() => ({ count: 0, items: [] as MediaEntry[] })),
+                            api.sources(cmpPredFolder.trim(), 'output').catch(() => ({ count: 0, items: [] as MediaEntry[] })),
+                          ]);
+                          const predItems = predOutRes.items.length > 0 ? predOutRes.items : predInRes.items;
+                          const predAlias: 'input' | 'output' = predOutRes.items.length > 0 ? 'output' : 'input';
                           const rawMap = new Map(rawRes.items.map((i) => [i.name.toLowerCase(), i.relative_path]));
-                          const pairs = predRes.items
+                          const pairs = predItems
                             .filter((p) => rawMap.has(p.name.toLowerCase()))
                             .map((p) => ({ name: p.name, raw: rawMap.get(p.name.toLowerCase())!, pred: p.relative_path }));
                           setCmpMatchedPairs(pairs);
                           if (pairs.length > 0) {
+                            setCmpPredRoot(predAlias);
                             setCmpRawVideo(pairs[0].raw);
                             setCmpPredVideo(pairs[0].pred);
+                          } else if (predItems.length > 0 || rawRes.items.length > 0) {
+                            if (predItems[0]) { setCmpPredRoot(predAlias); setCmpPredVideo(predItems[0].relative_path); }
+                            if (rawRes.items[0]) setCmpRawVideo(rawRes.items[0].relative_path);
                           }
                         } catch (e) {
                           setError(e instanceof Error ? e.message : 'Folder matching failed');
@@ -1331,7 +2213,7 @@ export default function App() {
                       }}
                       className="rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800"
                     >
-                      Load & Auto-Match Folders
+                      Load &amp; Auto-Match Folders
                     </button>
                   </div>
 
@@ -1413,7 +2295,7 @@ export default function App() {
                         <video
                           ref={predVideoRef}
                           controls
-                          src={`/api/v1/media/preview?root_alias=${cmpPredRoot}&relative_path=${encodeURIComponent(cmpPredVideo)}`}
+                          src={api.mediaPreviewUrl(cmpPredRoot, cmpPredVideo, activeProjectId)}
                           onPlay={() => rawVideoRef.current?.play().catch(() => {})}
                           onPause={() => rawVideoRef.current?.pause()}
                           onSeeked={() => {
@@ -1434,7 +2316,7 @@ export default function App() {
                         <video
                           ref={rawVideoRef}
                           controls
-                          src={`/api/v1/media/preview?root_alias=input&relative_path=${encodeURIComponent(cmpRawVideo)}`}
+                          src={api.mediaPreviewUrl('input', cmpRawVideo, activeProjectId)}
                           className="aspect-video w-full"
                         />
                       ) : (
@@ -1443,43 +2325,93 @@ export default function App() {
                     </div>
                   </div>
 
-                  {/* Dual-Folder Extraction Controls */}
-                  <div className="mt-4 grid gap-3 rounded-xl bg-slate-50 p-4 ring-1 ring-slate-200/80 sm:grid-cols-6">
-                    <div>
-                      <label className="mb-1 block text-[11px] font-semibold text-slate-600">Prefix</label>
-                      <input type="text" value={cmpPrefix} onChange={(e) => setCmpPrefix(e.target.value)} className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs" />
+                  {/* Dual-Folder Extraction Controls (with Browse + Customizable Failure Classes) */}
+                  <div className="mt-4 space-y-3 rounded-xl bg-slate-50 p-4 ring-1 ring-slate-200/80">
+                    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                      <div>
+                        <label className="mb-1 block text-[11px] font-semibold text-slate-600">Raw Output Folder</label>
+                        <FolderPickerInput value={cmpFolder} onChange={setCmpFolder} placeholder="hard_frames_raw" title="Select Raw Hard-Frame Output Folder" />
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-[11px] font-semibold text-slate-600">Seg / Pred Output Folder</label>
+                        <FolderPickerInput value={cmpPredOutFolder} onChange={setCmpPredOutFolder} placeholder="hard_frames_seg" title="Select Segmentation Hard-Frame Output Folder" />
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-[11px] font-semibold text-slate-600">Prefix &amp; Format</label>
+                        <div className="flex gap-1.5">
+                          <input type="text" value={cmpPrefix} onChange={(e) => setCmpPrefix(e.target.value)} className="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs" />
+                          <select value={cmpFormat} onChange={(e) => setCmpFormat(e.target.value as 'jpg' | 'png' | 'webp')} className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs">
+                            <option value="jpg">JPG</option><option value="png">PNG</option><option value="webp">WEBP</option>
+                          </select>
+                        </div>
+                      </div>
+                      <div className="flex items-end">
+                        <button
+                          disabled={!cmpRawVideo}
+                          onClick={handleExtractSyncedHardFrame}
+                          className="w-full rounded-lg bg-rose-600 px-3 py-2 text-xs font-semibold text-white hover:bg-rose-700 disabled:opacity-50"
+                        >
+                          Extract Synced (E)
+                        </button>
+                      </div>
                     </div>
-                    <div>
-                      <label className="mb-1 block text-[11px] font-semibold text-slate-600">Raw Output Folder</label>
-                      <input type="text" value={cmpFolder} onChange={(e) => setCmpFolder(e.target.value)} className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs" />
-                    </div>
-                    <div>
-                      <label className="mb-1 block text-[11px] font-semibold text-slate-600">Seg Output Folder</label>
-                      <input type="text" value={cmpPredOutFolder} onChange={(e) => setCmpPredOutFolder(e.target.value)} className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs" />
-                    </div>
-                    <div>
-                      <label className="mb-1 block text-[11px] font-semibold text-slate-600">Failure Reason</label>
-                      <select value={cmpReason} onChange={(e) => setCmpReason(e.target.value)} className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs">
-                        <option value="missed_object">Missed Object</option>
-                        <option value="false_positive">False Positive</option>
-                        <option value="bad_boundary">Bad Boundary</option>
-                        <option value="wrong_class">Wrong Class</option>
+
+                    {/* Editable / Custom Failure Reason Classes */}
+                    <div className="flex flex-wrap items-center gap-2 border-t border-slate-200/80 pt-3">
+                      <span className="text-[11px] font-semibold text-slate-600">Failure Reason Classes:</span>
+                      <select value={cmpReason} onChange={(e) => setCmpReason(e.target.value)} className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium">
+                        {cmpReasonClasses.map((cls) => (
+                          <option key={cls} value={cls}>{cls.replace(/_/g, ' ')}</option>
+                        ))}
                       </select>
-                    </div>
-                    <div>
-                      <label className="mb-1 block text-[11px] font-semibold text-slate-600">Format</label>
-                      <select value={cmpFormat} onChange={(e) => setCmpFormat(e.target.value as 'jpg' | 'png' | 'webp')} className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs">
-                        <option value="jpg">JPG</option><option value="png">PNG</option><option value="webp">WEBP</option>
-                      </select>
-                    </div>
-                    <div className="flex items-end">
-                      <button
-                        disabled={!cmpRawVideo}
-                        onClick={handleExtractSyncedHardFrame}
-                        className="w-full rounded-lg bg-rose-600 px-3 py-2 text-xs font-semibold text-white hover:bg-rose-700 disabled:opacity-50"
-                      >
-                        Extract Synced (E)
-                      </button>
+                      <div className="flex flex-wrap items-center gap-1">
+                        {cmpReasonClasses.map((cls) => (
+                          <span key={cls} className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium ${cmpReason === cls ? 'bg-indigo-600 text-white' : 'bg-white text-slate-700 ring-1 ring-slate-200'}`}>
+                            <button type="button" onClick={() => setCmpReason(cls)}>{cls}</button>
+                            {cmpReasonClasses.length > 1 && (
+                              <button
+                                type="button"
+                                title={`Remove ${cls}`}
+                                onClick={() => {
+                                  const next = cmpReasonClasses.filter((c) => c !== cls);
+                                  setCmpReasonClasses(next);
+                                  try { window.localStorage.setItem('ocucycle_failure_reasons', JSON.stringify(next)); } catch {}
+                                  if (cmpReason === cls) setCmpReason(next[0] || 'unspecified');
+                                }}
+                                className="ml-0.5 opacity-70 hover:opacity-100"
+                              >
+                                ×
+                              </button>
+                            )}
+                          </span>
+                        ))}
+                      </div>
+                      <div className="ml-auto flex items-center gap-1">
+                        <input
+                          type="text"
+                          value={cmpNewReasonInput}
+                          onChange={(e) => setCmpNewReasonInput(e.target.value)}
+                          placeholder="Add failure class (e.g. glare_occlusion)"
+                          className="w-48 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const clean = cmpNewReasonInput.trim().toLowerCase().replace(/\s+/g, '_');
+                            if (!clean) return;
+                            if (!cmpReasonClasses.includes(clean)) {
+                              const next = [...cmpReasonClasses, clean];
+                              setCmpReasonClasses(next);
+                              try { window.localStorage.setItem('ocucycle_failure_reasons', JSON.stringify(next)); } catch {}
+                            }
+                            setCmpReason(clean);
+                            setCmpNewReasonInput('');
+                          }}
+                          className="rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-xs font-semibold text-indigo-700 hover:bg-indigo-100"
+                        >
+                          + Add Class
+                        </button>
+                      </div>
                     </div>
                   </div>
 
@@ -1528,86 +2460,169 @@ export default function App() {
                         </select>
                         <button
                           type="button"
-                          onClick={async () => {
-                            setError(null);
-                            try {
-                              const picked = await api.pickFolder('Select Image Folder');
-                              if (!picked.cancelled && picked.path) {
-                                const res = await api.images('output', picked.path);
-                                setImageEntries(res.items);
-                                setSelectedImages(res.items.slice(0, 60).map((i) => i.relative_path));
-                                setImgSourceLabel(picked.path);
-                              }
-                            } catch (e) {
-                              setError(e instanceof Error ? e.message : 'Failed to load folder');
-                            }
-                          }}
+                          onClick={() => browseImagesWithDockerFallback('folder', 'Select Image Folder')}
                           className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100"
                         >
                           <FolderOpen className="h-3.5 w-3.5" /> Browse Folder
                         </button>
                         <button
                           type="button"
-                          onClick={async () => {
-                            setError(null);
-                            try {
-                              const picked = await api.pickFile('Select Single Image');
-                              if (!picked.cancelled && picked.path) {
-                                const res = await api.images('output', picked.path);
-                                setImageEntries(res.items);
-                                setSelectedImages(res.items.map((i) => i.relative_path));
-                                setImgSourceLabel(picked.path);
-                              }
-                            } catch (e) {
-                              setError(e instanceof Error ? e.message : 'Failed to load image');
-                            }
-                          }}
+                          onClick={() => browseImagesWithDockerFallback('file', 'Select Single Image')}
                           className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
                         >
                           <ImageIcon className="h-3.5 w-3.5" /> Browse Image
                         </button>
-                        <button onClick={() => setSelectedImages(imageEntries.slice(0, 60).map((i) => i.relative_path))} className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50">
-                          All
+                        <button onClick={() => setSelectedImages(imageEntries.map((i) => i.relative_path))} className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50">
+                          All ({imageEntries.length})
                         </button>
                         <button onClick={() => setSelectedImages([])} className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50">
                           Clear
                         </button>
+                        {imageEntries.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const firstIdx = selectedImages.length > 0
+                                ? Math.max(0, imageEntries.findIndex((x) => x.relative_path === selectedImages[0]))
+                                : 0;
+                              setImgPreviewIndex(firstIdx);
+                            }}
+                            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                          >
+                            <Eye className="h-3.5 w-3.5" /> Step Preview
+                          </button>
+                        )}
                       </div>
                     </div>
                     {imageEntries.length === 0 ? (
-                      <div className="p-10 text-center text-sm text-slate-500">No images found in <code className="font-mono text-xs">{imgRoot}</code>. Extract frames in Video Studio first.</div>
+                      <div className="p-10 text-center text-sm text-slate-500">No images found in <code className="font-mono text-xs">{imgRoot}</code>. Extract frames in Video Studio or click Browse Folder above.</div>
                     ) : (
-                      <div className="grid max-h-[540px] grid-cols-3 gap-3 overflow-y-auto p-5 sm:grid-cols-4">
-                        {imageEntries.slice(0, 48).map((img) => {
-                          const isSel = selectedImages.includes(img.relative_path);
-                          return (
-                            <button
-                              key={img.relative_path}
-                              type="button"
-                              onClick={() =>
-                                setSelectedImages((prev) =>
-                                  prev.includes(img.relative_path) ? prev.filter((p) => p !== img.relative_path) : [...prev, img.relative_path]
-                                )
-                              }
-                              className={`group relative overflow-hidden rounded-xl border text-left transition ${
-                                isSel ? 'border-indigo-600 ring-2 ring-indigo-600/20' : 'border-slate-200 hover:border-slate-300'
-                              }`}
-                            >
+                      <div className="space-y-3 p-5">
+                        {/* Inline Selected-Image Stepper (Prev / Next right inside Image Studio!) */}
+                        {imgPreviewIndex !== null && imageEntries[imgPreviewIndex] && (
+                          <div className="overflow-hidden rounded-xl border border-indigo-200 bg-slate-950 text-white shadow-sm">
+                            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 px-3.5 py-2 text-xs">
+                              <span className="truncate font-mono text-indigo-300">
+                                ({imgPreviewIndex + 1} / {imageEntries.length}) {imageEntries[imgPreviewIndex].relative_path}
+                              </span>
+                              <div className="flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  disabled={imgPreviewIndex <= 0}
+                                  onClick={() => setImgPreviewIndex((i) => (i === null ? 0 : Math.max(0, i - 1)))}
+                                  className="rounded-md bg-slate-800 px-2.5 py-1 text-xs font-semibold text-white hover:bg-slate-700 disabled:opacity-40"
+                                >
+                                  ← Prev
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={imgPreviewIndex >= imageEntries.length - 1}
+                                  onClick={() => setImgPreviewIndex((i) => (i === null ? 0 : Math.min(imageEntries.length - 1, i + 1)))}
+                                  className="rounded-md bg-slate-800 px-2.5 py-1 text-xs font-semibold text-white hover:bg-slate-700 disabled:opacity-40"
+                                >
+                                  Next →
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const rel = imageEntries[imgPreviewIndex].relative_path;
+                                    setSelectedImages((prev) => (prev.includes(rel) ? prev.filter((p) => p !== rel) : [...prev, rel]));
+                                  }}
+                                  className={`rounded-md px-2.5 py-1 text-xs font-semibold ${
+                                    selectedImages.includes(imageEntries[imgPreviewIndex].relative_path)
+                                      ? 'bg-emerald-600 text-white'
+                                      : 'bg-indigo-600 text-white'
+                                  }`}
+                                >
+                                  {selectedImages.includes(imageEntries[imgPreviewIndex].relative_path) ? 'Selected ✓' : 'Select'}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setImgPreviewIndex(null)}
+                                  className="rounded-md bg-slate-800 p-1 text-slate-300 hover:bg-slate-700"
+                                  title="Close Preview"
+                                >
+                                  <X className="h-3.5 w-3.5" />
+                                </button>
+                              </div>
+                            </div>
+                            <div className="flex max-h-[340px] items-center justify-center bg-slate-950 p-2">
                               <img
-                                src={`/api/v1/media/preview?root_alias=${imgRoot}&relative_path=${encodeURIComponent(img.relative_path)}`}
-                                alt={img.name}
-                                loading="lazy"
-                                className="aspect-video w-full bg-slate-100 object-cover"
+                                src={api.mediaPreviewUrl(imgRoot, imageEntries[imgPreviewIndex].relative_path, activeProjectId)}
+                                alt={imageEntries[imgPreviewIndex].name}
+                                className="max-h-[320px] max-w-full rounded object-contain"
                               />
-                              <div className="truncate bg-white px-2 py-1.5 text-[11px] font-medium text-slate-700">{img.name}</div>
-                              {isSel && (
-                                <span className="absolute top-2 right-2 flex h-5 w-5 items-center justify-center rounded-full bg-indigo-600 text-white shadow">
-                                  <Check className="h-3 w-3" />
-                                </span>
-                              )}
+                            </div>
+                          </div>
+                        )}
+
+                        <div className="grid max-h-[600px] grid-cols-3 gap-3 overflow-y-auto pr-1 sm:grid-cols-4">
+                          {imageEntries.map((img, idx) => {
+                            const isSel = selectedImages.includes(img.relative_path);
+                            return (
+                              <div
+                                key={img.relative_path}
+                                className={`group relative overflow-hidden rounded-xl border text-left transition ${
+                                  isSel ? 'border-indigo-600 ring-2 ring-indigo-600/20' : 'border-slate-200 hover:border-slate-300'
+                                }`}
+                              >
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setSelectedImages((prev) =>
+                                      prev.includes(img.relative_path) ? prev.filter((p) => p !== img.relative_path) : [...prev, img.relative_path]
+                                    )
+                                  }
+                                  className="block w-full text-left"
+                                >
+                                  <img
+                                    src={api.v3ThumbnailUrl(imgRoot, img.relative_path, activeProjectId, 320)}
+                                    alt={img.name}
+                                    loading="lazy"
+                                    decoding="async"
+                                    className="aspect-video w-full bg-slate-100 object-cover"
+                                  />
+                                  <div className="truncate bg-white px-2 py-1.5 text-[11px] font-medium text-slate-700">{img.name}</div>
+                                </button>
+                                <button
+                                  type="button"
+                                  title="Inspect & Step Through Images"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setImgPreviewIndex(idx);
+                                  }}
+                                  className="absolute top-2 left-2 flex h-6 w-6 items-center justify-center rounded-full bg-slate-900/75 text-white opacity-0 shadow transition group-hover:opacity-100"
+                                >
+                                  <Eye className="h-3 w-3" />
+                                </button>
+                                {isSel && (
+                                  <span className="pointer-events-none absolute top-2 right-2 flex h-5 w-5 items-center justify-center rounded-full bg-indigo-600 text-white shadow">
+                                    <Check className="h-3 w-3" />
+                                  </span>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                        {imgHasMore && (
+                          <div className="flex justify-center pt-1">
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                try {
+                                  const next = await api.images(imgRoot, imgSourceLabel || undefined, 2000, imageEntries.length);
+                                  setImageEntries((prev) => [...prev, ...next.items]);
+                                  setImgHasMore(Boolean(next.has_more));
+                                } catch (e) {
+                                  setError(e instanceof Error ? e.message : 'Failed to load more images');
+                                }
+                              }}
+                              className="rounded-lg border border-indigo-200 bg-indigo-50 px-4 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100"
+                            >
+                              Load Next 2,000 Images (Showing {imageEntries.length})
                             </button>
-                          );
-                        })}
+                          </div>
+                        )}
                       </div>
                     )}
                   </section>
@@ -1672,6 +2687,11 @@ export default function App() {
                       <div>
                         <label className="mb-1 block text-xs font-semibold text-slate-700">Output Directory</label>
                         <FolderPickerInput value={imgOutputDir} onChange={setImgOutputDir} placeholder="image_studio_run_01" title="Select Image Studio Output Folder" />
+                        <p className="mt-1 truncate font-mono text-[10px] text-slate-500" title={activeProject?.output_root_path}>
+                          {imgOutputDir.startsWith('/') || /^[A-Za-z]:/.test(imgOutputDir)
+                            ? `Custom folder: ${imgOutputDir}`
+                            : `Inside project root: ${activeProject?.output_root_path || `${activeProjectRootLabel}output`}/${imgOutputDir || 'image_studio_run_01'}`}
+                        </p>
                       </div>
                       <button
                         onClick={handleSubmitImage}
@@ -1680,6 +2700,65 @@ export default function App() {
                       >
                         <Play className="h-4 w-4" /> Transform {selectedImages.length} Image{selectedImages.length === 1 ? '' : 's'}
                       </button>
+
+                      {/* Inline Image Transform Job Status (no forced redirect to Jobs & Gallery!) */}
+                      {activeImageJob && (
+                        <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-xs">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-semibold text-slate-900">Transform Status</span>
+                            <StatusBadge status={activeImageJob.status} />
+                          </div>
+                          {activeImageJob.progress_total > 0 && (
+                            <div className="mt-2">
+                              <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-200">
+                                <div
+                                  className="h-full rounded-full bg-indigo-600 transition-all"
+                                  style={{ width: `${Math.min(100, Math.round((activeImageJob.progress_current / activeImageJob.progress_total) * 100))}%` }}
+                                />
+                              </div>
+                              <div className="mt-1 text-[11px] text-slate-500 tabular-nums">
+                                Image {activeImageJob.progress_current} / {activeImageJob.progress_total}
+                              </div>
+                            </div>
+                          )}
+                          {activeImageJob.status === 'completed' && activeImageJob.result && (
+                            <div className="mt-2 space-y-2 text-emerald-700">
+                              <div className="font-semibold">
+                                Transformed {activeImageJob.result.total_images_processed ?? 0} image(s) in {activeImageJob.result.elapsed_seconds ?? 0}s → <code className="font-mono">{activeImageJob.result.output_relative_dir}</code>
+                              </div>
+                              <div className="flex flex-wrap gap-2">
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    const target = activeImageJob.result?.output_relative_dir || imgOutputDir;
+                                    const res = await api.images('output', target, 2000, 0);
+                                    setImgRoot('output');
+                                    setImgSourceLabel(target);
+                                    setImageEntries(res.items);
+                                    setImgHasMore(Boolean(res.has_more));
+                                    setSelectedImages(res.items.map((i) => i.relative_path));
+                                  }}
+                                  className="rounded-lg bg-indigo-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-indigo-700"
+                                >
+                                  View Output Here
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setTab('jobs')}
+                                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
+                                >
+                                  Jobs &amp; Gallery
+                                </button>
+                              </div>
+                            </div>
+                          )}
+                          {activeImageJob.status === 'failed' && (
+                            <div className="mt-2 rounded-lg bg-rose-50 p-2 text-[11px] text-rose-700">
+                              {activeImageJob.error_message || 'Transform failed.'}
+                            </div>
+                          )}
+                        </div>
+                      )}
 
                       {/* V2 Tiling & Seeded Augmentation Quick Actions */}
                       <div className="border-t border-slate-100 pt-4">
@@ -1722,30 +2801,32 @@ export default function App() {
               </div>
             )}
 
-            {/* DATASET & QC */}
+            {/* DATASET & QC — Top Sub-Tab Navigation with Browse Pickers, Explainers & CSV/JSON/XML Exports */}
             {tab === 'dataset' && (
-              <div className="space-y-6">
-                {/* Data Folder Selector */}
+              <div className="space-y-5">
+                {/* Shared Source Folder Selector with Browse */}
                 <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
                   <div className="flex flex-wrap items-end gap-3">
                     <div>
                       <label className="mb-1 block text-xs font-semibold text-slate-700">Source Root</label>
-                      <select value={imgRoot} onChange={(e) => setImgRoot(e.target.value as 'output' | 'input')} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium">
+                      <select value={imgRoot} onChange={(e) => setImgRoot(e.target.value as 'output' | 'input')} className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium">
                         <option value="output">output</option>
                         <option value="input">input</option>
                       </select>
                     </div>
-                    <div className="flex-1 min-w-[200px]">
-                      <label className="mb-1 block text-xs font-semibold text-slate-700">Dataset Folder Path (under {imgRoot}/)</label>
-                      <input type="text" value={dsSubdir} onChange={(e) => setDsSubdir(e.target.value)} placeholder="Leave empty for all, or e.g. dataset_run_01" className="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-xs" />
+                    <div className="flex-1 min-w-[260px]">
+                      <label className="mb-1 block text-xs font-semibold text-slate-700">Dataset Source Folder (under {imgRoot}/ or Browse any local folder)</label>
+                      <FolderPickerInput value={dsSubdir} onChange={setDsSubdir} placeholder="Leave empty for all project images, or Browse folder" title="Select Dataset Source Folder" />
                     </div>
                     <button
                       onClick={async () => {
                         setError(null);
                         try {
-                          const res = await fetch(`/api/v1/images?root_alias=${imgRoot}&relative_dir=${encodeURIComponent(dsSubdir.trim())}`).then((r) => r.json());
+                          const res = await api.images(imgRoot, dsSubdir.trim(), 2000, 0);
                           setImageEntries(res.items || []);
+                          setImgHasMore(Boolean(res.has_more));
                           setSelectedImages((res.items || []).map((i: MediaEntry) => i.relative_path));
+                          if ((res.items || []).length > 0) setSimQueryImg(res.items[0].relative_path);
                         } catch (e) { setError(e instanceof Error ? e.message : 'Scan failed'); }
                       }}
                       className="rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800"
@@ -1755,11 +2836,40 @@ export default function App() {
                   </div>
                 </section>
 
-                <div className="grid gap-6 sm:grid-cols-2">
+                {/* Top Header Sub-Tabs (Matches Video Studio pattern) */}
+                <div className="inline-flex flex-wrap gap-1 rounded-xl border border-slate-200 bg-white p-1 shadow-2xs">
+                  {([
+                    ['split', 'Dataset Split'],
+                    ['qc', 'Quality Control (Blur)'],
+                    ['doctor', 'Dataset Doctor'],
+                    ['similarity', 'Visual Similarity Search'],
+                    ['sql', 'SQL Metadata Export'],
+                  ] as const).map(([id, label]) => (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => setDsSubTab(id)}
+                      className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${
+                        dsSubTab === id ? 'bg-indigo-600 text-white shadow-2xs' : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+
+                {/* Sub-Tab 1: Dataset Split */}
+                {dsSubTab === 'split' && (
                   <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-2xs">
-                    <h2 className="text-sm font-semibold text-slate-900">1. Dataset Split Configuration</h2>
-                    <p className="mt-1 mb-4 text-xs text-slate-500">Customize train/val/test ratios, seed, and source-group isolation.</p>
-                    <div className="grid grid-cols-3 gap-2 mb-3">
+                    <div className="mb-4 flex items-center gap-1.5">
+                      <h2 className="text-sm font-semibold text-slate-900">Dataset Split Configuration</h2>
+                      <InfoTooltip
+                        title="Deterministic Source-Grouped Splits"
+                        body="Partitions loaded images into train/, val/, and test/ folders using a reproducible random seed. Enable 'Group by Source Video' so frames from the same video clip never leak across splits."
+                        docSection="dataset-qc"
+                      />
+                    </div>
+                    <div className="grid grid-cols-3 gap-3 mb-4">
                       <div>
                         <label className="mb-1 block text-[11px] font-semibold text-slate-600">Train Ratio</label>
                         <input type="number" step="0.05" min="0" max="1" value={splitTrain} onChange={(e) => setSplitTrain(Number(e.target.value))} className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs tabular-nums" />
@@ -1773,33 +2883,34 @@ export default function App() {
                         <input type="number" step="0.05" min="0" max="1" value={splitTest} onChange={(e) => setSplitTest(Number(e.target.value))} className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs tabular-nums" />
                       </div>
                     </div>
-                    <div className="grid grid-cols-2 gap-2 mb-3">
+                    <div className="grid grid-cols-2 gap-3 mb-4">
                       <div>
                         <label className="mb-1 block text-[11px] font-semibold text-slate-600">Random Seed</label>
                         <input type="number" value={splitSeed} onChange={(e) => setSplitSeed(Number(e.target.value))} className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs tabular-nums" />
                       </div>
                       <label className="flex items-end gap-2 pb-1.5 text-xs font-medium text-slate-700">
                         <input type="checkbox" checked={splitGroupBySource} onChange={(e) => setSplitGroupBySource(e.target.checked)} className="rounded" />
-                        Group by Source Video
+                        Group by Source Video (Zero Leakage)
                       </label>
                     </div>
-                    <div className="flex gap-2">
+                    <div className="mb-3">
+                      <label className="mb-1 block text-[11px] font-semibold text-slate-600">Output Split Folder</label>
                       <FolderPickerInput value={splitOutDir} onChange={setSplitOutDir} placeholder="dataset_split_01" title="Select Dataset Split Output Folder" />
-                      <button
-                        disabled={selectedImages.length === 0}
-                        onClick={async () => {
-                          setError(null);
-                          try {
-                            setSplitResult(await api.datasetSplit({ input_root_alias: imgRoot, output_root_alias: 'output', output_relative_dir: splitOutDir, relative_paths: selectedImages, train_ratio: splitTrain, val_ratio: splitVal, test_ratio: splitTest, seed: splitSeed, group_by_source: splitGroupBySource }));
-                          } catch (e) { setError(e instanceof Error ? e.message : 'Split failed'); }
-                        }}
-                        className="shrink-0 rounded-xl bg-indigo-600 px-5 py-2 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
-                      >
-                        Generate Split
-                      </button>
                     </div>
+                    <button
+                      disabled={selectedImages.length === 0}
+                      onClick={async () => {
+                        setError(null);
+                        try {
+                          setSplitResult(await api.datasetSplit({ input_root_alias: imgRoot, output_root_alias: 'output', output_relative_dir: splitOutDir, relative_paths: selectedImages, train_ratio: splitTrain, val_ratio: splitVal, test_ratio: splitTest, seed: splitSeed, group_by_source: splitGroupBySource }));
+                        } catch (e) { setError(e instanceof Error ? e.message : 'Split failed'); }
+                      }}
+                      className="rounded-xl bg-indigo-600 px-5 py-2 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
+                    >
+                      Generate Split ({selectedImages.length} images)
+                    </button>
                     {splitResult && (
-                      <div className="mt-4 grid grid-cols-3 gap-2">
+                      <div className="mt-4 grid grid-cols-3 gap-3">
                         {(['train', 'val', 'test'] as const).map((k) => (
                           <div key={k} className="rounded-xl bg-emerald-50 p-3 text-center ring-1 ring-emerald-200">
                             <div className="text-[11px] font-semibold text-emerald-700 uppercase">{k}</div>
@@ -1809,18 +2920,38 @@ export default function App() {
                       </div>
                     )}
                   </section>
+                )}
 
+                {/* Sub-Tab 2: Quality Control (Blur, Duplicates, Corrupt) */}
+                {dsSubTab === 'qc' && (
                   <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-2xs">
-                    <h2 className="text-sm font-semibold text-slate-900">2. Dataset Quality Control (QC)</h2>
-                    <p className="mt-1 mb-4 text-xs text-slate-500">Configure sharpness threshold and report output directory.</p>
-                    <div className="grid grid-cols-2 gap-3 mb-4">
+                    <div className="mb-4 flex items-center gap-1.5">
+                      <h2 className="text-sm font-semibold text-slate-900">Dataset Quality Control (Blur, Duplicates &amp; Corruption)</h2>
+                      <InfoTooltip
+                        title="Quality Control & Laplacian Blur Threshold"
+                        body="Decodes every image to detect corrupt files, SHA-256 hashes for exact duplicates, and measures edge sharpness (Laplacian variance). Images below your threshold are flagged blurry: 5–15 = lenient (heavy blur only), 15–45 = balanced 1080p default, 60+ = strict studio focus."
+                        docSection="dataset-qc"
+                      />
+                    </div>
+                    <div className="grid gap-4 sm:grid-cols-2 mb-4">
                       <div>
-                        <label className="mb-1 block text-[11px] font-semibold text-slate-600">Blur / Sharpness Threshold</label>
-                        <input type="number" step="1" min="0" value={qcBlurThreshold} onChange={(e) => setQcBlurThreshold(Number(e.target.value))} className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs tabular-nums" />
+                        <label className="mb-1 block text-[11px] font-semibold text-slate-600">Blur / Sharpness Threshold (Current: {qcBlurThreshold})</label>
+                        <input type="number" step="1" min="0" value={qcBlurThreshold} onChange={(e) => setQcBlurThreshold(Number(e.target.value))} className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-xs tabular-nums" />
+                        <div className="mt-1.5 flex gap-1.5 text-[10px]">
+                          {[
+                            ['Lenient (10)', 10],
+                            ['Balanced (20)', 20],
+                            ['Strict (50)', 50],
+                          ].map(([lbl, val]) => (
+                            <button key={String(lbl)} type="button" onClick={() => setQcBlurThreshold(Number(val))} className="rounded border border-slate-200 bg-slate-50 px-2 py-0.5 font-semibold text-slate-600 hover:bg-slate-100">
+                              {lbl}
+                            </button>
+                          ))}
+                        </div>
                       </div>
                       <div>
-                        <label className="mb-1 block text-[11px] font-semibold text-slate-600">Save Report Folder (output/)</label>
-                        <input type="text" value={qcReportDir} onChange={(e) => setQcReportDir(e.target.value)} className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 font-mono text-xs" />
+                        <label className="mb-1 block text-[11px] font-semibold text-slate-600">Save QC Report Folder</label>
+                        <FolderPickerInput value={qcReportDir} onChange={setQcReportDir} placeholder="qc_report_latest" title="Select QC Report Output Folder" />
                       </div>
                     </div>
                     <button
@@ -1836,7 +2967,7 @@ export default function App() {
                       Run Full QC Scan ({selectedImages.length} images)
                     </button>
                     {qcResult && (
-                      <div className="mt-4 grid grid-cols-4 gap-2">
+                      <div className="mt-4 grid grid-cols-4 gap-3">
                         {[
                           ['OK', qcResult.summary.ok_count, 'bg-emerald-50 text-emerald-900'],
                           ['Dupes', qcResult.summary.duplicate_count, 'bg-amber-50 text-amber-900'],
@@ -1851,13 +2982,62 @@ export default function App() {
                       </div>
                     )}
                   </section>
-                </div>
+                )}
 
-                {/* V2 Dataset Doctor, Visual Similarity Search & SQL Metadata Sink */}
-                <div className="grid gap-6 sm:grid-cols-3">
-                  <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
-                    <h2 className="text-sm font-semibold text-slate-900">3. Dataset Doctor</h2>
-                    <p className="mt-1 mb-3 text-xs text-slate-500">Diagnose duplicates, blur, corrupt files, and resolution stats.</p>
+                {/* Sub-Tab 3: Dataset Doctor (Promoted to top tab + CSV / JSON / XML Export!) */}
+                {dsSubTab === 'doctor' && (
+                  <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-2xs">
+                    <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5">
+                        <h2 className="text-sm font-semibold text-slate-900">Dataset Doctor — Automated Health Audit</h2>
+                        <InfoTooltip
+                          title="Dataset Doctor"
+                          body="Audits your entire loaded folder in one pass for corrupt files, exact duplicates, blur outliers below your threshold, resolution/aspect skew, and split imbalances — with 1-click JSON, CSV, and XML export."
+                          docSection="dataset-qc"
+                        />
+                      </div>
+                      {doctorResult && (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => downloadTextFile('dataset_doctor_report.json', JSON.stringify(doctorResult, null, 2), 'application/json')}
+                            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                          >
+                            <Download className="h-3 w-3" /> Export JSON
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const header = 'code,severity,count,remediation';
+                              const rows = doctorResult.diagnostics.map((d) =>
+                                [d.code, d.severity, d.count, `"${String(d.remediation).replace(/"/g, '""')}"`].join(',')
+                              );
+                              downloadTextFile('dataset_doctor_report.csv', [header, ...rows].join('\n'), 'text/csv');
+                            }}
+                            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                          >
+                            <Download className="h-3 w-3" /> Export CSV
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const lines = [
+                                '<?xml version="1.0" encoding="UTF-8"?>',
+                                `<dataset_doctor total_images="${doctorResult.analytics.total_images}" diagnostics_count="${doctorResult.diagnostics_count}">`,
+                                ...doctorResult.diagnostics.map(
+                                  (d) => `  <diagnostic code="${escapeXml(d.code)}" severity="${escapeXml(d.severity)}" count="${d.count}">${escapeXml(d.remediation)}</diagnostic>`
+                                ),
+                                '</dataset_doctor>',
+                              ];
+                              downloadTextFile('dataset_doctor_report.xml', lines.join('\n'), 'application/xml');
+                            }}
+                            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                          >
+                            <Download className="h-3 w-3" /> Export XML
+                          </button>
+                        </div>
+                      )}
+                    </div>
                     <button
                       disabled={selectedImages.length === 0}
                       onClick={async () => {
@@ -1866,60 +3046,199 @@ export default function App() {
                           setDoctorResult(await api.datasetDoctor({ input_root_alias: imgRoot, relative_paths: selectedImages, blur_threshold: qcBlurThreshold }));
                         } catch (e) { setError(e instanceof Error ? e.message : 'Doctor failed'); }
                       }}
-                      className="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
+                      className="rounded-xl bg-indigo-600 px-5 py-2.5 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
                     >
-                      Run Dataset Doctor
+                      Run Dataset Doctor ({selectedImages.length} images)
                     </button>
                     {doctorResult && (
-                      <div className="mt-3 space-y-1.5 text-xs">
-                        <div className="font-semibold text-slate-800">Findings: {doctorResult.diagnostics_count}</div>
-                        {doctorResult.diagnostics.map((d) => (
-                          <div key={d.code} className="rounded-lg bg-amber-50 p-2 text-[11px] text-amber-900">
-                            <strong>{d.code}</strong> ({d.count}): {d.remediation}
+                      <div className="mt-4 space-y-3 text-xs">
+                        <div className="flex flex-wrap items-center gap-3 rounded-xl bg-slate-50 px-4 py-2.5 ring-1 ring-slate-200">
+                          <span className="font-semibold text-slate-800">Audited: {doctorResult.analytics.total_images} images</span>
+                          <span className="text-slate-400">·</span>
+                          <span className="font-semibold text-slate-800">Findings: {doctorResult.diagnostics_count}</span>
+                          <span className="text-slate-400">·</span>
+                          <span className="text-slate-600">
+                            Resolutions: {Object.entries(doctorResult.analytics.resolution_distribution || {}).slice(0, 4).map(([k, v]) => `${k} (${v})`).join(', ') || 'N/A'}
+                          </span>
+                        </div>
+                        {doctorResult.diagnostics.length === 0 ? (
+                          <div className="rounded-xl bg-emerald-50 p-3 font-medium text-emerald-800">
+                            No dataset health issues found! Your dataset passed all checks.
                           </div>
-                        ))}
+                        ) : (
+                          doctorResult.diagnostics.map((d) => (
+                            <div key={d.code} className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+                              <div className="flex items-center justify-between">
+                                <strong className="font-mono">{d.code}</strong>
+                                <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold uppercase">{d.severity} · {d.count} item(s)</span>
+                              </div>
+                              <p className="mt-1">{d.remediation}</p>
+                            </div>
+                          ))
+                        )}
                       </div>
                     )}
                   </section>
+                )}
 
-                  <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
-                    <h2 className="text-sm font-semibold text-slate-900">4. Visual Similarity Search</h2>
-                    <p className="mt-1 mb-3 text-xs text-slate-500">Find top-5 images visually similar to the first image in the loaded folder.</p>
+                {/* Sub-Tab 4: Visual Similarity Search (With Query Picker, Explainer & CSV/JSON/XML/Folder Export!) */}
+                {dsSubTab === 'similarity' && (
+                  <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-2xs">
+                    <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5">
+                        <h2 className="text-sm font-semibold text-slate-900">Visual Similarity Search</h2>
+                        <InfoTooltip
+                          title="Visual Similarity Search"
+                          body="Computes compact perceptual color + spatial vectors into an incremental local index and ranks images by cosine similarity (0–1) against your reference query image. Export matches as CSV/JSON/XML or copy matched files to a folder."
+                          docSection="dataset-qc"
+                        />
+                      </div>
+                      {searchMatches.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => downloadTextFile('similar_matches.json', JSON.stringify({ query: simQueryImg || selectedImages[0], matches: searchMatches }, null, 2), 'application/json')}
+                            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                          >
+                            <Download className="h-3 w-3" /> JSON
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const lines = ['rank,relative_path,similarity_score', ...searchMatches.map((m, i) => `${i + 1},"${m.relative_path.replace(/"/g, '""')}",${m.score}`)];
+                              downloadTextFile('similar_matches.csv', lines.join('\n'), 'text/csv');
+                            }}
+                            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                          >
+                            <Download className="h-3 w-3" /> CSV
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const lines = [
+                                '<?xml version="1.0" encoding="UTF-8"?>',
+                                `<similar_matches query="${escapeXml(simQueryImg || selectedImages[0] || '')}" count="${searchMatches.length}">`,
+                                ...searchMatches.map((m, i) => `  <match rank="${i + 1}" score="${m.score}" relative_path="${escapeXml(m.relative_path)}" />`),
+                                '</similar_matches>',
+                              ];
+                              downloadTextFile('similar_matches.xml', lines.join('\n'), 'application/xml');
+                            }}
+                            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                          >
+                            <Download className="h-3 w-3" /> XML
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                    <div className="grid gap-3 sm:grid-cols-3 mb-4">
+                      <div className="sm:col-span-2">
+                        <label className="mb-1 block text-[11px] font-semibold text-slate-600">Query Reference Image</label>
+                        <select
+                          value={simQueryImg || selectedImages[0] || ''}
+                          onChange={(e) => setSimQueryImg(e.target.value)}
+                          className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-mono text-xs"
+                        >
+                          {selectedImages.slice(0, 500).map((rel) => (
+                            <option key={rel} value={rel}>{rel}</option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-[11px] font-semibold text-slate-600">Top-K Matches</label>
+                        <input type="number" min={1} max={50} value={simTopK} onChange={(e) => setSimTopK(Math.max(1, Math.min(50, Number(e.target.value))))} className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-xs tabular-nums" />
+                      </div>
+                    </div>
                     <button
                       disabled={selectedImages.length === 0}
                       onClick={async () => {
                         setError(null);
+                        setSimExportMsg(null);
                         try {
-                          const r = await api.searchSimilar({ input_root_alias: imgRoot, index_paths: selectedImages, query_relative_path: selectedImages[0], top_k: 5 });
+                          const qPath = simQueryImg || selectedImages[0];
+                          const r = await api.searchSimilar({ input_root_alias: imgRoot, index_paths: selectedImages, query_relative_path: qPath, top_k: simTopK });
                           setSearchMatches(r.matches);
                         } catch (e) { setError(e instanceof Error ? e.message : 'Search failed'); }
                       }}
-                      className="rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
+                      className="rounded-xl bg-slate-900 px-5 py-2.5 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
                     >
-                      Find Similar Images
+                      Find Top-{simTopK} Similar Images
                     </button>
+
                     {searchMatches.length > 0 && (
-                      <div className="mt-3 space-y-1 font-mono text-[11px] text-slate-700">
-                        {searchMatches.map((m) => (
-                          <div key={m.relative_path} className="flex justify-between">
-                            <span className="truncate">{m.relative_path.split('/').pop()}</span>
-                            <span className="font-bold text-indigo-700">{m.score}</span>
+                      <div className="mt-5 space-y-4">
+                        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-5">
+                          {searchMatches.map((m, idx) => (
+                            <div key={m.relative_path} className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xs">
+                              <img
+                                src={api.v3ThumbnailUrl(imgRoot, m.relative_path, activeProjectId, 320)}
+                                alt={m.relative_path}
+                                loading="lazy"
+                                className="aspect-video w-full bg-slate-100 object-cover"
+                              />
+                              <div className="flex items-center justify-between gap-1 px-2 py-1.5 text-[11px]">
+                                <span className="truncate font-mono text-slate-700" title={m.relative_path}>#{idx + 1} {m.relative_path.split('/').pop()}</span>
+                                <span className="shrink-0 font-bold text-indigo-700 tabular-nums">{Number(m.score).toFixed(3)}</span>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                        <div className="flex flex-wrap items-end gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3.5">
+                          <div className="flex-1 min-w-[220px]">
+                            <label className="mb-1 block text-[11px] font-semibold text-slate-600">Export Matched Images &amp; CSV/JSON/XML to Folder</label>
+                            <FolderPickerInput value={simOutDir} onChange={setSimOutDir} placeholder="similar_matches" title="Select Output Folder for Similar Matches" />
                           </div>
-                        ))}
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              setError(null);
+                              try {
+                                const res = await api.exportSimilarMatches({
+                                  input_root_alias: imgRoot,
+                                  output_relative_dir: simOutDir.trim() || 'similar_matches',
+                                  matches: searchMatches,
+                                  copy_images: true,
+                                });
+                                setSimExportMsg(`Saved ${res.images_copied} image(s) + CSV/JSON/XML to ${res.output_dir}`);
+                              } catch (e) { setError(e instanceof Error ? e.message : 'Export failed'); }
+                            }}
+                            className="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
+                          >
+                            Save Matches to Folder
+                          </button>
+                        </div>
+                        {simExportMsg && <div className="rounded-lg bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-800">{simExportMsg}</div>}
                       </div>
                     )}
                   </section>
+                )}
 
-                  <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
-                    <h2 className="text-sm font-semibold text-slate-900">5. SQL Metadata Export</h2>
-                    <p className="mt-1 mb-3 text-xs text-slate-500">Export frame records to portable <code className="font-mono">metadata.sqlite</code> or external SQL URL.</p>
-                    <input
-                      type="text"
-                      value={sqlConnUrl}
-                      onChange={(e) => setSqlConnUrl(e.target.value)}
-                      placeholder="Optional SQL URL (blank = local .sqlite)"
-                      className="mb-2 w-full rounded-lg border border-slate-300 px-2.5 py-1.5 font-mono text-[11px]"
-                    />
+                {/* Sub-Tab 5: SQL Metadata Export */}
+                {dsSubTab === 'sql' && (
+                  <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-2xs">
+                    <div className="mb-4 flex items-center gap-1.5">
+                      <h2 className="text-sm font-semibold text-slate-900">SQL Metadata Export</h2>
+                      <InfoTooltip
+                        title="SQL Metadata Sink"
+                        body="Writes normalized frame_records, qc_findings, and inference_predictions tables to a portable metadata.sqlite database or any SQLAlchemy-compatible PostgreSQL/MySQL URL."
+                        docSection="dataset-qc"
+                      />
+                    </div>
+                    <div className="grid gap-4 sm:grid-cols-2 mb-4">
+                      <div>
+                        <label className="mb-1 block text-[11px] font-semibold text-slate-600">Output Folder (when using local SQLite)</label>
+                        <FolderPickerInput value={sqlOutDir} onChange={setSqlOutDir} placeholder="sql_exports" title="Select SQL Export Output Folder" />
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-[11px] font-semibold text-slate-600">External SQL Connection URL (optional)</label>
+                        <input
+                          type="text"
+                          value={sqlConnUrl}
+                          onChange={(e) => setSqlConnUrl(e.target.value)}
+                          placeholder="Leave blank for local metadata.sqlite, or postgresql://..."
+                          className="w-full rounded-lg border border-slate-300 px-3 py-1.5 font-mono text-xs"
+                        />
+                      </div>
+                    </div>
                     <button
                       disabled={selectedImages.length === 0}
                       onClick={async () => {
@@ -1927,20 +3246,20 @@ export default function App() {
                         try {
                           const r = await api.sqlExport({
                             run_name: dsSubdir || 'dataset_export',
-                            output_relative_dir: 'sql_exports',
+                            output_relative_dir: sqlOutDir.trim() || 'sql_exports',
                             connection_url: sqlConnUrl.trim() || null,
                             frame_records: selectedImages.map((p, idx) => ({ source_relative_path: p, output_filename: p.split('/').pop(), sequence_index: idx })),
                           });
                           setSqlExportMsg(`Exported ${r.written.frame_records} rows to ${r.target}`);
                         } catch (e) { setError(e instanceof Error ? e.message : 'SQL export failed'); }
                       }}
-                      className="rounded-lg bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+                      className="rounded-xl bg-emerald-600 px-5 py-2.5 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
                     >
-                      Export to SQL
+                      Export {selectedImages.length} Records to SQL
                     </button>
-                    {sqlExportMsg && <div className="mt-2 break-all text-[11px] font-medium text-emerald-800">{sqlExportMsg}</div>}
+                    {sqlExportMsg && <div className="mt-3 break-all rounded-lg bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-800">{sqlExportMsg}</div>}
                   </section>
-                </div>
+                )}
               </div>
             )}
 
@@ -1949,9 +3268,9 @@ export default function App() {
               <div className="space-y-6">
                 <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-2xs">
                   <h2 className="text-sm font-semibold text-slate-900">Configurable Sequential Pipeline Runner</h2>
-                  <p className="mt-1 mb-4 text-xs text-slate-500">Choose your input video path, toggle stages on/off, and customize every parameter.</p>
+                  <p className="mt-1 mb-4 text-xs text-slate-500">Chain Video Extraction (Nth Frame or Target FPS) → Image Transform → Dataset QC → Train/Val/Test Split in a single deterministic run.</p>
 
-                  <div className="mb-3 inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-xs">
+                  <div className="mb-4 inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-xs">
                     <button type="button" onClick={() => setPipeInputMode('single')} className={`rounded-md px-3 py-1 font-semibold ${pipeInputMode === 'single' ? 'bg-white text-indigo-700 shadow-2xs' : 'text-slate-600'}`}>
                       Single Video
                     </button>
@@ -1963,24 +3282,59 @@ export default function App() {
                   <div className="grid gap-4 sm:grid-cols-3 mb-4">
                     <div>
                       {pipeInputMode === 'single' ? (
-                        <>
-                          <label className="mb-1 block text-xs font-semibold text-slate-700">Input Video Path (under input/)</label>
-                          <input type="text" value={pipeVideoPath || selected[0] || ''} onChange={(e) => setPipeVideoPath(e.target.value)} placeholder="e.g. sample_10s_30fps.mp4" className="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-xs" />
-                        </>
+                        <div className="space-y-1.5">
+                          <label className="block text-xs font-semibold text-slate-700">Input Video (Project or Browse)</label>
+                          <FilePickerInput
+                            value={pipeVideoPath || selected[0] || ''}
+                            onChange={setPipeVideoPath}
+                            placeholder="e.g. uploads/clip.mp4 or Browse video"
+                            title="Select Input Video File"
+                          />
+                          {sources.length > 0 && (
+                            <select
+                              value={pipeVideoPath || selected[0] || ''}
+                              onChange={(e) => setPipeVideoPath(e.target.value)}
+                              className="w-full rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] text-slate-700"
+                            >
+                              <option value="">Or pick from project input/ videos...</option>
+                              {sources.map((s) => <option key={s.relative_path} value={s.relative_path}>{s.relative_path}</option>)}
+                            </select>
+                          )}
+                        </div>
                       ) : (
-                        <>
-                          <label className="mb-1 block text-xs font-semibold text-slate-700">Input Videos Folder (under input/)</label>
-                          <input type="text" value={pipeFolderPath} onChange={(e) => setPipeFolderPath(e.target.value)} placeholder="Leave empty for all, or e.g. uploads" className="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-xs" />
-                        </>
+                        <div>
+                          <label className="mb-1 block text-xs font-semibold text-slate-700">Input Videos Folder (Browse or Subfolder)</label>
+                          <FolderPickerInput
+                            value={pipeFolderPath}
+                            onChange={setPipeFolderPath}
+                            placeholder="Leave empty for all input/, or Browse folder"
+                            title="Select Input Videos Folder"
+                          />
+                        </div>
                       )}
                     </div>
                     <div>
-                      <label className="mb-1 block text-xs font-semibold text-slate-700">Extract Every Nth Frame</label>
-                      <input type="number" min="1" value={pipeEveryNth} onChange={(e) => setPipeEveryNth(Math.max(1, Number(e.target.value)))} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs tabular-nums" />
+                      <label className="mb-1 block text-xs font-semibold text-slate-700">Stage 1: Frame Sampling</label>
+                      <div className="mb-1.5 grid grid-cols-2 gap-1 rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-[11px]">
+                        <button type="button" onClick={() => setPipeMode('every_nth')} className={`rounded py-1 font-semibold ${pipeMode === 'every_nth' ? 'bg-white text-indigo-700 shadow-2xs' : 'text-slate-600'}`}>
+                          Every Nth
+                        </button>
+                        <button type="button" onClick={() => setPipeMode('fps')} className={`rounded py-1 font-semibold ${pipeMode === 'fps' ? 'bg-white text-indigo-700 shadow-2xs' : 'text-slate-600'}`}>
+                          Target FPS
+                        </button>
+                      </div>
+                      {pipeMode === 'every_nth' ? (
+                        <input type="number" min="1" value={pipeEveryNth} onChange={(e) => setPipeEveryNth(Math.max(1, Number(e.target.value)))} placeholder="Every Nth frame" className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-xs tabular-nums" />
+                      ) : (
+                        <input type="number" min="0.1" step="0.5" value={pipeTargetFps} onChange={(e) => setPipeTargetFps(Math.max(0.1, Number(e.target.value)))} placeholder="Target FPS (e.g. 2.0)" className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-xs tabular-nums" />
+                      )}
                     </div>
                     <div>
-                      <label className="mb-1 block text-xs font-semibold text-slate-700">Output Folder (under output/)</label>
+                      <label className="mb-1 block text-xs font-semibold text-slate-700">Output Folder</label>
                       <FolderPickerInput value={pipeOutDir} onChange={setPipeOutDir} placeholder="pipeline_run_01" title="Select Pipeline Output Folder" />
+                      <p className="mt-1 truncate font-mono text-[10px] text-slate-500">
+                        {pipeOutDir.startsWith('/') || /^[A-Za-z]:/.test(pipeOutDir) ? `Custom: ${pipeOutDir}` : `Project: ${activeProjectRootLabel}output/${pipeOutDir || 'pipeline_run_01'}`}
+                      </p>
                     </div>
                   </div>
 
@@ -2013,7 +3367,7 @@ export default function App() {
                       </label>
                       {pipeEnableQC && (
                         <div>
-                          <label className="mb-1 block text-[11px] text-slate-600">Blur Threshold</label>
+                          <label className="mb-1 block text-[11px] text-slate-600">Blur Threshold (Laplacian)</label>
                           <input type="number" value={pipeBlurThreshold} onChange={(e) => setPipeBlurThreshold(Number(e.target.value))} className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs" />
                         </div>
                       )}
@@ -2040,7 +3394,10 @@ export default function App() {
                       setPipeRunning(true);
                       setError(null);
                       const stages: { operation: string; params: Record<string, unknown> }[] = [
-                        { operation: 'video.extract', params: { mode: 'every_nth', every_nth: pipeEveryNth } },
+                        {
+                          operation: 'video.extract',
+                          params: pipeMode === 'fps' ? { mode: 'fps', target_fps: pipeTargetFps } : { mode: 'every_nth', every_nth: pipeEveryNth },
+                        },
                       ];
                       if (pipeEnableTransform) {
                         stages.push({ operation: 'image.transform', params: { resize_mode: pipeResizeMode, width: pipeWidth, height: pipeHeight } });
@@ -2084,26 +3441,72 @@ export default function App() {
                 </section>
 
                 <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-2xs">
-                  <h2 className="text-sm font-semibold text-slate-900">Safe Batch File Manager (Dry-Run First)</h2>
-                  <p className="mt-1 mb-4 text-xs text-slate-500">Preview collision-checked renames before executing two-phase atomic moves.</p>
+                  <div className="mb-4 flex items-center gap-1.5">
+                    <h2 className="text-sm font-semibold text-slate-900">Safe Batch File Manager (Dry-Run First)</h2>
+                    <InfoTooltip
+                      title="Safe Batch File Manager"
+                      body="Bulk-renames selected project images using Prefix, Suffix, Find/Replace, and sequential zero-padding. Always runs a Dry-Run collision check first and moves files in two atomic phases so nothing is overwritten."
+                      docSection="pipelines-files"
+                    />
+                  </div>
+                  <div className="grid gap-3 sm:grid-cols-4 mb-3">
+                    <div>
+                      <label className="mb-1 block text-[11px] font-semibold text-slate-600">Prefix</label>
+                      <input type="text" value={renamePrefix} onChange={(e) => setRenamePrefix(e.target.value)} placeholder="clean_" className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-xs" />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-[11px] font-semibold text-slate-600">Suffix (optional)</label>
+                      <input type="text" value={renameSuffix} onChange={(e) => setRenameSuffix(e.target.value)} placeholder="_v2" className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-xs" />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-[11px] font-semibold text-slate-600">Remove / Find Text</label>
+                      <input type="text" value={renameRemove} onChange={(e) => setRenameRemove(e.target.value)} placeholder="raw_" className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-xs" />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-[11px] font-semibold text-slate-600">Replace With</label>
+                      <input type="text" value={renameReplace} onChange={(e) => setRenameReplace(e.target.value)} placeholder="frame_" className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-xs" />
+                    </div>
+                  </div>
                   <div className="flex flex-wrap items-center gap-3">
-                    <input type="text" value={renamePrefix} onChange={(e) => setRenamePrefix(e.target.value)} className="rounded-xl border border-slate-300 px-3 py-2 text-sm" />
                     <button
                       disabled={selectedImages.length === 0}
                       onClick={async () => {
                         setRenameDone(null);
-                        try { setRenamePlan(await api.previewRename({ root_alias: 'output', relative_paths: selectedImages.slice(0, 20), prefix: renamePrefix, sequential: true, zero_pad: 4, start_index: 1 })); }
-                        catch (e) { setError(e instanceof Error ? e.message : 'Preview failed'); }
+                        try {
+                          setRenamePlan(
+                            await api.previewRename({
+                              root_alias: 'output',
+                              relative_paths: selectedImages.slice(0, 100),
+                              prefix: renamePrefix,
+                              suffix: renameSuffix,
+                              remove_text: renameRemove,
+                              replace_with: renameReplace,
+                              sequential: true,
+                              zero_pad: 4,
+                              start_index: 1,
+                            })
+                          );
+                        } catch (e) { setError(e instanceof Error ? e.message : 'Preview failed'); }
                       }}
-                      className="rounded-xl border border-slate-300 px-4 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50"
+                      className="rounded-xl border border-slate-300 px-4 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-50"
                     >
-                      Preview Dry-Run Plan
+                      Preview Dry-Run Plan ({Math.min(selectedImages.length, 100)} files)
                     </button>
                     {renamePlan && !renamePlan.has_collisions && (
                       <button
                         onClick={async () => {
-                          const res = await api.executeRename({ root_alias: 'output', relative_paths: selectedImages.slice(0, 20), prefix: renamePrefix, sequential: true, zero_pad: 4, start_index: 1 });
-                          setRenameDone(`Renamed ${res.renamed} files safely.`);
+                          const res = await api.executeRename({
+                            root_alias: 'output',
+                            relative_paths: selectedImages.slice(0, 100),
+                            prefix: renamePrefix,
+                            suffix: renameSuffix,
+                            remove_text: renameRemove,
+                            replace_with: renameReplace,
+                            sequential: true,
+                            zero_pad: 4,
+                            start_index: 1,
+                          });
+                          setRenameDone(`Renamed ${res.renamed} files safely (0 collisions).`);
                           setRenamePlan(null);
                         }}
                         className="rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800"
@@ -2111,11 +3514,14 @@ export default function App() {
                         Execute Approved Plan
                       </button>
                     )}
+                    {renamePlan && renamePlan.has_collisions && (
+                      <span className="text-xs font-semibold text-rose-700">Collision detected — adjust prefix/suffix before executing.</span>
+                    )}
                   </div>
                   {renameDone && <div className="mt-3 text-xs font-medium text-emerald-700">{renameDone}</div>}
                   {renamePlan && (
                     <div className="mt-4 max-h-48 overflow-y-auto rounded-xl bg-slate-50 p-3 font-mono text-xs ring-1 ring-slate-200">
-                      {renamePlan.operations.slice(0, 8).map((op) => (
+                      {renamePlan.operations.slice(0, 12).map((op) => (
                         <div key={op.source_relative} className="flex items-center justify-between py-1">
                           <span className="truncate text-slate-500">{op.source_relative}</span>
                           <span className="mx-2 text-slate-300">→</span>
@@ -2148,13 +3554,13 @@ export default function App() {
                 <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-2xs">
                   <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
                     <div>
-                      <h2 className="text-sm font-semibold text-slate-900">Automatic SAM 2 Segmentation &amp; Polygon Control</h2>
+                      <h2 className="text-sm font-semibold text-slate-900">Automatic Segmentation &amp; Polygon Control</h2>
                       <p className="text-xs text-slate-500">
-                        Run SAM 2 on <strong>{selectedImages.length}</strong> selected images from <code className="font-mono">{imgRoot}/</code> and export simplified Label Studio polygon labels. Place or upload SAM 2 weights into <code className="font-mono">./models/</code>.
+                        Segment <strong>{selectedImages.length}</strong> selected image(s)/frame(s) using SAM 2, SAM 3, or DINOv3 + SAM 2 and export Label Studio polygon labels.
                       </p>
                     </div>
                     <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800">
-                      {infUploadingModel ? 'Uploading SAM 2 Weight...' : 'Upload SAM 2 Weight (./models/)'}
+                      {infUploadingModel ? 'Uploading Weight...' : 'Upload Model Weight (./models/)'}
                       <input
                         type="file"
                         accept=".pt,.pth,.safetensors,.onnx"
@@ -2177,82 +3583,151 @@ export default function App() {
                       />
                     </label>
                   </div>
-                  {/* Video Source Picker & Quick Upload inside Segmentation */}
-                  <div className="mb-4 grid gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4 sm:grid-cols-4">
-                    <div className="sm:col-span-2">
-                      <label className="mb-1 block text-[11px] font-semibold text-slate-600">Select Video (from Video Studio / input/)</label>
-                      <select
-                        value={samVideoPath || (sources[0]?.relative_path ?? '')}
-                        onChange={(e) => setSamVideoPath(e.target.value)}
-                        className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900"
-                      >
-                        {sources.length === 0 && <option value="">No videos uploaded yet</option>}
-                        {sources.map((s) => (
-                          <option key={s.relative_path} value={s.relative_path}>{s.relative_path}</option>
-                        ))}
-                      </select>
-                    </div>
-                    <div>
-                      <label className="mb-1 block text-[11px] font-semibold text-slate-600">Sample Every Nth Frame</label>
-                      <input
-                        type="number"
-                        min={1}
-                        value={samVideoEveryNth}
-                        onChange={(e) => setSamVideoEveryNth(Math.max(1, Number(e.target.value)))}
-                        className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs tabular-nums"
-                      />
-                    </div>
-                    <div className="flex items-end gap-2">
-                      <label className="inline-flex cursor-pointer items-center justify-center rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100">
-                        {uploadingVideo ? 'Uploading...' : 'Upload Video'}
-                        <input
-                          type="file"
-                          accept="video/*"
-                          className="hidden"
-                          onChange={async (e) => {
-                            const file = e.target.files?.[0];
-                            if (!file) return;
-                            setUploadingVideo(true);
-                            setError(null);
-                            try {
-                              const up = await api.uploadVideo(file);
-                              const list = await api.sources(sourceSubdir);
-                              setSources(list.items);
-                              setSamVideoPath(up.relative_path);
-                            } catch (err) {
-                              setError(String(err));
-                            } finally {
-                              setUploadingVideo(false);
-                              e.target.value = '';
-                            }
-                          }}
-                        />
-                      </label>
+
+                  {/* Input Mode Switcher: Videos vs. Images */}
+                  <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                    <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-xs">
                       <button
-                        disabled={samExtractingVideo || !(samVideoPath || sources[0]?.relative_path)}
-                        onClick={() => {
-                          const targetVid = samVideoPath || sources[0]?.relative_path;
-                          if (targetVid) extractAndSelectFrames(targetVid, 'sam2_frames', 'sam');
-                        }}
-                        className="flex-1 rounded-lg bg-indigo-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
+                        type="button"
+                        onClick={() => { setSamInputMode('videos'); setSamSaveVideo(true); setSamSaveFrames(false); }}
+                        className={`rounded-md px-3 py-1 font-semibold ${samInputMode === 'videos' ? 'bg-indigo-600 text-white shadow-2xs' : 'text-slate-600 hover:text-slate-900'}`}
                       >
-                        {samExtractingVideo ? 'Extracting...' : 'Load Frames'}
+                        Segment Videos
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => { setSamInputMode('images'); setSamSaveFrames(true); setSamSaveVideo(false); }}
+                        className={`rounded-md px-3 py-1 font-semibold ${samInputMode === 'images' ? 'bg-indigo-600 text-white shadow-2xs' : 'text-slate-600 hover:text-slate-900'}`}
+                      >
+                        Segment Images
                       </button>
                     </div>
+                    <span className="text-[11px] text-slate-500">
+                      {samInputMode === 'images'
+                        ? 'Image mode saves annotated image overlays + polygon JSON by default.'
+                        : 'Video mode saves an overlay MP4 by default (optionally save frames too).'}
+                    </span>
                   </div>
 
-                  <div className="grid gap-3 sm:grid-cols-5 mb-4">
+                  {samInputMode === 'videos' ? (
+                    <div className="mb-4 grid gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4 sm:grid-cols-4">
+                      <div className="sm:col-span-2">
+                        <label className="mb-1 block text-[11px] font-semibold text-slate-600">Select Video (from Video Studio / input/)</label>
+                        <select
+                          value={samVideoPath || (sources[0]?.relative_path ?? '')}
+                          onChange={(e) => setSamVideoPath(e.target.value)}
+                          className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900"
+                        >
+                          {sources.length === 0 && <option value="">No videos uploaded yet</option>}
+                          {sources.map((s) => (
+                            <option key={s.relative_path} value={s.relative_path}>{s.relative_path}</option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-[11px] font-semibold text-slate-600">Sample Every Nth Frame</label>
+                        <input
+                          type="number"
+                          min={1}
+                          value={samVideoEveryNth}
+                          onChange={(e) => setSamVideoEveryNth(Math.max(1, Number(e.target.value)))}
+                          className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs tabular-nums"
+                        />
+                      </div>
+                      <div className="flex items-end gap-2">
+                        <label className="inline-flex cursor-pointer items-center justify-center rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100">
+                          {uploadingVideo ? 'Uploading...' : 'Upload Video'}
+                          <input
+                            type="file"
+                            accept="video/*"
+                            className="hidden"
+                            onChange={async (e) => {
+                              const file = e.target.files?.[0];
+                              if (!file) return;
+                              setUploadingVideo(true);
+                              setError(null);
+                              try {
+                                const up = await api.uploadVideo(file);
+                                const list = await api.sources(sourceSubdir);
+                                setSources(list.items);
+                                setSamVideoPath(up.relative_path);
+                              } catch (err) {
+                                setError(String(err));
+                              } finally {
+                                setUploadingVideo(false);
+                                e.target.value = '';
+                              }
+                            }}
+                          />
+                        </label>
+                        <button
+                          disabled={samExtractingVideo || !(samVideoPath || sources[0]?.relative_path)}
+                          onClick={() => {
+                            const targetVid = samVideoPath || sources[0]?.relative_path;
+                            if (targetVid) extractAndSelectFrames(targetVid, 'sam2_frames', 'sam');
+                          }}
+                          className="flex-1 rounded-lg bg-indigo-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
+                        >
+                          {samExtractingVideo ? 'Extracting...' : 'Load Frames'}
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+                      <div className="text-xs text-slate-700">
+                        <strong>{selectedImages.length}</strong> image(s) queued from <code className="font-mono">{imgSourceLabel || `${imgRoot}/`}</code>. Upload images or browse any folder/image below:
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <label className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700">
+                          {uploadingImages ? 'Uploading...' : '+ Upload Image(s)'}
+                          <input
+                            type="file"
+                            accept="image/*"
+                            multiple
+                            className="hidden"
+                            onChange={async (e) => {
+                              const files = Array.from(e.target.files || []);
+                              if (files.length === 0) return;
+                              setUploadingImages(true);
+                              setError(null);
+                              try {
+                                const uploaded: string[] = [];
+                                for (const f of files) {
+                                  const up = await api.uploadImage(f, 'seg_uploads');
+                                  uploaded.push(up.relative_path);
+                                }
+                                setImgRoot('output');
+                                setImgSourceLabel('seg_uploads');
+                                setSelectedImages(uploaded);
+                                api.images('output', 'seg_uploads', 2000, 0).then((r) => setImageEntries(r.items)).catch(() => {});
+                              } catch (err) { setError(String(err)); }
+                              finally { setUploadingImages(false); e.target.value = ''; }
+                            }}
+                          />
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => browseImagesWithDockerFallback('folder', 'Select Image Folder for Segmentation')}
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                        >
+                          <FolderOpen className="h-3.5 w-3.5" /> Browse Image Folder
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="grid gap-3 sm:grid-cols-5 mb-3">
                     <div>
                       <label className="mb-1 block text-[11px] font-semibold text-slate-600">Segmentation Model</label>
                       <select value={samModelChoice} onChange={(e) => setSamModelChoice(e.target.value)} className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs">
-                        <option value="sam2-hiera-large">SAM 2 (Hiera Large · Default)</option>
-                        <option value="sam3-text">SAM 3 (Text / Exemplar)</option>
-                        <option value="dinov2-sam2">DINOv2 + SAM 2 (Few-Shot)</option>
+                        <option value="sam2-hiera-large">SAM 2 (Hiera Large · Open-Source)</option>
+                        <option value="sam3-text">SAM 3 (Text / Exemplar · Gated)</option>
+                        <option value="dinov3-sam2">DINOv3 + SAM 2 (Few-Shot)</option>
                       </select>
                     </div>
                     <div>
-                      <label className="mb-1 block text-[11px] font-semibold text-slate-600">Class Label</label>
-                      <input type="text" value={samLabel} onChange={(e) => setSamLabel(e.target.value)} className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs" />
+                      <label className="mb-1 block text-[11px] font-semibold text-slate-600">Class Label(s) (comma-separated)</label>
+                      <input type="text" value={samLabel} onChange={(e) => setSamLabel(e.target.value)} placeholder="e.g. person, car, defect" className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs" />
                     </div>
                     <div>
                       <label className="mb-1 block text-[11px] font-semibold text-slate-600">Max Polygons / Image</label>
@@ -2263,19 +3738,35 @@ export default function App() {
                       <input type="number" min={3} max={256} value={samMaxPoints} onChange={(e) => setSamMaxPoints(Number(e.target.value))} className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs tabular-nums" />
                     </div>
                     <div>
-                      <label className="mb-1 block text-[11px] font-semibold text-slate-600">Output Folder (output/)</label>
+                      <label className="mb-1 block text-[11px] font-semibold text-slate-600">Output Folder</label>
                       <FolderPickerInput value={samOutDir} onChange={setSamOutDir} placeholder="sam2_polygons" title="Select Auto Segment Output Folder" />
                     </div>
                   </div>
-                  <label className="mb-3 inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-700">
-                    <input
-                      type="checkbox"
-                      checked={samSaveFrames}
-                      onChange={(e) => setSamSaveFrames(e.target.checked)}
-                      className="h-4 w-4 rounded border-slate-300 text-indigo-600"
-                    />
-                    Also save individual overlay frames (unchecked = save overlay video only)
-                  </label>
+                  <p className="mb-3 text-[11px] text-slate-500">
+                    Note: Foundation segmentation models have different label vocabularies — <strong>SAM 2</strong> generates class-agnostic instance masks tagged with your class labels; <strong>SAM 3</strong> supports open-vocabulary text labels; <strong>DINOv3 + SAM 2</strong> matches visual exemplars (see <em>Embeddings &amp; One-Shot Labeling</em> for interactive box-prompted few-shot labeling).
+                  </p>
+                  <div className="mb-3 flex flex-wrap items-center gap-5">
+                    {samInputMode === 'videos' && (
+                      <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-700">
+                        <input
+                          type="checkbox"
+                          checked={samSaveVideo}
+                          onChange={(e) => setSamSaveVideo(e.target.checked)}
+                          className="h-4 w-4 rounded border-slate-300 text-indigo-600"
+                        />
+                        Save overlay video (.mp4)
+                      </label>
+                    )}
+                    <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-700">
+                      <input
+                        type="checkbox"
+                        checked={samSaveFrames}
+                        onChange={(e) => setSamSaveFrames(e.target.checked)}
+                        className="h-4 w-4 rounded border-slate-300 text-indigo-600"
+                      />
+                      {samInputMode === 'images' ? 'Save annotated images (.jpg)' : 'Also save individual overlay frames (.jpg)'}
+                    </label>
+                  </div>
                   <div className="flex flex-wrap items-center gap-3 mb-4">
                     <button
                       disabled={samRunning || selectedImages.length === 0}
@@ -2285,30 +3776,34 @@ export default function App() {
                         setSamVideoRel(null);
                         setError(null);
                         try {
+                          const labelsList = samLabel.split(',').map((s) => s.trim()).filter(Boolean);
                           const res = await api.runSam2Predict({
                             model_id: samModelChoice,
+                            input_mode: samInputMode,
                             input_root_alias: imgRoot,
-                            relative_paths: selectedImages.slice(0, 10),
+                            relative_paths: selectedImages.slice(0, 25),
                             output_relative_dir: samOutDir.trim() || 'sam2_polygons',
-                            label: samLabel.trim() || 'Object',
+                            label: labelsList[0] || 'Object',
+                            labels: labelsList.length > 0 ? labelsList : ['Object'],
                             max_polygons: samMaxPolygons,
                             max_points_per_polygon: samMaxPoints,
                             save_frames: samSaveFrames,
+                            save_video: samInputMode === 'videos' ? samSaveVideo : false,
                           });
                           setSamOverlays(res.overlay_relative_paths || []);
                           setSamVideoRel(res.overlay_video_relative_path || null);
                           setLsExportPreview(JSON.stringify(res.label_studio_json, null, 2));
                           const vidNote = res.overlay_video_file ? ` · Saved overlay video: ${res.overlay_video_file}` : '';
-                          setSamStatus(`Finished — segmented ${res.images_processed} image(s)${samSaveFrames ? ' + saved frames' : ''}${vidNote}`);
+                          setSamStatus(`Finished — segmented ${res.images_processed} image(s)${res.frames_saved ? ' + saved images' : ''}${vidNote}`);
                         } catch (e) {
-                          setError(e instanceof Error ? e.message : 'SAM 2 prediction failed');
+                          setError(e instanceof Error ? e.message : 'Segmentation prediction failed');
                         } finally {
                           setSamRunning(false);
                         }
                       }}
                       className="rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
                     >
-                      {samRunning ? 'Running SAM 2...' : 'Run Automatic SAM 2 Segmentation'}
+                      {samRunning ? 'Running Segmentation...' : 'Run Automatic Segmentation'}
                     </button>
                     <button
                       onClick={async () => {
@@ -2354,7 +3849,7 @@ export default function App() {
                       <video
                         controls
                         className="max-h-72 w-full rounded-xl border border-slate-200 bg-black"
-                        src={`/api/v1/media/preview?root_alias=output&relative_path=${encodeURIComponent(samVideoRel)}`}
+                        src={api.mediaPreviewUrl('output', samVideoRel, activeProjectId)}
                       />
                     </div>
                   )}
@@ -2365,7 +3860,7 @@ export default function App() {
                         {samOverlays.map((ov) => (
                           <div key={ov} className="overflow-hidden rounded-xl border border-slate-200 bg-slate-50">
                             <img
-                              src={`/api/v1/media/preview?root_alias=output&relative_path=${encodeURIComponent(ov)}`}
+                              src={api.mediaPreviewUrl('output', ov, activeProjectId)}
                               alt={ov}
                               className="aspect-video w-full object-cover"
                             />
@@ -2387,9 +3882,16 @@ export default function App() {
                 <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-2xs">
                   <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
                     <div>
-                      <h2 className="text-sm font-semibold text-slate-900">Run Video Inference Session</h2>
+                      <div className="flex items-center gap-1.5">
+                        <h2 className="text-sm font-semibold text-slate-900">Run Video Inference Session</h2>
+                        <InfoTooltip
+                          title="Supported Weights & Run Tracking"
+                          body="Detection, Segmentation & Classification run pure Apache-2.0/MIT/BSD runtimes: ONNX Runtime (.onnx), HuggingFace Transformers dirs, and PyTorch TorchScript (.pt/.torchscript). Depth runs Depth Anything V2 (HF dir) or *depth*.onnx. Unsupported weights raise explicit errors instead of falling back silently. Every execution logs a separate run in this project."
+                          docSection="live-inference"
+                        />
+                      </div>
                       <p className="text-xs text-slate-500">
-                        Upload or select any vision model (`.onnx`, `.pt`, `.pth`, `.jit`, `.torchscript`, `.safetensors`, `.tflite`, `.gguf`, `.engine`, `.bin`) across Detection, Segmentation, OCR, VLM, Classification, or Depth.
+                        Select or upload a trained weight and optional YAML/JSON config to run tracked inference.
                       </p>
                     </div>
                     <div className="flex items-center gap-2">
@@ -2524,22 +4026,32 @@ export default function App() {
                         </div>
                       </div>
                       {infInputMode === 'single' ? (
-                        <select
-                          value={infSelectedVideo}
-                          onChange={(e) => setInfSelectedVideo(e.target.value)}
-                          className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900"
-                        >
-                          {sources.length === 0 && <option value="">No videos in input/</option>}
-                          {sources.map((s) => (
-                            <option key={s.relative_path} value={s.relative_path}>{s.relative_path}</option>
-                          ))}
-                        </select>
+                        <div className="space-y-1.5">
+                          <FilePickerInput
+                            value={infSelectedVideo}
+                            onChange={setInfSelectedVideo}
+                            placeholder="Pick project video or Browse file"
+                            title="Select Video File for Live Inference"
+                          />
+                          {sources.length > 0 && (
+                            <select
+                              value={infSelectedVideo}
+                              onChange={(e) => setInfSelectedVideo(e.target.value)}
+                              className="w-full rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] text-slate-700"
+                            >
+                              <option value="">Or choose from project input/...</option>
+                              {sources.map((s) => (
+                                <option key={s.relative_path} value={s.relative_path}>{s.relative_path}</option>
+                              ))}
+                            </select>
+                          )}
+                        </div>
                       ) : (
-                        <input
+                        <FolderPickerInput
                           value={infVideoFolder}
-                          onChange={(e) => setInfVideoFolder(e.target.value)}
-                          placeholder="e.g., uploads"
-                          className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-xs text-slate-900"
+                          onChange={setInfVideoFolder}
+                          placeholder="e.g. uploads or Browse folder"
+                          title="Select Video Folder for Batch Live Inference"
                         />
                       )}
                     </div>
@@ -2744,21 +4256,21 @@ export default function App() {
                       </div>
                       <div className="flex flex-wrap items-center gap-2">
                         <a
-                          href={`/api/v1/inference/runs/${encodeURIComponent(infActiveRun.run_id)}/export?fmt=csv`}
+                          href={`/api/v1/inference/runs/${encodeURIComponent(infActiveRun.run_id)}/export?fmt=csv&project_id=${encodeURIComponent(activeProjectId)}`}
                           download
                           className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
                         >
                           <Download className="h-3.5 w-3.5" /> Export CSV
                         </a>
                         <a
-                          href={`/api/v1/inference/runs/${encodeURIComponent(infActiveRun.run_id)}/export?fmt=json`}
+                          href={`/api/v1/inference/runs/${encodeURIComponent(infActiveRun.run_id)}/export?fmt=json&project_id=${encodeURIComponent(activeProjectId)}`}
                           download
                           className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
                         >
                           <Download className="h-3.5 w-3.5" /> Export JSON
                         </a>
                         <a
-                          href={`/api/v1/inference/runs/${encodeURIComponent(infActiveRun.run_id)}/export?fmt=html`}
+                          href={`/api/v1/inference/runs/${encodeURIComponent(infActiveRun.run_id)}/export?fmt=html&project_id=${encodeURIComponent(activeProjectId)}`}
                           target="_blank"
                           rel="noreferrer"
                           className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700"
@@ -2794,11 +4306,11 @@ export default function App() {
                           </span>
                         </div>
                         <video
-                          key={infActiveRun.annotated_video_relative_path || infActiveRun.video_relative_path}
+                          key={`${activeProjectId}:${infActiveRun.annotated_video_relative_path || infActiveRun.video_relative_path}`}
                           src={
                             infActiveRun.annotated_video_relative_path
-                              ? `/api/v1/media/preview?root_alias=output&relative_path=${encodeURIComponent(infActiveRun.annotated_video_relative_path)}`
-                              : `/api/v1/media/preview?root_alias=input&relative_path=${encodeURIComponent(infActiveRun.video_relative_path)}`
+                              ? api.mediaPreviewUrl('output', infActiveRun.annotated_video_relative_path, activeProjectId)
+                              : api.mediaPreviewUrl('input', infActiveRun.video_relative_path, activeProjectId)
                           }
                           controls
                           className="aspect-video w-full rounded-xl bg-black"
@@ -2865,9 +4377,75 @@ export default function App() {
                   </div>
                 )}
 
-                {/* MLflow-Style Tracked Runs Comparison Table */}
-                <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-2xs">
-                  <h2 className="mb-4 text-sm font-semibold text-slate-900">MLflow-Style Tracked Inference Runs ({infRuns.length})</h2>
+                {/* MLflow-Style Tracked Runs Comparison Table & Run-vs-Run Diff */}
+                <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-2xs space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h2 className="text-sm font-semibold text-slate-900">MLflow-Style Tracked Inference Runs ({infRuns.length})</h2>
+                      <p className="text-xs text-slate-500">Click any logged run to inspect its video overlay, latency/confidence curves, and class breakdown. Select a baseline run to compare metrics side-by-side.</p>
+                    </div>
+                    {infRuns.length >= 2 && infActiveRun && (
+                      <div className="flex items-center gap-2 text-xs">
+                        <span className="font-semibold text-slate-600">Compare vs:</span>
+                        <select
+                          value={infCompareRunId}
+                          onChange={(e) => setInfCompareRunId(e.target.value)}
+                          className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs"
+                        >
+                          <option value="">None</option>
+                          {infRuns
+                            .filter((r) => r.run_id !== infActiveRun.run_id)
+                            .map((r) => (
+                              <option key={r.run_id} value={r.run_id}>
+                                {r.run_name || r.run_id} ({r.model_name})
+                              </option>
+                            ))}
+                        </select>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Side-by-Side Run Comparison Card */}
+                  {infActiveRun && infCompareRunId && (() => {
+                    const base = infRuns.find((r) => r.run_id === infCompareRunId);
+                    if (!base) return null;
+                    const latDelta = Number((infActiveRun.metrics.mean_latency_ms - base.metrics.mean_latency_ms).toFixed(2));
+                    const fpsDelta = Number((infActiveRun.metrics.mean_fps - base.metrics.mean_fps).toFixed(1));
+                    const confDelta = Number((infActiveRun.metrics.mean_confidence - base.metrics.mean_confidence).toFixed(3));
+                    const detDelta = infActiveRun.metrics.total_detections - base.metrics.total_detections;
+                    return (
+                      <div className="grid gap-3 rounded-xl border border-indigo-200 bg-indigo-50/40 p-4 sm:grid-cols-4 text-xs">
+                        <div>
+                          <div className="text-[11px] font-semibold text-slate-500 uppercase">Δ Mean Latency</div>
+                          <div className={`mt-1 text-base font-bold tabular-nums ${latDelta <= 0 ? 'text-emerald-700' : 'text-rose-700'}`}>
+                            {latDelta > 0 ? `+${latDelta}` : latDelta} ms
+                          </div>
+                          <div className="text-[10px] text-slate-500">{infActiveRun.metrics.mean_latency_ms} vs {base.metrics.mean_latency_ms} ms</div>
+                        </div>
+                        <div>
+                          <div className="text-[11px] font-semibold text-slate-500 uppercase">Δ Throughput</div>
+                          <div className={`mt-1 text-base font-bold tabular-nums ${fpsDelta >= 0 ? 'text-emerald-700' : 'text-rose-700'}`}>
+                            {fpsDelta > 0 ? `+${fpsDelta}` : fpsDelta} FPS
+                          </div>
+                          <div className="text-[10px] text-slate-500">{infActiveRun.metrics.mean_fps} vs {base.metrics.mean_fps} FPS</div>
+                        </div>
+                        <div>
+                          <div className="text-[11px] font-semibold text-slate-500 uppercase">Δ Confidence</div>
+                          <div className={`mt-1 text-base font-bold tabular-nums ${confDelta >= 0 ? 'text-emerald-700' : 'text-amber-700'}`}>
+                            {confDelta > 0 ? `+${confDelta}` : confDelta}
+                          </div>
+                          <div className="text-[10px] text-slate-500">{infActiveRun.metrics.mean_confidence} vs {base.metrics.mean_confidence}</div>
+                        </div>
+                        <div>
+                          <div className="text-[11px] font-semibold text-slate-500 uppercase">Δ Detections</div>
+                          <div className="mt-1 text-base font-bold text-slate-900 tabular-nums">
+                            {detDelta > 0 ? `+${detDelta}` : detDelta}
+                          </div>
+                          <div className="text-[10px] text-slate-500">{infActiveRun.metrics.total_detections} vs {base.metrics.total_detections}</div>
+                        </div>
+                      </div>
+                    );
+                  })()}
                   {infRuns.length === 0 ? (
                     <div className="rounded-xl border border-dashed border-slate-300 p-8 text-center text-xs text-slate-500">
                       No inference runs logged yet. Select a model and video above to log your first run.
@@ -2970,67 +4548,135 @@ export default function App() {
                     </label>
                   </div>
 
-                  {/* Video Source Picker & Quick Upload */}
-                  <div className="grid gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4 sm:grid-cols-4">
-                    <div className="sm:col-span-2">
-                      <label className="mb-1 block text-[11px] font-semibold text-slate-600">Select Video (from Video Studio / input/)</label>
-                      <select value={samVideoPath || (sources[0]?.relative_path ?? '')} onChange={(e) => setSamVideoPath(e.target.value)} className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900">
-                        {sources.length === 0 && <option value="">No videos uploaded yet</option>}
-                        {sources.map((s) => (
-                          <option key={s.relative_path} value={s.relative_path}>{s.relative_path}</option>
-                        ))}
-                      </select>
-                    </div>
-                    <div>
-                      <label className="mb-1 block text-[11px] font-semibold text-slate-600">Sample Every Nth Frame</label>
-                      <input type="number" min={1} value={samVideoEveryNth} onChange={(e) => setSamVideoEveryNth(Math.max(1, Number(e.target.value)))} className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs tabular-nums" />
-                    </div>
-                    <div className="flex items-end gap-2">
-                      <label className="inline-flex cursor-pointer items-center justify-center rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100">
-                        {uploadingVideo ? 'Uploading...' : 'Upload Video'}
-                        <input
-                          type="file"
-                          accept="video/*"
-                          className="hidden"
-                          onChange={async (e) => {
-                            const file = e.target.files?.[0];
-                            if (!file) return;
-                            setUploadingVideo(true);
-                            setError(null);
-                            try {
-                              const up = await api.uploadVideo(file);
-                              const list = await api.sources(sourceSubdir);
-                              setSources(list.items);
-                              setSamVideoPath(up.relative_path);
-                            } catch (err) {
-                              setError(String(err));
-                            } finally {
-                              setUploadingVideo(false);
-                              e.target.value = '';
-                            }
-                          }}
-                        />
-                      </label>
+                  {/* Input Mode Switcher: Videos vs. Images */}
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-xs">
                       <button
-                        disabled={samExtractingVideo || !(samVideoPath || sources[0]?.relative_path)}
-                        onClick={() => {
-                          const targetVid = samVideoPath || sources[0]?.relative_path;
-                          if (targetVid) extractAndSelectFrames(targetVid, 'depth_frames', 'depth');
-                        }}
-                        className="flex-1 rounded-lg bg-indigo-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
+                        type="button"
+                        onClick={() => { setDepthInputMode('videos'); setDepthSaveVideo(true); setDepthSaveFrames(false); }}
+                        className={`rounded-md px-3 py-1 font-semibold ${depthInputMode === 'videos' ? 'bg-indigo-600 text-white shadow-2xs' : 'text-slate-600 hover:text-slate-900'}`}
                       >
-                        {samExtractingVideo ? 'Extracting...' : 'Load Frames'}
+                        Depth on Videos
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => { setDepthInputMode('images'); setDepthSaveFrames(true); setDepthSaveVideo(false); }}
+                        className={`rounded-md px-3 py-1 font-semibold ${depthInputMode === 'images' ? 'bg-indigo-600 text-white shadow-2xs' : 'text-slate-600 hover:text-slate-900'}`}
+                      >
+                        Depth on Images
                       </button>
                     </div>
+                    <span className="text-[11px] text-slate-500">
+                      {depthInputMode === 'images'
+                        ? 'Image mode saves 16-bit lossless PNG + colorized depth images by default.'
+                        : 'Video mode saves a colorized depth MP4 video by default (optionally save frames too).'}
+                    </span>
                   </div>
 
-                  {/* Depth Controls (No Polygons) */}
+                  {depthInputMode === 'videos' ? (
+                    <div className="grid gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4 sm:grid-cols-4">
+                      <div className="sm:col-span-2">
+                        <label className="mb-1 block text-[11px] font-semibold text-slate-600">Select Video (from Video Studio / input/)</label>
+                        <select value={samVideoPath || (sources[0]?.relative_path ?? '')} onChange={(e) => setSamVideoPath(e.target.value)} className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900">
+                          {sources.length === 0 && <option value="">No videos uploaded yet</option>}
+                          {sources.map((s) => (
+                            <option key={s.relative_path} value={s.relative_path}>{s.relative_path}</option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-[11px] font-semibold text-slate-600">Sample Every Nth Frame</label>
+                        <input type="number" min={1} value={samVideoEveryNth} onChange={(e) => setSamVideoEveryNth(Math.max(1, Number(e.target.value)))} className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs tabular-nums" />
+                      </div>
+                      <div className="flex items-end gap-2">
+                        <label className="inline-flex cursor-pointer items-center justify-center rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100">
+                          {uploadingVideo ? 'Uploading...' : 'Upload Video'}
+                          <input
+                            type="file"
+                            accept="video/*"
+                            className="hidden"
+                            onChange={async (e) => {
+                              const file = e.target.files?.[0];
+                              if (!file) return;
+                              setUploadingVideo(true);
+                              setError(null);
+                              try {
+                                const up = await api.uploadVideo(file);
+                                const list = await api.sources(sourceSubdir);
+                                setSources(list.items);
+                                setSamVideoPath(up.relative_path);
+                              } catch (err) {
+                                setError(String(err));
+                              } finally {
+                                setUploadingVideo(false);
+                                e.target.value = '';
+                              }
+                            }}
+                          />
+                        </label>
+                        <button
+                          disabled={samExtractingVideo || !(samVideoPath || sources[0]?.relative_path)}
+                          onClick={() => {
+                            const targetVid = samVideoPath || sources[0]?.relative_path;
+                            if (targetVid) extractAndSelectFrames(targetVid, 'depth_frames', 'depth');
+                          }}
+                          className="flex-1 rounded-lg bg-indigo-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
+                        >
+                          {samExtractingVideo ? 'Extracting...' : 'Load Frames'}
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+                      <div className="text-xs text-slate-700">
+                        <strong>{selectedImages.length}</strong> image(s) queued from <code className="font-mono">{imgSourceLabel || `${imgRoot}/`}</code>. Upload images or browse a folder:
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <label className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700">
+                          {uploadingImages ? 'Uploading...' : '+ Upload Image(s)'}
+                          <input
+                            type="file"
+                            accept="image/*"
+                            multiple
+                            className="hidden"
+                            onChange={async (e) => {
+                              const files = Array.from(e.target.files || []);
+                              if (files.length === 0) return;
+                              setUploadingImages(true);
+                              setError(null);
+                              try {
+                                const uploaded: string[] = [];
+                                for (const f of files) {
+                                  const up = await api.uploadImage(f, 'depth_uploads');
+                                  uploaded.push(up.relative_path);
+                                }
+                                setImgRoot('output');
+                                setImgSourceLabel('depth_uploads');
+                                setSelectedImages(uploaded);
+                                api.images('output', 'depth_uploads', 2000, 0).then((r) => setImageEntries(r.items)).catch(() => {});
+                              } catch (err) { setError(String(err)); }
+                              finally { setUploadingImages(false); e.target.value = ''; }
+                            }}
+                          />
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => browseImagesWithDockerFallback('folder', 'Select Image Folder for Depth Estimation')}
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                        >
+                          <FolderOpen className="h-3.5 w-3.5" /> Browse Image Folder
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Depth Controls (Focused on Depth Anything V2 Relative & Metric) */}
                   <div className="grid gap-3 sm:grid-cols-4">
                     <div>
-                      <label className="mb-1 block text-[11px] font-semibold text-slate-600">Depth Model</label>
+                      <label className="mb-1 block text-[11px] font-semibold text-slate-600">Depth Model (Depth Anything V2)</label>
                       <select value={depthModelChoice} onChange={(e) => setDepthModelChoice(e.target.value)} className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs">
-                        <option value="depth-anything-v2-large">Depth Anything V2 (Default)</option>
-                        <option value="depth-anything-v2-metric">Depth Anything V2 (Metric)</option>
+                        <option value="depth-anything-v2-large">Depth Anything V2 — Relative</option>
+                        <option value="depth-anything-v2-metric">Depth Anything V2 — Metric</option>
                         {infModels
                           .filter((m) => /depth|dpt|midas/i.test(m.name))
                           .map((m) => (
@@ -3049,12 +4695,23 @@ export default function App() {
                       </select>
                     </div>
                     <div className="sm:col-span-2">
-                      <label className="mb-1 block text-[11px] font-semibold text-slate-600">Output Folder (output/ or full path)</label>
+                      <label className="mb-1 block text-[11px] font-semibold text-slate-600">Output Folder (project output/ or Browse)</label>
                       <FolderPickerInput value={depthOutDir} onChange={setDepthOutDir} placeholder="depth_maps" title="Select Auto Depth Output Folder" />
                     </div>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-4">
+                  <div className="flex flex-wrap items-center gap-5">
+                    {depthInputMode === 'videos' && (
+                      <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-700">
+                        <input
+                          type="checkbox"
+                          checked={depthSaveVideo}
+                          onChange={(e) => setDepthSaveVideo(e.target.checked)}
+                          className="h-4 w-4 rounded border-slate-300 text-indigo-600"
+                        />
+                        Save depth overlay video (.mp4)
+                      </label>
+                    )}
                     <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-700">
                       <input
                         type="checkbox"
@@ -3062,7 +4719,7 @@ export default function App() {
                         onChange={(e) => setDepthSaveFrames(e.target.checked)}
                         className="h-4 w-4 rounded border-slate-300 text-indigo-600"
                       />
-                      Also save individual depth frames (unchecked = save overlay video only)
+                      {depthInputMode === 'images' ? 'Save 16-bit + colorized depth images (.png/.jpg)' : 'Also save individual depth frames'}
                     </label>
                   </div>
                   <button
@@ -3075,16 +4732,18 @@ export default function App() {
                       try {
                         const res = await api.runDepthPredict({
                           model_id: depthModelChoice,
+                          input_mode: depthInputMode,
                           input_root_alias: imgRoot,
-                          relative_paths: selectedImages.slice(0, 20),
+                          relative_paths: selectedImages.slice(0, 25),
                           output_relative_dir: depthOutDir.trim() || 'depth_maps',
                           colormap: depthColormap,
                           save_frames: depthSaveFrames,
+                          save_video: depthInputMode === 'videos' ? depthSaveVideo : false,
                         });
                         setDepthPreviews(res.preview_relative_paths || []);
                         setDepthVideoRel(res.overlay_video_relative_path || null);
                         const vidNote = res.overlay_video_file ? ` · Saved overlay video: ${res.overlay_video_file}` : '';
-                        setDepthStatus(`Finished — processed ${res.images_processed} frame(s)${depthSaveFrames ? ' + saved frames' : ''} in ${res.output_dir}${vidNote}`);
+                        setDepthStatus(`Finished — processed ${res.images_processed} frame(s)${res.frames_saved ? ' + saved depth maps' : ''} in ${res.output_dir}${vidNote}`);
                       } catch (err) {
                         setError(String(err));
                       } finally {
@@ -3108,7 +4767,7 @@ export default function App() {
                       <video
                         controls
                         className="max-h-72 w-full rounded-xl border border-slate-200 bg-black"
-                        src={`/api/v1/media/preview?root_alias=output&relative_path=${encodeURIComponent(depthVideoRel)}`}
+                        src={api.mediaPreviewUrl('output', depthVideoRel, activeProjectId)}
                       />
                     </div>
                   )}
@@ -3117,7 +4776,7 @@ export default function App() {
                     <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-4">
                       {depthPreviews.map((p) => (
                         <div key={p} className="overflow-hidden rounded-xl border border-slate-200 bg-slate-50">
-                          <img src={`/api/v1/media/preview?root_alias=output&relative_path=${encodeURIComponent(p)}`} alt={p} className="aspect-video w-full object-cover" />
+                          <img src={api.mediaPreviewUrl('output', p, activeProjectId)} alt={p} className="aspect-video w-full object-cover" />
                           <div className="truncate px-2 py-1 font-mono text-[10px] text-slate-600">{p}</div>
                         </div>
                       ))}
@@ -3181,67 +4840,135 @@ export default function App() {
                     </label>
                   </div>
 
-                  {/* Video Source Picker & Quick Upload */}
-                  <div className="grid gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4 sm:grid-cols-4">
-                    <div className="sm:col-span-2">
-                      <label className="mb-1 block text-[11px] font-semibold text-slate-600">Select Video (from Video Studio / input/)</label>
-                      <select value={samVideoPath || (sources[0]?.relative_path ?? '')} onChange={(e) => setSamVideoPath(e.target.value)} className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900">
-                        {sources.length === 0 && <option value="">No videos uploaded yet</option>}
-                        {sources.map((s) => (
-                          <option key={s.relative_path} value={s.relative_path}>{s.relative_path}</option>
-                        ))}
-                      </select>
-                    </div>
-                    <div>
-                      <label className="mb-1 block text-[11px] font-semibold text-slate-600">Sample Every Nth Frame</label>
-                      <input type="number" min={1} value={samVideoEveryNth} onChange={(e) => setSamVideoEveryNth(Math.max(1, Number(e.target.value)))} className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs tabular-nums" />
-                    </div>
-                    <div className="flex items-end gap-2">
-                      <label className="inline-flex cursor-pointer items-center justify-center rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100">
-                        {uploadingVideo ? 'Uploading...' : 'Upload Video'}
-                        <input
-                          type="file"
-                          accept="video/*"
-                          className="hidden"
-                          onChange={async (e) => {
-                            const file = e.target.files?.[0];
-                            if (!file) return;
-                            setUploadingVideo(true);
-                            setError(null);
-                            try {
-                              const up = await api.uploadVideo(file);
-                              const list = await api.sources(sourceSubdir);
-                              setSources(list.items);
-                              setSamVideoPath(up.relative_path);
-                            } catch (err) {
-                              setError(String(err));
-                            } finally {
-                              setUploadingVideo(false);
-                              e.target.value = '';
-                            }
-                          }}
-                        />
-                      </label>
+                  {/* Input Mode Switcher: Videos vs. Images */}
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-xs">
                       <button
-                        disabled={samExtractingVideo || !(samVideoPath || sources[0]?.relative_path)}
-                        onClick={() => {
-                          const targetVid = samVideoPath || sources[0]?.relative_path;
-                          if (targetVid) extractAndSelectFrames(targetVid, 'detect_frames', 'det');
-                        }}
-                        className="flex-1 rounded-lg bg-indigo-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
+                        type="button"
+                        onClick={() => { setDetInputMode('videos'); setDetSaveVideo(true); setDetSaveFrames(false); }}
+                        className={`rounded-md px-3 py-1 font-semibold ${detInputMode === 'videos' ? 'bg-indigo-600 text-white shadow-2xs' : 'text-slate-600 hover:text-slate-900'}`}
                       >
-                        {samExtractingVideo ? 'Extracting...' : 'Load Frames'}
+                        Detect on Videos
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => { setDetInputMode('images'); setDetSaveFrames(true); setDetSaveVideo(false); }}
+                        className={`rounded-md px-3 py-1 font-semibold ${detInputMode === 'images' ? 'bg-indigo-600 text-white shadow-2xs' : 'text-slate-600 hover:text-slate-900'}`}
+                      >
+                        Detect on Images
                       </button>
                     </div>
+                    <span className="text-[11px] text-slate-500">
+                      {detInputMode === 'images'
+                        ? 'Image mode saves annotated bounding-box images + JSON labels by default.'
+                        : 'Video mode saves a bounding-box overlay MP4 by default (optionally save frames too).'}
+                    </span>
                   </div>
+
+                  {detInputMode === 'videos' ? (
+                    <div className="grid gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4 sm:grid-cols-4">
+                      <div className="sm:col-span-2">
+                        <label className="mb-1 block text-[11px] font-semibold text-slate-600">Select Video (from Video Studio / input/)</label>
+                        <select value={samVideoPath || (sources[0]?.relative_path ?? '')} onChange={(e) => setSamVideoPath(e.target.value)} className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900">
+                          {sources.length === 0 && <option value="">No videos uploaded yet</option>}
+                          {sources.map((s) => (
+                            <option key={s.relative_path} value={s.relative_path}>{s.relative_path}</option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-[11px] font-semibold text-slate-600">Sample Every Nth Frame</label>
+                        <input type="number" min={1} value={samVideoEveryNth} onChange={(e) => setSamVideoEveryNth(Math.max(1, Number(e.target.value)))} className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs tabular-nums" />
+                      </div>
+                      <div className="flex items-end gap-2">
+                        <label className="inline-flex cursor-pointer items-center justify-center rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100">
+                          {uploadingVideo ? 'Uploading...' : 'Upload Video'}
+                          <input
+                            type="file"
+                            accept="video/*"
+                            className="hidden"
+                            onChange={async (e) => {
+                              const file = e.target.files?.[0];
+                              if (!file) return;
+                              setUploadingVideo(true);
+                              setError(null);
+                              try {
+                                const up = await api.uploadVideo(file);
+                                const list = await api.sources(sourceSubdir);
+                                setSources(list.items);
+                                setSamVideoPath(up.relative_path);
+                              } catch (err) {
+                                setError(String(err));
+                              } finally {
+                                setUploadingVideo(false);
+                                e.target.value = '';
+                              }
+                            }}
+                          />
+                        </label>
+                        <button
+                          disabled={samExtractingVideo || !(samVideoPath || sources[0]?.relative_path)}
+                          onClick={() => {
+                            const targetVid = samVideoPath || sources[0]?.relative_path;
+                            if (targetVid) extractAndSelectFrames(targetVid, 'detect_frames', 'det');
+                          }}
+                          className="flex-1 rounded-lg bg-indigo-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
+                        >
+                          {samExtractingVideo ? 'Extracting...' : 'Load Frames'}
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+                      <div className="text-xs text-slate-700">
+                        <strong>{selectedImages.length}</strong> image(s) queued from <code className="font-mono">{imgSourceLabel || `${imgRoot}/`}</code>. Upload images or browse a folder:
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <label className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700">
+                          {uploadingImages ? 'Uploading...' : '+ Upload Image(s)'}
+                          <input
+                            type="file"
+                            accept="image/*"
+                            multiple
+                            className="hidden"
+                            onChange={async (e) => {
+                              const files = Array.from(e.target.files || []);
+                              if (files.length === 0) return;
+                              setUploadingImages(true);
+                              setError(null);
+                              try {
+                                const uploaded: string[] = [];
+                                for (const f of files) {
+                                  const up = await api.uploadImage(f, 'detect_uploads');
+                                  uploaded.push(up.relative_path);
+                                }
+                                setImgRoot('output');
+                                setImgSourceLabel('detect_uploads');
+                                setSelectedImages(uploaded);
+                                api.images('output', 'detect_uploads', 2000, 0).then((r) => setImageEntries(r.items)).catch(() => {});
+                              } catch (err) { setError(String(err)); }
+                              finally { setUploadingImages(false); e.target.value = ''; }
+                            }}
+                          />
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => browseImagesWithDockerFallback('folder', 'Select Image Folder for Detection')}
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                        >
+                          <FolderOpen className="h-3.5 w-3.5" /> Browse Image Folder
+                        </button>
+                      </div>
+                    </div>
+                  )}
 
                   {/* Detection Controls */}
                   <div className="grid gap-3 sm:grid-cols-5">
                     <div>
                       <label className="mb-1 block text-[11px] font-semibold text-slate-600">Detection Model</label>
                       <select value={detModelChoice} onChange={(e) => setDetModelChoice(e.target.value)} className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs">
-                        <option value="grounding-dino-tiny">Grounding DINO Tiny (Default)</option>
-                        <option value="rtdetr-l">RT-DETR-Large (Default)</option>
+                        <option value="grounding-dino-tiny">Grounding DINO Tiny (Open-Vocab)</option>
+                        <option value="rtdetr-l">RT-DETR-Large (Fast COCO)</option>
                         {infModels
                           .filter((m) => /yolo|rtdetr|detr|dino|detect|ssd|rcnn|fcos/i.test(m.name) && !/depth|sam|seg/i.test(m.name))
                           .map((m) => (
@@ -3261,12 +4988,23 @@ export default function App() {
                       </div>
                     </div>
                     <div>
-                      <label className="mb-1 block text-[11px] font-semibold text-slate-600">Output Folder (output/ or full path)</label>
+                      <label className="mb-1 block text-[11px] font-semibold text-slate-600">Output Folder (project output/ or Browse)</label>
                       <FolderPickerInput value={detOutDir} onChange={setDetOutDir} placeholder="grounding_dino_boxes" title="Select Auto Detect Output Folder" />
                     </div>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-4">
+                  <div className="flex flex-wrap items-center gap-5">
+                    {detInputMode === 'videos' && (
+                      <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-700">
+                        <input
+                          type="checkbox"
+                          checked={detSaveVideo}
+                          onChange={(e) => setDetSaveVideo(e.target.checked)}
+                          className="h-4 w-4 rounded border-slate-300 text-indigo-600"
+                        />
+                        Save detection overlay video (.mp4)
+                      </label>
+                    )}
                     <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-700">
                       <input
                         type="checkbox"
@@ -3274,7 +5012,7 @@ export default function App() {
                         onChange={(e) => setDetSaveFrames(e.target.checked)}
                         className="h-4 w-4 rounded border-slate-300 text-indigo-600"
                       />
-                      Also save individual detection frames (unchecked = save overlay video only)
+                      {detInputMode === 'images' ? 'Save annotated bounding-box images (.jpg)' : 'Also save individual detection frames (.jpg)'}
                     </label>
                   </div>
                   <button
@@ -3287,18 +5025,20 @@ export default function App() {
                       try {
                         const res = await api.runDetectionPredict({
                           model_id: detModelChoice,
+                          input_mode: detInputMode,
                           input_root_alias: imgRoot,
-                          relative_paths: selectedImages.slice(0, 20),
+                          relative_paths: selectedImages.slice(0, 25),
                           text_prompt: detPrompt,
                           max_boxes: detMaxBoxes,
                           box_threshold: detThreshold,
                           output_relative_dir: detOutDir.trim() || 'grounding_dino_boxes',
                           save_frames: detSaveFrames,
+                          save_video: detInputMode === 'videos' ? detSaveVideo : false,
                         });
                         setDetPreviews(res.preview_relative_paths || []);
                         setDetVideoRel(res.overlay_video_relative_path || null);
                         const vidNote = res.overlay_video_file ? ` · Saved overlay video: ${res.overlay_video_file}` : '';
-                        setDetStatus(`Finished — detected ${res.total_boxes} box(es) across ${res.images_processed} frame(s)${detSaveFrames ? ' + saved frames' : ''} in ${res.output_dir}${vidNote}`);
+                        setDetStatus(`Finished — detected ${res.total_boxes} box(es) across ${res.images_processed} frame(s)${res.frames_saved ? ' + saved images' : ''}${vidNote}`);
                       } catch (err) {
                         setError(String(err));
                       } finally {
@@ -3322,7 +5062,7 @@ export default function App() {
                       <video
                         controls
                         className="max-h-72 w-full rounded-xl border border-slate-200 bg-black"
-                        src={`/api/v1/media/preview?root_alias=output&relative_path=${encodeURIComponent(detVideoRel)}`}
+                        src={api.mediaPreviewUrl('output', detVideoRel, activeProjectId)}
                       />
                     </div>
                   )}
@@ -3331,7 +5071,7 @@ export default function App() {
                     <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-4">
                       {detPreviews.map((p) => (
                         <div key={p} className="overflow-hidden rounded-xl border border-slate-200 bg-slate-50">
-                          <img src={`/api/v1/media/preview?root_alias=output&relative_path=${encodeURIComponent(p)}`} alt={p} className="aspect-video w-full object-cover" />
+                          <img src={api.mediaPreviewUrl('output', p, activeProjectId)} alt={p} className="aspect-video w-full object-cover" />
                           <div className="truncate px-2 py-1 font-mono text-[10px] text-slate-600">{p}</div>
                         </div>
                       ))}
@@ -3341,7 +5081,7 @@ export default function App() {
 
                 <div className="hidden">
                   <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-2xs">
-                    <h2 className="mb-3 text-sm font-semibold text-slate-900">Depth Calculation Models (VO-029)</h2>
+                    <h2 className="mb-3 text-sm font-semibold text-slate-900">Depth Estimation Models</h2>
                     <div className="space-y-2.5">
                       {depthModels.map((m) => (
                         <div key={m.model_id} className="rounded-xl border border-slate-200 bg-slate-50 p-3.5">
@@ -3356,7 +5096,7 @@ export default function App() {
                   </section>
 
                   <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-2xs">
-                    <h2 className="mb-3 text-sm font-semibold text-slate-900">Object Detection Models (VO-031)</h2>
+                    <h2 className="mb-3 text-sm font-semibold text-slate-900">Object Detection Models</h2>
                     <div className="space-y-2.5">
                       {detModels.map((m) => (
                         <div key={m.model_id} className="rounded-xl border border-slate-200 bg-slate-50 p-3.5">
@@ -3422,9 +5162,33 @@ export default function App() {
               </div>
             )}
 
-            {/* MODEL EVALUATION (TIDE DIAGNOSTICS) */}
+            {/* MULTI-TASK MODEL EVALUATION SUITE (Detection TIDE + RSI, Segmentation, Depth, Classification) */}
             {tab === 'tide_eval' && (
               <div className="space-y-6">
+                {/* Multi-Task Modality Sub-Tabs (Includes Post-Training Audits & Parity!) */}
+                <div className="inline-flex flex-wrap gap-1 rounded-xl border border-slate-200 bg-white p-1 shadow-2xs">
+                  {([
+                    ['detection', 'Detection (TIDE + RSI)'],
+                    ['segmentation', 'Segmentation (mIoU)'],
+                    ['depth', 'Depth (AbsRel / δ)'],
+                    ['classification', 'Classification (Top-1 / F1)'],
+                    ['audits', 'Post-Training Audits & Parity'],
+                  ] as const).map(([id, label]) => (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => setEvalSubTab(id)}
+                      className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${
+                        evalSubTab === id ? 'bg-indigo-600 text-white shadow-2xs' : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+
+                {evalSubTab === 'detection' && (
+                  <div className="space-y-6">
                 {/* Plain-English TIDE Legend */}
                 <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
                   {[
@@ -3598,9 +5362,16 @@ export default function App() {
                 <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
-                      <h2 className="text-sm font-semibold text-slate-900">Self-Optimizing Auto-Labeling Loop (TIDE)</h2>
+                      <div className="flex items-center gap-1.5">
+                        <h2 className="text-sm font-semibold text-slate-900">Deterministic Safe RSI — Auto-Labeling Self-Optimization Loop (TIDE)</h2>
+                        <InfoTooltip
+                          title="What is Deterministic Safe RSI?"
+                          body="Inspects your dominant TIDE error (Background FP, Missed GT, Duplicates), deterministically tunes box threshold & max boxes, keeps only strictly F1-improving configs, and never mutates Python code or neural weights."
+                          docSection="model-evaluation"
+                        />
+                      </div>
                       <p className="text-xs text-slate-500">
-                        Deterministic closed-loop optimizer that tunes confidence threshold, max boxes, and prompt guidance using TIDE error counts. Only keeps changes that improve F1. Never modifies code or weights.
+                        Automatically finds the highest-F1 confidence threshold and max-box settings using TIDE error counts.
                       </p>
                     </div>
                   </div>
@@ -3729,14 +5500,180 @@ export default function App() {
                     </div>
                   )}
                 </section>
+                  </div>
+                )}
+
+                {/* Modality 2: Segmentation Evaluation (mIoU, Dice, Pixel Acc) */}
+                {evalSubTab === 'segmentation' && (
+                  <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-2xs space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <h2 className="text-sm font-semibold text-slate-900">Segmentation Evaluation (mIoU · Dice/F1 · Pixel Accuracy)</h2>
+                        <p className="text-xs text-slate-500">Provide per-sample class-index masks (<code className="font-mono">gt_mask</code> / <code className="font-mono">pred_mask</code>) OR polygon lists (<code className="font-mono">gt_polygons</code> / <code className="font-mono">pred_polygons</code>).</p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          setError(null);
+                          try {
+                            const samples = JSON.parse(segEvalJson);
+                            setSegEvalOut(await api.evaluateSegmentation({ samples, class_names: ['background', 'object', 'defect'] }));
+                          } catch (err) { setError(`Segmentation evaluation failed: ${String(err)}`); }
+                        }}
+                        className="rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
+                      >
+                        Run Segmentation Evaluation
+                      </button>
+                    </div>
+                    <textarea rows={7} value={segEvalJson} onChange={(e) => setSegEvalJson(e.target.value)} className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 font-mono text-xs text-slate-800" />
+                    {segEvalOut && (
+                      <div className="space-y-4">
+                        <div className="grid gap-3 sm:grid-cols-4">
+                          <div className="rounded-xl bg-indigo-50 p-3.5"><div className="text-[11px] font-semibold text-indigo-700 uppercase">mIoU</div><div className="mt-1 text-2xl font-bold text-indigo-900 tabular-nums">{(segEvalOut.summary.mIoU * 100).toFixed(1)}%</div></div>
+                          <div className="rounded-xl bg-emerald-50 p-3.5"><div className="text-[11px] font-semibold text-emerald-700 uppercase">Mean Dice / F1</div><div className="mt-1 text-2xl font-bold text-emerald-900 tabular-nums">{(segEvalOut.summary.mean_dice * 100).toFixed(1)}%</div></div>
+                          <div className="rounded-xl bg-slate-50 p-3.5"><div className="text-[11px] font-semibold text-slate-600 uppercase">Pixel Accuracy</div><div className="mt-1 text-2xl font-bold text-slate-900 tabular-nums">{(segEvalOut.summary.pixel_accuracy * 100).toFixed(1)}%</div></div>
+                          <div className="rounded-xl bg-sky-50 p-3.5"><div className="text-[11px] font-semibold text-sky-700 uppercase">Freq-Weighted IoU</div><div className="mt-1 text-2xl font-bold text-sky-900 tabular-nums">{(segEvalOut.summary.frequency_weighted_iou * 100).toFixed(1)}%</div></div>
+                        </div>
+                        <div className="overflow-x-auto rounded-xl border border-slate-200">
+                          <table className="w-full text-left text-xs">
+                            <thead className="bg-slate-50 text-[11px] font-semibold text-slate-600 uppercase">
+                              <tr><th className="px-3 py-2">Class</th><th className="px-3 py-2">IoU</th><th className="px-3 py-2">Dice</th><th className="px-3 py-2">Precision</th><th className="px-3 py-2">Recall</th><th className="px-3 py-2">Support px</th></tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-100">
+                              {segEvalOut.per_class.map((c) => (
+                                <tr key={c.class_id} className="bg-white">
+                                  <td className="px-3 py-2 font-semibold">{c.class_name}</td>
+                                  <td className="px-3 py-2 tabular-nums">{(c.iou * 100).toFixed(1)}%</td>
+                                  <td className="px-3 py-2 tabular-nums">{(c.dice * 100).toFixed(1)}%</td>
+                                  <td className="px-3 py-2 tabular-nums">{(c.precision * 100).toFixed(1)}%</td>
+                                  <td className="px-3 py-2 tabular-nums">{(c.recall * 100).toFixed(1)}%</td>
+                                  <td className="px-3 py-2 tabular-nums">{c.support_pixels}</td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                        {segEvalOut.recommendations.map((rec, i) => (
+                          <div key={i} className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">{rec}</div>
+                        ))}
+                      </div>
+                    )}
+                  </section>
+                )}
+
+                {/* Modality 3: Depth Estimation Evaluation (AbsRel, RMSE, delta1-3) */}
+                {evalSubTab === 'depth' && (
+                  <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-2xs space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <h2 className="text-sm font-semibold text-slate-900">Depth Estimation Evaluation (KITTI / NYU Metrics)</h2>
+                        <p className="text-xs text-slate-500">Computes AbsRel, SqRel, RMSE, RMSE_log, SILog, and δ1/δ2/δ3 threshold accuracies for both Relative and Metric depth models.</p>
+                      </div>
+                      <div className="flex items-center gap-3">
+                        <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-medium text-slate-700">
+                          <input type="checkbox" checked={depthEvalAlign} onChange={(e) => setDepthEvalAlign(e.target.checked)} className="rounded" />
+                          Median Scale Align (Relative Depth)
+                        </label>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            setError(null);
+                            try {
+                              const samples = JSON.parse(depthEvalJson);
+                              setDepthEvalOut(await api.evaluateDepth({ samples, align_scale: depthEvalAlign }));
+                            } catch (err) { setError(`Depth evaluation failed: ${String(err)}`); }
+                          }}
+                          className="rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
+                        >
+                          Run Depth Evaluation
+                        </button>
+                      </div>
+                    </div>
+                    <textarea rows={7} value={depthEvalJson} onChange={(e) => setDepthEvalJson(e.target.value)} className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 font-mono text-xs text-slate-800" />
+                    {depthEvalOut && (
+                      <div className="space-y-4">
+                        <div className="grid gap-3 sm:grid-cols-4">
+                          <div className="rounded-xl bg-indigo-50 p-3.5"><div className="text-[11px] font-semibold text-indigo-700 uppercase">AbsRel (Lower Better)</div><div className="mt-1 text-2xl font-bold text-indigo-900 tabular-nums">{depthEvalOut.summary.abs_rel}</div></div>
+                          <div className="rounded-xl bg-slate-50 p-3.5"><div className="text-[11px] font-semibold text-slate-600 uppercase">RMSE</div><div className="mt-1 text-2xl font-bold text-slate-900 tabular-nums">{depthEvalOut.summary.rmse}</div></div>
+                          <div className="rounded-xl bg-emerald-50 p-3.5"><div className="text-[11px] font-semibold text-emerald-700 uppercase">δ1 (&lt; 1.25)</div><div className="mt-1 text-2xl font-bold text-emerald-900 tabular-nums">{(depthEvalOut.summary.delta1 * 100).toFixed(1)}%</div></div>
+                          <div className="rounded-xl bg-sky-50 p-3.5"><div className="text-[11px] font-semibold text-sky-700 uppercase">SILog / δ2</div><div className="mt-1 text-xl font-bold text-sky-900 tabular-nums">{depthEvalOut.summary.silog} · {(depthEvalOut.summary.delta2 * 100).toFixed(1)}%</div></div>
+                        </div>
+                        {depthEvalOut.recommendations.map((rec, i) => (
+                          <div key={i} className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-900">{rec}</div>
+                        ))}
+                      </div>
+                    )}
+                  </section>
+                )}
+
+                {/* Modality 4: Classification Evaluation (Top-1, Top-5, Macro/Weighted F1 & Confusion Matrix) */}
+                {evalSubTab === 'classification' && (
+                  <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-2xs space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <h2 className="text-sm font-semibold text-slate-900">Classification Evaluation (Top-1 / Top-5 · F1 · Confusion Matrix)</h2>
+                        <p className="text-xs text-slate-500">Evaluate single-label classifiers, defect graders, and VLM zero-shot classification outputs.</p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          setError(null);
+                          try {
+                            const samples = JSON.parse(clsEvalJson);
+                            setClsEvalOut(await api.evaluateClassification({ samples }));
+                          } catch (err) { setError(`Classification evaluation failed: ${String(err)}`); }
+                        }}
+                        className="rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
+                      >
+                        Run Classification Evaluation
+                      </button>
+                    </div>
+                    <textarea rows={7} value={clsEvalJson} onChange={(e) => setClsEvalJson(e.target.value)} className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 font-mono text-xs text-slate-800" />
+                    {clsEvalOut && (
+                      <div className="space-y-4">
+                        <div className="grid gap-3 sm:grid-cols-4">
+                          <div className="rounded-xl bg-emerald-50 p-3.5"><div className="text-[11px] font-semibold text-emerald-700 uppercase">Top-1 Accuracy</div><div className="mt-1 text-2xl font-bold text-emerald-900 tabular-nums">{(clsEvalOut.summary.top1_accuracy * 100).toFixed(1)}%</div></div>
+                          <div className="rounded-xl bg-indigo-50 p-3.5"><div className="text-[11px] font-semibold text-indigo-700 uppercase">Top-5 Accuracy</div><div className="mt-1 text-2xl font-bold text-indigo-900 tabular-nums">{(clsEvalOut.summary.top5_accuracy * 100).toFixed(1)}%</div></div>
+                          <div className="rounded-xl bg-sky-50 p-3.5"><div className="text-[11px] font-semibold text-sky-700 uppercase">Macro F1</div><div className="mt-1 text-2xl font-bold text-sky-900 tabular-nums">{(clsEvalOut.summary.macro_f1 * 100).toFixed(1)}%</div></div>
+                          <div className="rounded-xl bg-slate-50 p-3.5"><div className="text-[11px] font-semibold text-slate-600 uppercase">Weighted F1</div><div className="mt-1 text-2xl font-bold text-slate-900 tabular-nums">{(clsEvalOut.summary.weighted_f1 * 100).toFixed(1)}%</div></div>
+                        </div>
+                        <div className="overflow-x-auto rounded-xl border border-slate-200">
+                          <table className="w-full text-left text-xs">
+                            <thead className="bg-slate-50 text-[11px] font-semibold text-slate-600 uppercase">
+                              <tr><th className="px-3 py-2">GT \ Pred</th>{clsEvalOut.confusion_matrix.labels.map((l) => <th key={l} className="px-3 py-2">{l}</th>)}</tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-100">
+                              {clsEvalOut.confusion_matrix.labels.map((gtL, rIdx) => (
+                                <tr key={gtL} className="bg-white">
+                                  <td className="px-3 py-2 font-semibold">{gtL}</td>
+                                  {clsEvalOut.confusion_matrix.matrix[rIdx].map((cnt, cIdx) => (
+                                    <td key={cIdx} className={`px-3 py-2 tabular-nums ${rIdx === cIdx ? 'font-bold text-emerald-700' : cnt > 0 ? 'font-semibold text-rose-700' : 'text-slate-400'}`}>{cnt}</td>
+                                  ))}
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                        {clsEvalOut.recommendations.map((rec, i) => (
+                          <div key={i} className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">{rec}</div>
+                        ))}
+                      </div>
+                    )}
+                  </section>
+                )}
+
+                {/* Modality 5: Post-Training Audits & Parity (Moved cleanly under Model Evaluation!) */}
+                {evalSubTab === 'audits' && (
+                  <PostTrainingAuditsPanel onError={(msg) => setError(msg)} />
+                )}
               </div>
             )}
 
             {/* CONVERSION STUDIO */}
             {tab === 'conversion' && (
               <div className="space-y-6">
-                <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-2xs">
-                  <h2 className="mb-4 text-sm font-semibold text-slate-900">Runtime Conversion Capabilities</h2>
+                <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-2xs space-y-4">
+                  <h2 className="text-sm font-semibold text-slate-900">Runtime Capabilities &amp; Supported Conversion Compatibility Matrix</h2>
                   {convCaps && (
                     <div className="grid gap-3 sm:grid-cols-5">
                       {Object.entries(convCaps).map(([k, v]) => (
@@ -3745,6 +5682,34 @@ export default function App() {
                           <div className={`mt-1 text-xs font-semibold ${v ? 'text-emerald-700' : 'text-slate-400'}`}>{v ? 'Installed' : 'Not Installed'}</div>
                         </div>
                       ))}
+                    </div>
+                  )}
+                  {convMatrix.length > 0 && (
+                    <div className="overflow-x-auto rounded-xl border border-slate-200">
+                      <table className="w-full text-left text-xs">
+                        <thead className="bg-slate-50 text-[11px] font-semibold text-slate-600 uppercase">
+                          <tr>
+                            <th className="px-3 py-2">Uploaded Format</th>
+                            <th className="px-3 py-2">Model Family</th>
+                            <th className="px-3 py-2">Valid Targets</th>
+                            <th className="px-3 py-2">Precisions</th>
+                            <th className="px-3 py-2">Notes</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {convMatrix.map((row) => (
+                            <tr key={row.source_ext} className="bg-white">
+                              <td className="px-3 py-2 font-mono font-bold text-indigo-700">{row.source_ext}</td>
+                              <td className="px-3 py-2 font-medium text-slate-800">{row.model_family}</td>
+                              <td className="px-3 py-2 font-mono">
+                                {row.supported_targets.length > 0 ? row.supported_targets.join(', ') : <span className="text-rose-600">Not convertible</span>}
+                              </td>
+                              <td className="px-3 py-2 font-mono">{row.supported_precisions.join(', ') || '—'}</td>
+                              <td className="px-3 py-2 text-slate-600">{row.notes}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
                     </div>
                   )}
                 </section>
@@ -3821,6 +5786,18 @@ export default function App() {
                       <FolderPickerInput value={convOutDir} onChange={setConvOutDir} placeholder="converted_models" title="Select Conversion Output Folder" />
                     </div>
                   </div>
+
+                  {(() => {
+                    const ext = convModel.includes('.') ? '.' + convModel.split('.').pop()!.toLowerCase() : '';
+                    const isUnsupported =
+                      (ext === '.onnx' && (convFormat !== 'onnx' || convPrecision !== 'int8')) ||
+                      (ext !== '' && ext !== '.pt' && ext !== '.onnx');
+                    return isUnsupported ? (
+                      <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs text-amber-900">
+                        <strong>Incompatible conversion pair:</strong> <code className="font-mono">{convModel}</code> ({ext}) cannot be converted to <strong>{convFormat.toUpperCase()} ({convPrecision.toUpperCase()})</strong>. See the Compatibility Matrix above — upload a PyTorch TorchScript / <code className="font-mono">nn.Module</code> (<code className="font-mono">.pt</code> / <code className="font-mono">.torchscript</code>), or select <strong>ONNX + INT8</strong> for direct <code className="font-mono">.onnx</code> quantization.
+                      </div>
+                    ) : null;
+                  })()}
 
                   <button
                     disabled={convRunning || !convModel}
@@ -3943,7 +5920,25 @@ export default function App() {
                   {/* Plain-English Prompt -> MCP Plan -> Approval Gate */}
                   <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-2xs">
                     <h2 className="mb-1 text-sm font-semibold text-slate-900">2. Plain-English Workflow Request</h2>
-                    <p className="mb-3 text-xs text-slate-500">Describe what you want in plain English. Copilot generates a typed MCP plan for your approval before running.</p>
+                    <p className="mb-3 text-xs text-slate-500">Describe what you want in plain English (V1–V3). Copilot generates a typed MCP plan for your approval before running.</p>
+                    <div className="mb-2.5 flex flex-wrap gap-1.5">
+                      {[
+                        'List local projects',
+                        'Scan catalog and find duplicate images',
+                        'Audit cross-split leakage',
+                        'List virtual S3 mounts',
+                        'Create a project called defect-line-b',
+                      ].map((sample) => (
+                        <button
+                          key={sample}
+                          type="button"
+                          onClick={() => setCopilotPrompt(sample)}
+                          className="rounded-full border border-indigo-200 bg-indigo-50/70 px-2.5 py-1 text-[11px] font-medium text-indigo-700 hover:bg-indigo-100"
+                        >
+                          {sample}
+                        </button>
+                      ))}
+                    </div>
                     <textarea
                       rows={3}
                       value={copilotPrompt}
@@ -3979,6 +5974,7 @@ export default function App() {
                                 const res = await api.agentExecute(copilotPlan.id, true);
                                 setCopilotDispatched(res.dispatched);
                                 setJobs((await api.jobs()).items);
+                                api.v3Projects().then((pr) => setProjects(pr.items)).catch(() => {});
                               } catch (e) { setError(e instanceof Error ? e.message : 'Execution failed'); }
                             }}
                             className="rounded-lg bg-emerald-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700"
@@ -4017,19 +6013,47 @@ export default function App() {
                     <p className="mb-4 text-xs text-slate-500">
                       Server: <code className="font-mono">{mcpInfo?.server_name ?? 'visionops-studio'}</code> ({mcpInfo?.transport ?? 'streamable-http'})
                     </p>
-                    <div className="space-y-2.5">
+                    <div className="max-h-96 space-y-2.5 overflow-y-auto pr-1">
                       {(mcpInfo?.tools ?? []).map((t) => (
                         <div key={t.name} className="rounded-xl border border-slate-200 bg-slate-50 p-3">
-                          <div className="flex items-center justify-between">
-                            <span className="font-mono text-xs font-bold text-indigo-700">{t.name}</span>
-                            <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${t.requires_approval ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800'}`}>
-                              {t.requires_approval ? 'Approval Gate' : 'Read-Only'}
-                            </span>
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="truncate font-mono text-xs font-bold text-indigo-700">{t.name}</span>
+                            <div className="flex shrink-0 items-center gap-1.5">
+                              {!t.requires_approval && (
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    setError(null);
+                                    try {
+                                      const res = await api.mcpCall({ tool: t.name, arguments: { project_id: activeProjectId }, approve: false });
+                                      setMcpLiveOut({ tool: t.name, result: res.result });
+                                    } catch (e) {
+                                      setError(e instanceof Error ? e.message : 'MCP call failed');
+                                    }
+                                  }}
+                                  className="rounded-md bg-indigo-600 px-2 py-0.5 text-[10px] font-semibold text-white hover:bg-indigo-700"
+                                >
+                                  Run
+                                </button>
+                              )}
+                              <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${t.requires_approval ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800'}`}>
+                                {t.requires_approval ? 'Approval Gate' : 'Read-Only'}
+                              </span>
+                            </div>
                           </div>
                           <p className="mt-1 text-[11px] text-slate-600">{t.description}</p>
                         </div>
                       ))}
                     </div>
+                    {mcpLiveOut && (
+                      <div className="mt-3 rounded-xl bg-slate-950 p-3 text-[11px] text-emerald-300">
+                        <div className="mb-1 flex items-center justify-between font-mono text-[10px] text-slate-400">
+                          <span>MCP Output: {mcpLiveOut.tool}</span>
+                          <button type="button" onClick={() => setMcpLiveOut(null)} className="underline">Clear</button>
+                        </div>
+                        <pre className="max-h-40 overflow-auto">{JSON.stringify(mcpLiveOut.result, null, 2)}</pre>
+                      </div>
+                    )}
                   </section>
 
                   {/* Advisors & Active Learning (VO-035) */}
@@ -4441,10 +6465,50 @@ export default function App() {
             )}
 
             {tab === 'jobs' && (
-              <div className="space-y-4">
-                {jobs.length === 0 ? (
-                  <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-12 text-center text-sm text-slate-500">No jobs submitted yet.</div>
-                ) : (
+              <div className="space-y-5">
+                {/* Recent Durable Jobs Summary Table */}
+                <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xs">
+                  <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4">
+                    <h2 className="text-sm font-semibold text-slate-900">Recent Durable Jobs · {activeProjectName}</h2>
+                    <span className="text-xs font-medium text-slate-500 tabular-nums">
+                      {completedJobsCount} completed · {jobs.length} total
+                    </span>
+                  </div>
+                  {jobs.length === 0 ? (
+                    <div className="p-8 text-center text-sm text-slate-500">
+                      No jobs recorded yet in <span className="font-semibold text-slate-700">{activeProjectName}</span>. Launch a workflow to get started.
+                    </div>
+                  ) : (
+                    <table className="w-full text-left text-sm">
+                      <thead className="bg-slate-50/80 text-xs font-semibold text-slate-500 uppercase">
+                        <tr>
+                          <th className="px-6 py-3">Operation</th>
+                          <th className="px-6 py-3">Status</th>
+                          <th className="px-6 py-3">Output</th>
+                          <th className="px-6 py-3 text-right">Duration</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {jobs.slice(0, 10).map((j) => (
+                          <tr key={j.id} className="hover:bg-slate-50/70">
+                            <td className="px-6 py-3 font-medium text-slate-900">
+                              {j.operation} <span className="ml-1.5 font-mono text-xs text-slate-400">{j.id.slice(0, 8)}</span>
+                            </td>
+                            <td className="px-6 py-3"><StatusBadge status={j.status} /></td>
+                            <td className="px-6 py-3 font-mono text-xs text-slate-600">{j.result?.output_relative_dir ?? '—'}</td>
+                            <td className="px-6 py-3 text-right text-xs text-slate-600 tabular-nums">
+                              {j.result?.elapsed_seconds !== undefined ? `${j.result.elapsed_seconds}s` : '—'}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  )}
+                </section>
+
+                {/* Detailed Job Cards & Artifact Galleries */}
+                <div className="space-y-4">
+                {jobs.length === 0 ? null : (
                   jobs.map((job) => (
                     <div key={job.id} className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xs">
                       <div className="flex flex-wrap items-center justify-between gap-3 px-6 py-4">
@@ -4518,6 +6582,7 @@ export default function App() {
                     </div>
                   ))
                 )}
+                </div>
               </div>
             )}
           </div>
@@ -4529,7 +6594,7 @@ export default function App() {
         <aside className="flex w-96 shrink-0 flex-col border-l border-slate-200 bg-white shadow-xl">
           <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
             <div>
-              <div className="text-sm font-bold text-slate-900">VisionOps Agent</div>
+              <div className="text-sm font-bold text-slate-900">OcuCycle Agent</div>
               <div className="text-[11px] text-slate-500">
                 Active tab: <strong className="text-indigo-700">{tabTitles[tab].title}</strong> · {llmModel}
               </div>
@@ -4601,6 +6666,123 @@ export default function App() {
             </button>
           </div>
         </aside>
+      )}
+
+      {/* V3 Create Isolated Project Workspace Modal (Requires Local Project Root Folder) */}
+      {newProjectOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-xs"
+          onClick={() => setNewProjectOpen(false)}
+        >
+          <div
+            className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 className="text-base font-bold text-slate-900">Create Isolated Project Workspace</h3>
+            <p className="mt-1 text-xs text-slate-500">
+              Choose a local folder on disk to anchor this project. OcuCycle creates isolated <code className="font-mono">input/</code>, <code className="font-mono">output/</code>, and <code className="font-mono">artifacts/</code> directories inside it — every studio defaults inside this folder unless overridden via Browse.
+            </p>
+            <div className="mt-4 space-y-3">
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-700">Project Name <span className="text-rose-500">*</span></label>
+                <input
+                  type="text"
+                  value={newProjectName}
+                  onChange={(e) => setNewProjectName(e.target.value)}
+                  placeholder="e.g. Factory Defect Inspection v2"
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-900"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-700">Local Project Folder <span className="text-rose-500">*</span></label>
+                <FolderPickerInput
+                  value={newProjectRootDir}
+                  onChange={setNewProjectRootDir}
+                  placeholder="Click Browse to select a local folder for this project"
+                  title="Select Local Root Folder for Project"
+                />
+                {!newProjectRootDir.trim() && (
+                  <p className="mt-1 text-[11px] text-amber-700">
+                    Required: select or enter a local directory path before creating the project.
+                  </p>
+                )}
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-700">Description (optional)</label>
+                <input
+                  type="text"
+                  value={newProjectDesc}
+                  onChange={(e) => setNewProjectDesc(e.target.value)}
+                  placeholder="1.2M camera frames from Line B"
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-900"
+                />
+              </div>
+            </div>
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setNewProjectOpen(false)}
+                className="rounded-lg border border-slate-200 px-3.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={creatingProject || !newProjectName.trim() || !newProjectRootDir.trim()}
+                onClick={async () => {
+                  setCreatingProject(true);
+                  try {
+                    const res = await api.v3CreateProject({
+                      name: newProjectName.trim(),
+                      description: newProjectDesc.trim(),
+                      root_dir: newProjectRootDir.trim(),
+                    });
+                    const pr = await api.v3Projects();
+                    setProjects(pr.items);
+                    setNewProjectName('');
+                    setNewProjectDesc('');
+                    setNewProjectRootDir('');
+                    setNewProjectOpen(false);
+                    switchProject(res.project.id, 'dashboard');
+                    setOverviewProjectOpened(true);
+                  } catch (err) {
+                    setError(err instanceof Error ? err.message : 'Failed to create project');
+                  } finally {
+                    setCreatingProject(false);
+                  }
+                }}
+                className="rounded-lg bg-indigo-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
+              >
+                {creatingProject ? 'Creating...' : 'Create Project'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <TeamWorkspaceModal
+        open={teamModalOpen}
+        onClose={() => setTeamModalOpen(false)}
+        authMode={authMode}
+        currentUser={currentUser}
+        projectId={activeProjectId}
+        projectName={activeProjectName}
+        onSignedOut={refreshAuthStatus}
+      />
+
+      {globalBrowseModal && (
+        <ServerBrowseModal
+          open={globalBrowseModal.open}
+          mode={globalBrowseModal.mode}
+          title={globalBrowseModal.title}
+          initialRoot={globalBrowseModal.initialRoot}
+          returnAbsolute
+          onSelect={(p) => {
+            globalBrowseModal.onSelect(p);
+            setGlobalBrowseModal(null);
+          }}
+          onClose={() => setGlobalBrowseModal(null)}
+        />
       )}
     </div>
   );

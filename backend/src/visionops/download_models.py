@@ -51,9 +51,10 @@ DEFAULT_MODELS = {
         "description": "Grounding DINO Tiny (Auto Detect · Zero-Shot)",
     },
     "rtdetr": {
-        "filename": "rtdetr-l.pt",
-        "url": "https://github.com/ultralytics/assets/releases/download/v8.3.0/rtdetr-l.pt",
-        "description": "RT-DETR-Large (Auto Detect · Fast Transformer)",
+        "hf_repo": "PekingU/rtdetr_r50vd",
+        "local_dir": "rtdetr-r50vd",
+        "required_files": ["config.json", "preprocessor_config.json"],
+        "description": "RT-DETR R50VD HuggingFace (Auto Detect · Apache-2.0 Transformer)",
     },
 }
 

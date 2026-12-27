@@ -22,7 +22,6 @@ def get_detection_model_registry(models_dir: Path | None = None) -> list[dict]:
     mdir = (models_dir or Path("./models")).resolve()
     torch_ok = importlib.util.find_spec("torch") is not None
     transformers_ok = importlib.util.find_spec("transformers") is not None
-    ultralytics_ok = importlib.util.find_spec("ultralytics") is not None
 
     gdino_dir = mdir / "grounding-dino-tiny"
     gdino_weights = gdino_dir.is_dir() and (
@@ -36,19 +35,22 @@ def get_detection_model_registry(models_dir: Path | None = None) -> list[dict]:
     else:
         gdino_reason = None
 
-    rtdetr_file = mdir / "rtdetr-l.pt"
-    rtdetr_ok = torch_ok and ultralytics_ok and rtdetr_file.is_file()
-    if not (torch_ok and ultralytics_ok):
-        rtdetr_reason: str | None = "Requires PyTorch and ultralytics (install .[ai] extra)."
-    elif not rtdetr_file.is_file():
-        rtdetr_reason = "Run `visionops-download-models --only rtdetr` to download rtdetr-l.pt into ./models/."
+    rtdetr_dir = mdir / "rtdetr-r50vd"
+    rtdetr_weights = rtdetr_dir.is_dir() and (
+        any(rtdetr_dir.glob("*.safetensors")) or any(rtdetr_dir.glob("*.bin"))
+    )
+    rtdetr_ok = torch_ok and transformers_ok and rtdetr_weights
+    if not (torch_ok and transformers_ok):
+        rtdetr_reason: str | None = "Requires PyTorch and transformers (install .[ai] extra)."
+    elif not rtdetr_weights:
+        rtdetr_reason = "Run `visionops-download-models --only rtdetr` to download PekingU/rtdetr_r50vd into ./models/."
     else:
         rtdetr_reason = None
 
     models = [
         DetectionModelCapability(
             model_id="grounding-dino-base",
-            display_name="Grounding DINO (Text-Prompted)",
+            display_name="Grounding DINO (Text-Prompted · Apache-2.0)",
             supported_modes=["text_prompt"],
             available=gdino_ok,
             unavailable_reason=gdino_reason,
@@ -56,7 +58,7 @@ def get_detection_model_registry(models_dir: Path | None = None) -> list[dict]:
         ),
         DetectionModelCapability(
             model_id="rt-detr-l",
-            display_name="RT-DETR Large (ONNX / PyTorch)",
+            display_name="RT-DETR R50VD (HuggingFace · Apache-2.0)",
             supported_modes=["automatic"],
             available=rtdetr_ok,
             unavailable_reason=rtdetr_reason,

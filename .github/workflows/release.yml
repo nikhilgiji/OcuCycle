@@ -1,9 +1,10 @@
-name: Build & Publish Multi-OS Executables
+name: Qualify & Release OcuCycle V3 (Docker + Source)
 
 on:
   workflow_dispatch:
   push:
     branches:
+      - "main"
       - "development"
       - "experiment"
     tags:
@@ -13,25 +14,9 @@ permissions:
   contents: write
 
 jobs:
-  build-executables:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-latest
-            artifact_name: visionops-studio-linux
-            sep: ":"
-            ext: ""
-          - os: macos-latest
-            artifact_name: visionops-studio-macos
-            sep: ":"
-            ext: ""
-          - os: windows-latest
-            artifact_name: visionops-studio-windows
-            sep: ";"
-            ext: ".exe"
-
-    runs-on: ${{ matrix.os }}
+  verify-source-build:
+    name: Build Frontend & Run Backend Test Suite
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
@@ -43,109 +28,84 @@ jobs:
         with:
           node-version: "22"
 
-      - name: Build React frontend
+      - name: Install system FFmpeg
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+
+      - name: Build React Frontend (TypeScript + Vite)
         run: |
           npm --prefix frontend ci
           npm --prefix frontend run build
 
-      - name: Install Python package & PyInstaller
+      - name: Validate Website & Built-In Docs Scripts
+        run: |
+          node --check website/docs-data.js
+          node --check website/app.js
+
+      - name: Install Package & Run Full Pytest Suite
         run: |
           python -m pip install --upgrade pip
-          pip install . pyinstaller
+          pip install -e ".[dev]"
+          pytest -q backend/tests
 
-      - name: Build standalone executable
-        shell: bash
+  verify-docker-build:
+    name: Build & Smoke-Test Docker Image (Solo + Team Auth)
+    runs-on: ubuntu-latest
+    needs: verify-source-build
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build OcuCycle CPU Docker Image
+        run: docker build -f docker/Dockerfile.cpu -t ocucycle:ci-cpu .
+
+      - name: Smoke-Test Container (Health, UI, Docs Portal & Team Auth Mode)
         run: |
-          EXTRA_FLAGS=""
-          if [ "${{ matrix.os }}" = "windows-latest" ]; then EXTRA_FLAGS="--noconsole"; fi
-          pyinstaller --onefile $EXTRA_FLAGS --name "${{ matrix.artifact_name }}" \
-            --add-data "frontend/dist${{ matrix.sep }}frontend/dist" \
-            backend/src/visionops/desktop.py
+          docker run -d --name ocucycle-smoke \
+            -p 18080:8080 \
+            -e VISIONOPS_AUTH_MODE=local \
+            -e VISIONOPS_SERVER_MODE=team \
+            ocucycle:ci-cpu
 
-      - name: Build Windows Installer (Inno Setup)
-        if: matrix.os == 'windows-latest'
-        shell: pwsh
-        run: |
-          iscc installer/windows/VisionOpsStudio.iss
+          for i in $(seq 1 40); do
+            if curl -fsS http://127.0.0.1:18080/api/v1/health/live; then
+              echo ""
+              break
+            fi
+            sleep 1
+          done
 
-      - name: Smoke-Qualify Installed Windows Setup (WIN-014)
-        if: matrix.os == 'windows-latest'
-        shell: pwsh
-        run: |
-          $smokeDir = "C:\Temp\VisionOpsSmoke"
-          $innoLog = "C:\Temp\inno_setup.log"
-          if (Test-Path $smokeDir) { Remove-Item -Recurse -Force $smokeDir }
-          if (Test-Path $innoLog) { Remove-Item -Force $innoLog }
-          New-Item -ItemType Directory -Force -Path "C:\Temp" | Out-Null
+          curl -fsS http://127.0.0.1:18080/api/v1/health/ready
+          curl -fsS http://127.0.0.1:18080/api/v1/auth/status | grep '"auth_mode":"local"'
+          curl -fsS http://127.0.0.1:18080/docs-portal/docs.html | grep "OcuCycle Documentation"
+          curl -fsS http://127.0.0.1:18080/ | grep -i "OcuCycle"
+          docker rm -f ocucycle-smoke
 
-          Write-Host "Installing VisionOpsStudio-Setup.exe silently (base runtime, AI disabled)..."
-          $p = Start-Process -FilePath "dist\VisionOpsStudio-Setup.exe" -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG=$innoLog /DIR=$smokeDir /TASKS=!desktopicon,!addtopath,!installai,!enablegpu" -Wait -PassThru
-          if ($p.ExitCode -ne 0) {
-            if (Test-Path $innoLog) { Get-Content $innoLog -Tail 80 }
-            throw "Setup exited with code $($p.ExitCode)"
-          }
-
-          $stateFile = Join-Path $smokeDir "var\state\install_state.json"
-          if (-not (Test-Path $stateFile)) {
-            Write-Host "=== Inno Setup Log ==="
-            if (Test-Path $innoLog) { Get-Content $innoLog -Tail 80 }
-            Write-Host "=== Bootstrap Log ==="
-            $bLog = Join-Path $smokeDir "var\state\bootstrap_install.log"
-            if (Test-Path $bLog) { Get-Content $bLog -Tail 80 }
-            Write-Host "=== Installed Files ==="
-            Get-ChildItem -Path $smokeDir -Depth 2 -ErrorAction SilentlyContinue | Format-Table Name, FullName
-            throw "Missing install_state.json after setup"
-          }
-          $state = Get-Content $stateFile -Raw | ConvertFrom-Json
-          if (-not $state.runtime_ready) { throw "install_state.json reported runtime_ready=false: $($state | ConvertTo-Json)" }
-          if ($state.install_ai) { throw "AI was unexpectedly installed despite !installai task" }
-
-          Write-Host "Launching installed VisionOps Studio and verifying /api/v1/health/live, /ready, and UI / ..."
-          $env:VISIONOPS_OPEN_IN_BROWSER = "true"
-          $env:VISIONOPS_SKIP_DEFAULT_MODEL_DOWNLOAD = "true"
-          $env:VISIONOPS_PORT = "18080"
-          $appProc = Start-Process -FilePath (Join-Path $smokeDir "visionops-studio-windows.exe") -WorkingDirectory $smokeDir -PassThru
-          try {
-            $ready = $false
-            for ($i = 0; $i -lt 40; $i++) {
-              Start-Sleep -Milliseconds 500
-              try {
-                $live = Invoke-RestMethod -Uri "http://127.0.0.1:18080/api/v1/health/live" -TimeoutSec 2
-                if ($live.status -eq "ok") { $ready = $true; break }
-              } catch { }
-            }
-            if (-not $ready) {
-              Get-Content (Join-Path $smokeDir "var\state\visionops_diagnostics.log") -ErrorAction SilentlyContinue
-              throw "Installed app did not become healthy on port 18080"
-            }
-            $rdy = Invoke-RestMethod -Uri "http://127.0.0.1:18080/api/v1/health/ready" -TimeoutSec 5
-            if (-not $rdy.ready) { throw "Health ready=false: $($rdy | ConvertTo-Json)" }
-            $ui = Invoke-WebRequest -Uri "http://127.0.0.1:18080/" -UseBasicParsing -TimeoutSec 5
-            if ($ui.StatusCode -ne 200) { throw "UI returned HTTP $($ui.StatusCode)" }
-            Write-Host "Installed Windows smoke test PASSED!" -ForegroundColor Green
-          } finally {
-            Get-Process -Name "visionops-studio-windows", "python", "pythonw" -ErrorAction SilentlyContinue | Where-Object {
-              $_.Path -and $_.Path.ToLowerInvariant().StartsWith($smokeDir.ToLowerInvariant())
-            } | Stop-Process -Force -ErrorAction SilentlyContinue
-          }
-
-          $unins = Join-Path $smokeDir "unins000.exe"
-          if (Test-Path $unins) {
-            Start-Process -FilePath $unins -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART" -Wait
-          }
-
-      - name: Upload Build Artifact (for development testing)
-        uses: actions/upload-artifact@v4
-        with:
-          name: ${{ matrix.artifact_name }}
-          path: |
-            dist/${{ matrix.artifact_name }}${{ matrix.ext }}
-            dist/VisionOpsStudio-Setup.exe
-
-      - name: Upload Release Asset
-        if: startsWith(github.ref, 'refs/tags/v')
+  publish-github-release:
+    name: Publish GitHub Release (Source + Docker Instructions)
+    runs-on: ubuntu-latest
+    needs: [verify-source-build, verify-docker-build]
+    if: startsWith(github.ref, 'refs/tags/v')
+    steps:
+      - uses: actions/checkout@v4
+      - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          files: |
-            dist/${{ matrix.artifact_name }}${{ matrix.ext }}
-            dist/VisionOpsStudio-Setup.exe
+          generate_release_notes: true
+          body: |
+            ## OcuCycle ${{ github.ref_name }} — Official Deployment Options
+
+            OcuCycle V3 is officially distributed via **Docker** and **Build from Source** (no desktop `.exe`/`.dmg` binaries):
+
+            ### Option 1: Docker & Docker Compose (CPU, NVIDIA CUDA 12.4 GPU, or Team Server)
+            ```bash
+            docker compose -f docker/docker-compose.yml --profile gpu up --build
+            # Multi-engineer Team Server (PostgreSQL 16 + Accounts + Project RBAC):
+            docker compose -f docker/docker-compose.yml --profile team-gpu up --build
+            ```
+
+            ### Option 2: Build & Run from Source
+            ```bash
+            python3 -m venv .venv && source .venv/bin/activate
+            pip install -e ".[ai,scale]"
+            npm --prefix frontend ci && npm --prefix frontend run build
+            VISIONOPS_OPEN_IN_BROWSER=1 python -m visionops.desktop
+            ```

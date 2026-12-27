@@ -4,8 +4,27 @@ param(
     [string]$InstallDir = "$PSScriptRoot",
     [switch]$InstallAi,
     [switch]$EnableGpu,
+    [switch]$InstallScale,
     [switch]$SkipModels
 )
+
+# Sanitize PSModulePath when launched inside Windows PowerShell 5.1 from a parent PowerShell 7 (pwsh) process
+# (e.g. GitHub Actions windows-latest runners). Prevents Microsoft.PowerShell.Security TypeData collisions.
+if ($PSVersionTable.PSEdition -eq "Desktop") {
+    $cleanPaths = @()
+    if ($env:PSModulePath) {
+        foreach ($seg in ($env:PSModulePath -split ';')) {
+            if ($seg -and ($seg -notmatch '(?i)\\PowerShell\\7(\\|$)') -and ($seg -notmatch '(?i)\\pwsh(\\|$)')) {
+                $cleanPaths += $seg
+            }
+        }
+    }
+    $winPsMod = Join-Path $env:SystemRoot "System32\WindowsPowerShell\v1.0\Modules"
+    if ($cleanPaths -notcontains $winPsMod) {
+        $cleanPaths = @($winPsMod) + $cleanPaths
+    }
+    $env:PSModulePath = ($cleanPaths | Select-Object -Unique) -join ';'
+}
 
 # Keep Continue so native tools writing progress to stderr (uv, pip, python) do not throw
 # false NativeCommandError in Windows PowerShell 5.1; check $LASTEXITCODE strictly instead.
@@ -55,9 +74,9 @@ $modelsStatus = "skipped"
 
 try {
     Write-Host "============================================================" -ForegroundColor Cyan
-    Write-Host "  VisionOps Studio V2.0 - Windows Runtime Bootstrap" -ForegroundColor Cyan
-    Write-Host "  InstallDir: $InstallDir" -ForegroundColor Cyan
-    Write-Host "  InstallAi:  $InstallAi | EnableGpu: $EnableGpu" -ForegroundColor Cyan
+    Write-Host "  VisionOps Studio V3.5 - Windows Runtime Bootstrap" -ForegroundColor Cyan
+    Write-Host "  InstallDir:   $InstallDir" -ForegroundColor Cyan
+    Write-Host "  InstallAi:    $InstallAi | EnableGpu: $EnableGpu | Scale: $InstallScale" -ForegroundColor Cyan
     Write-Host "============================================================" -ForegroundColor Cyan
 
     Set-Location $InstallDir
@@ -219,16 +238,29 @@ try {
         Write-Host "[4/6] AI runtime option disabled - installed lightweight base runtime only." -ForegroundColor Yellow
     }
 
+    # Optional Apache-2.0 Frontier Scale accelerators (Polars, DuckDB, aiohttp, BLAKE3, FAISS)
+    if ($InstallScale) {
+        Invoke-Checked "[4b/6] Installing Apache-2.0 Frontier Scale accelerators (Polars/DuckDB/aiohttp/BLAKE3/FAISS)" $uvExe @(
+            "pip", "install", "--python", $venvPy,
+            "--index-url", "https://pypi.org/simple",
+            "polars>=1.0.0",
+            "duckdb>=1.1.0",
+            "aiohttp>=3.10.0",
+            "blake3>=0.4.1",
+            "faiss-cpu>=1.8.0"
+        )
+    }
+
     # 5. Provision & verify FFmpeg/ffprobe inside .venv
     Invoke-Checked "[5/6] Provisioning FFmpeg and ffprobe" $venvPy @(
         "-c",
         "import shutil, static_ffmpeg; static_ffmpeg.add_paths(); assert shutil.which('ffmpeg'), 'ffmpeg missing'; assert shutil.which('ffprobe'), 'ffprobe missing'; print('FFMPEG_OK', shutil.which('ffmpeg'))"
     )
 
-    # 6. Verify core runtime imports and record resolved package versions (WIN-R04)
-    Invoke-Checked "[6/6] Verifying core application imports" $venvPy @(
+    # 6. Verify core runtime imports, unified vision CLI, and record resolved package versions (WIN-R04)
+    Invoke-Checked "[6/6] Verifying core application imports and vision CLI" $venvPy @(
         "-c",
-        "import visionops, fastapi, uvicorn, pydantic, sqlalchemy, PIL; from visionops.api.app import create_app; print('CORE_OK', visionops.__version__)"
+        "import visionops, fastapi, uvicorn, pydantic, sqlalchemy, PIL; from visionops.api.app import create_app; from visionops.vision_cli import build_parser; build_parser(); print('CORE_OK', visionops.__version__)"
     )
     $versionsPath = Join-Path $StateDir "installed_versions.txt"
     & $uvExe pip freeze --python $venvPy | Out-File -FilePath $versionsPath -Encoding Ascii
@@ -249,6 +281,7 @@ try {
     $stateObj = @{
         runtime_ready = $true
         install_ai = [bool]$InstallAi
+        install_scale = [bool]$InstallScale
         gpu_requested = $gpuRequested
         gpu_validated = $gpuValidated
         gpu_note = $gpuNote
@@ -270,13 +303,14 @@ try {
     $failObj = @{
         runtime_ready = $false
         install_ai = [bool]$InstallAi
+        install_scale = [bool]$InstallScale
         gpu_requested = $gpuRequested
         error = $_.Exception.Message
         failed_utc = (Get-Date).ToUniversalTime().ToString("o")
     }
     $failObj | ConvertTo-Json -Depth 4 | Set-Content -Path $StateJsonPath -Encoding Ascii
 } finally {
-    Stop-Transcript | Out-Null
+    try { Stop-Transcript | Out-Null } catch { }
 }
 
 exit $overallExit

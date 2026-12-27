@@ -2,7 +2,7 @@
 ; Fixes WIN-002, WIN-003, WIN-004, WIN-013, WIN-R03, WIN-R06
 
 #define MyAppName "VisionOps Studio"
-#define MyAppVersion "2.0.0"
+#define MyAppVersion "3.5.0"
 #define MyAppPublisher "VisionOps Studio (Open Source · Apache-2.0)"
 #define MyAppURL "https://github.com/nikhilgiji/VisionOps-Studio"
 #define MyAppExeName "visionops-studio-windows.exe"
@@ -33,6 +33,7 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 Name: "addtopath"; Description: "Add VisionOps Studio to user PATH (removed cleanly on uninstall)"; GroupDescription: "System Integration:"; Flags: checkedonce
 Name: "installai"; Description: "Download & install AI runtime & default models (PyTorch, SAM 2, Depth Anything V2, Grounding DINO, RT-DETR, ONNX)"; GroupDescription: "AI Runtime & Default Models:"; Flags: checkedonce
 Name: "enablegpu"; Description: "Enable NVIDIA CUDA 12.4 GPU acceleration (requires AI runtime & NVIDIA GPU)"; GroupDescription: "AI Runtime & Default Models:"; Flags: checkedonce
+Name: "installscale"; Description: "Install Apache-2.0 Frontier Scale accelerators (Polars, DuckDB, aiohttp, BLAKE3, FAISS)"; GroupDescription: "Frontier Scale Accelerators:"; Flags: unchecked
 
 [Files]
 Source: "..\..\dist\{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion
@@ -172,6 +173,8 @@ begin
       if WizardIsTaskSelected('enablegpu') then
         Params := Params + ' -EnableGpu';
     end;
+    if WizardIsTaskSelected('installscale') then
+      Params := Params + ' -InstallScale';
 
     Log('VisionOps bootstrap command: ' + PsExe + ' ' + Params);
     WizardForm.StatusLabel.Caption := 'Installing Python 3.12 runtime, FFmpeg, and selected AI components (please wait)...';

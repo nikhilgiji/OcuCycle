@@ -28,7 +28,6 @@ dev = [
 ai = [
     "torch>=2.2.0",
     "torchvision>=0.17.0",
-    "ultralytics>=8.3.0",
     "transformers>=4.46.0",
     "safetensors>=0.4.0",
     "huggingface-hub>=0.25.0",
@@ -39,7 +38,6 @@ ai = [
 gpu = [
     "torch>=2.2.0",
     "torchvision>=0.17.0",
-    "ultralytics>=8.3.0",
     "transformers>=4.46.0",
     "safetensors>=0.4.0",
     "huggingface-hub>=0.25.0",
@@ -47,8 +45,18 @@ gpu = [
     "onnxruntime-gpu>=1.18.0",
     "opencv-python-headless>=4.9.0",
 ]
+scale = [
+    "polars>=1.0.0",
+    "duckdb>=1.1.0",
+    "aiohttp>=3.10.0",
+    "blake3>=0.4.1",
+    "faiss-cpu>=1.8.0",
+    "open-clip-torch>=2.26.0",
+    "ray[data]>=2.35.0",
+]
 
 [project.scripts]
+vision = "visionops.vision_cli:main"
 visionops = "visionops.cli:main"
 visionops-download-models = "visionops.download_models:main"
 
