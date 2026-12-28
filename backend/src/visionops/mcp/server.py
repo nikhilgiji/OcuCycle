@@ -15,19 +15,31 @@ from visionops.storage.versioning import VersioningStore
 
 
 def get_mcp_server_manifest() -> dict[str, Any]:
-    """Return MCP-compatible tool, resource, and prompt discovery metadata (V1–V3)."""
+    """Return MCP-compatible tool, resource, and prompt discovery metadata (V1–V4 + dynamic plugins)."""
+    from visionops.core.plugins.registry import PluginRegistry
+
+    tools = list(list_registered_tools())
+    for op in PluginRegistry().discover():
+        tools.append(
+            {
+                "name": f"plugin.{op['name']}",
+                "description": f"[Sandboxed Plugin] {op['title']}: {op['description']}",
+                "requires_approval": bool(op.get("requires_approval", False)),
+                "parameters_schema": op.get("params_schema") or {},
+            }
+        )
     return {
         "protocol": "mcp",
-        "server_name": "visionops-studio",
+        "server_name": "ocucycle",
         "transport": "streamable-http",
         "call_endpoint": "/api/v1/mcp/call",
-        "tools": list_registered_tools(),
+        "tools": tools,
         "resources": [
-            {"uri": "visionops://roots", "description": "Approved storage root aliases for the active project"},
-            {"uri": "visionops://projects", "description": "Locally isolated VisionOps project workspaces"},
-            {"uri": "visionops://catalog/stats", "description": "Million-scale SQLite WAL catalog & sharded cache telemetry"},
-            {"uri": "visionops://cloud-mounts", "description": "Zero-copy virtual S3/MinIO/R2 cloud catalog mounts"},
-            {"uri": "visionops://models", "description": "Segmentation, depth, and detection model capabilities"},
+            {"uri": "ocucycle://roots", "description": "Approved storage root aliases for the active project"},
+            {"uri": "ocucycle://projects", "description": "Locally isolated OcuCycle project workspaces"},
+            {"uri": "ocucycle://catalog/stats", "description": "Million-scale SQLite WAL catalog & sharded cache telemetry"},
+            {"uri": "ocucycle://cloud-mounts", "description": "Zero-copy virtual S3/MinIO/R2 cloud catalog mounts"},
+            {"uri": "ocucycle://models", "description": "Segmentation, depth, and detection model capabilities"},
         ],
         "prompts": [
             {
@@ -58,7 +70,37 @@ def dispatch_mcp_tool(
     versioning: VersioningStore,
     similarity: SimilarityEngine,
 ) -> dict[str, Any]:
-    """Execute a registered VisionOps MCP tool with strict approval enforcement."""
+    """Execute a registered VisionOps MCP tool (including dynamic sandboxed `plugin.*` tools)."""
+    args = dict(arguments or {})
+    pid = str(args.get("project_id") or active_project_id or DEFAULT_PROJECT_ID).strip() or DEFAULT_PROJECT_ID
+
+    if tool_name.startswith("plugin."):
+        from visionops.core.plugins.registry import PluginRegistry
+
+        reg = PluginRegistry()
+        op = reg.get_operator(tool_name)
+        if op is None:
+            raise KeyError(f"Unknown plugin MCP tool: {tool_name!r}")
+        if op.get("requires_approval") and not approve:
+            raise PermissionError(f"Plugin tool {tool_name!r} requires explicit approval (approve=True).")
+        rm = catalog.get_root_manager(pid)
+        in_root = Path(rm.get_root("input").path).resolve()
+        out_root = Path(rm.get_root("output").path).resolve()
+        art_root = (
+            cfg.state_dir.resolve()
+            if pid == DEFAULT_PROJECT_ID
+            else Path(str((catalog.get_project(pid) or {}).get("artifacts_root_path") or cfg.state_dir)).resolve()
+        )
+        plugin_params = {k: v for k, v in args.items() if k != "project_id"}
+        return reg.run_operator(
+            operator_name=op["name"],
+            params=plugin_params,
+            project_id=pid,
+            input_root=in_root,
+            output_root=out_root,
+            artifacts_root=art_root,
+        )
+
     tool = TOOL_MAP.get(tool_name)
     if tool is None:
         raise KeyError(f"Unknown MCP tool: {tool_name!r}")
@@ -66,9 +108,6 @@ def dispatch_mcp_tool(
         raise PermissionError(
             f"Tool {tool_name!r} mutates workspace state and requires explicit approval (approve=True)."
         )
-
-    args = dict(arguments or {})
-    pid = str(args.get("project_id") or active_project_id or DEFAULT_PROJECT_ID).strip() or DEFAULT_PROJECT_ID
 
     if tool_name == "list_sources":
         rm = catalog.get_root_manager(pid)

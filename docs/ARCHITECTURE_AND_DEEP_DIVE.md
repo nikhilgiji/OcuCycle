@@ -1,10 +1,10 @@
-# Inside VisionOps Studio: Building a Self-Hosted, MCP-Native Computer Vision Workspace with Safe Recursive Self-Improvement
+# Inside OcuCycle: Building a Self-Hosted, MCP-Native Computer Vision Workspace with Safe Recursive Self-Improvement
 
 *How we designed an open-source, inference-only computer vision engineering studio — combining durable media pipelines, real foundation models (SAM 2, Depth Anything V2, Grounding DINO, RT-DETR), a Model Context Protocol (MCP) agent bridge with human approval gates, NVIDIA GPU Docker deployment, and a deterministic TIDE-driven self-optimizing auto-labeling loop.*
 
 ---
 
-## 1. Why We Built VisionOps Studio (and Our Hard Scope Boundary)
+## 1. Why We Built OcuCycle (and Our Hard Scope Boundary)
 
 Most computer vision teams don't struggle with training loops — PyTorch, RF-DETR, and Hugging Face already make training a few lines of code. Where teams quietly lose **70% of their engineering hours** is everything *around* training:
 
@@ -13,25 +13,25 @@ Most computer vision teams don't struggle with training loops — PyTorch, RF-DE
 - Zero visibility into *why* a deployed detector is failing on real video (false background triggers vs. missed objects vs. duplicate boxes).
 - Shipping proprietary factory, medical, or robotics video to third-party cloud SaaS platforms that security teams won't approve.
 
-**VisionOps Studio** (Apache-2.0) solves this as a **self-hosted, performance-first computer vision engineering workspace** accessible through a modern React desktop/web studio, a REST API, a CLI, a Sync/Async Python SDK, and an **MCP (Model Context Protocol)** server.
+**OcuCycle** (Apache-2.0) solves this as a **self-hosted, performance-first computer vision engineering workspace** accessible through a modern React desktop/web studio, a REST API, a CLI, a Sync/Async Python SDK, and an **MCP (Model Context Protocol)** server.
 
-> **Hard Architectural Boundary:** VisionOps Studio is strictly for **data engineering, inference-only auto-labeling, live video evaluation, TIDE diagnostics, and post-training model conversion**. It intentionally does **not** perform neural network training or fine-tuning — keeping the platform lightweight, deterministic, and cleanly decoupled from your training cluster.
+> **Hard Architectural Boundary:** OcuCycle is strictly for **data engineering, inference-only auto-labeling, live video evaluation, TIDE diagnostics, and post-training model conversion**. It intentionally does **not** perform neural network training or fine-tuning — keeping the platform lightweight, deterministic, and cleanly decoupled from your training cluster.
 
-![VisionOps Studio Dashboard](assets/dashboard-ui.png)
+![OcuCycle V3.5 Workspace Overview](assets/dashboard-ui.png)
 
 ---
 
 ## 2. End-to-End System Architecture
 
-VisionOps Studio follows a **4-layer control-plane / data-plane separation** so the exact same operations work identically whether triggered from the browser UI, a desktop shortcut, a CI pipeline, a Python script, or an AI agent via MCP.
+OcuCycle follows a **4-layer control-plane / data-plane separation** so the exact same operations work identically whether triggered from the browser UI, a desktop shortcut, a CI pipeline, a Python script, or an AI agent via MCP.
 
-![VisionOps Studio V2.0 — System Architecture](assets/architecture-overview.png)
+![OcuCycle V2.0 — System Architecture](assets/architecture-overview.png)
 
 ```mermaid
 flowchart TB
     subgraph Clients["1. Clients & Interfaces"]
         UI["React + TypeScript + Vite Studio UI"]
-        SDK["Python SDK (VisionOps / AsyncVisionOps)"]
+        SDK["Python SDK (OcuCycle / AsyncOcuCycle)"]
         CLI["CLI & Native Desktop App (pywebview)"]
         MCPClient["External MCP Clients (IDE / Agents)"]
     end
@@ -79,14 +79,14 @@ flowchart TB
 
 1. **Single-Binary / Single-Port Experience:** FastAPI serves both `/api/v1/*` and the compiled React/Vite bundle (`frontend/dist`). In desktop mode (`visionops.desktop`), a background thread runs the durable job worker alongside Uvicorn while `pywebview` opens a native OS window (Edge WebView2 on Windows, Cocoa WebKit on macOS) with zero terminal popups.
 2. **Durable, Crash-Recoverable Job Queue (`SQLite` or `PostgreSQL`):** Long-running video extraction and batch image transforms are never executed inline inside HTTP requests. `POST /api/v1/jobs` atomically persists a job record (supporting `Idempotency-Key` headers), and the lease-based worker claims, heartbeats, extracts into hidden `.staging_<ts>` directories, and atomically moves completed frames into their final destination before marking the job `completed`. If a worker crashes mid-run, expired leases are automatically reclaimed.
-3. **`SafeRootManager` Security Boundary:** Every file read and write passes through `SafeRootManager`, which rejects control characters, null bytes, symlinks, and parent directory traversal (`..`). In server/Docker mode, all operations are strictly confined to approved `input` (read-only) and `output` (read-write) root aliases. In single-user desktop mode (`VISIONOPS_ALLOW_LOCAL_ABSOLUTE_PATHS=true`), users can also select any local folder or single image via native OS **Browse** dialogs (`POST /api/v1/system/pick-folder` & `/pick-file`).
-4. **Stable App-Data Paths:** On desktop installations, `_resolve_stable_app_base_dir()` pins `data/input`, `data/output`, `var/state`, and `models/` to a consistent writable directory regardless of whether the user launches VisionOps Studio from a Start Menu shortcut, Desktop icon, or terminal.
+3. **`SafeRootManager` Security Boundary:** Every file read and write passes through `SafeRootManager`, which rejects control characters, null bytes, symlinks, and parent directory traversal (`..`). In server/Docker mode, all operations are strictly confined to approved `input` (read-only) and `output` (read-write) root aliases. In single-user desktop mode (`OCUCYCLE_ALLOW_LOCAL_ABSOLUTE_PATHS=true`), users can also select any local folder or single image via native OS **Browse** dialogs (`POST /api/v1/system/pick-folder` & `/pick-file`).
+4. **Stable App-Data Paths:** On desktop installations, `_resolve_stable_app_base_dir()` pins `data/input`, `data/output`, `var/state`, and `models/` to a consistent writable directory regardless of whether the user launches OcuCycle from a Start Menu shortcut, Desktop icon, or terminal.
 
 ---
 
 ## 3. Multi-Modal AI Engines & Media Studio
 
-A core engineering principle of VisionOps Studio is **zero fake fallbacks and honest hardware/model reporting**:
+A core engineering principle of OcuCycle is **zero fake fallbacks and honest hardware/model reporting**:
 
 - **Dynamic Capability Registries:** `/api/v1/models`, `/api/v1/depth/models`, `/api/v1/detection/models`, and `/api/v1/conversion/capabilities` inspect the live Python environment (`torch`, `transformers`, `onnxruntime`, CUDA/MPS availability) and actual local checkpoints in `models_dir` — never hardcoding availability (zero AGPL dependencies).
 - **Auto Segment (`SAM2Adapter`):** Supports both Hugging Face `model.safetensors` (via native `transformers.Sam2Model`, requiring zero external C++ build tools on Windows) and Meta `.pt` checkpoints, plus explicit request routing for `SAM 3` and `DINOv3 + SAM 2`. Exports simplified Label Studio `polygonlabels` JSON and stitches H.264 overlay videos.
@@ -99,7 +99,7 @@ A core engineering principle of VisionOps Studio is **zero fake fallbacks and ho
 
 ## 4. How MCP & the BYOM Copilot Are Connected
 
-Rather than bolting an AI chatbot onto the side of the UI, VisionOps Studio exposes its workflows through a **unified tool registry shared by both the in-app Copilot and external MCP clients**.
+Rather than bolting an AI chatbot onto the side of the UI, OcuCycle exposes its workflows through a **unified tool registry shared by both the in-app Copilot and external MCP clients**.
 
 ![MCP Bridge & Human-in-the-Loop Copilot Architecture](assets/mcp-and-copilot-flow.png)
 
@@ -129,12 +129,12 @@ sequenceDiagram
 
 ### Inside the MCP Bridge (`backend/src/visionops/mcp/server.py`)
 
-External AI agents (such as IDE coding agents, Claude Desktop, or custom orchestration scripts) discover VisionOps Studio's capabilities via `GET /api/v1/mcp/manifest` using the `streamable-http` MCP specification:
+External AI agents (such as IDE coding agents, Claude Desktop, or custom orchestration scripts) discover OcuCycle's capabilities via `GET /api/v1/mcp/manifest` using the `streamable-http` MCP specification:
 
 ```json
 {
   "protocol": "mcp",
-  "server_name": "visionops-studio",
+  "server_name": "ocucycle",
   "transport": "streamable-http",
   "tools": [
     { "name": "list_sources", "requires_approval": false },
@@ -143,8 +143,8 @@ External AI agents (such as IDE coding agents, Claude Desktop, or custom orchest
     { "name": "dataset_split", "requires_approval": true }
   ],
   "resources": [
-    { "uri": "visionops://roots", "description": "Approved storage root aliases" },
-    { "uri": "visionops://models", "description": "Segmentation, depth, and detection model capabilities" }
+    { "uri": "ocucycle://roots", "description": "Approved storage root aliases" },
+    { "uri": "ocucycle://models", "description": "Segmentation, depth, and detection model capabilities" }
   ],
   "prompts": [
     {
@@ -158,7 +158,7 @@ External AI agents (such as IDE coding agents, Claude Desktop, or custom orchest
 ### Key Safety & BYOM Design Choices
 
 1. **Single Source of Truth (`SHARED_TOOL_REGISTRY`):** Both `CopilotPlanner` and `get_mcp_server_manifest()` import the exact same `ToolDefinition` list (including JSON Schema parameter validation and `requires_approval` booleans). Neither the UI Copilot nor an MCP client can invent arbitrary shell commands.
-2. **Bring Your Own Model (BYOM):** Teams can plug in **Ollama** or **vLLM** (100% air-gapped on-prem), **OpenAI**, **Google Gemini**, or VisionOps Studio's built-in **deterministic local rule planner** (zero LLM latency or API key required).
+2. **Bring Your Own Model (BYOM):** Teams can plug in **Ollama** or **vLLM** (100% air-gapped on-prem), **OpenAI**, **Google Gemini**, or OcuCycle's built-in **deterministic local rule planner** (zero LLM latency or API key required).
 3. **Mandatory Human Approval Gate:** Every write or compute-heavy tool (`extract_frames`, `dataset_split`) carries `requires_approval=True`. The planner produces a transparent, inspectable plan first; execution is blocked until a human explicitly approves the plan ID.
 
 ---
@@ -202,7 +202,7 @@ Instead of relying on an unpredictable LLM guess, `optimize_autolabel_with_tide(
    - High `duplicate_error` → tighten `max_boxes` to `max(1, round(max_boxes * 0.75))` and nudge threshold upward.
    - High `classification_error` / `localization_error` → probe precision-improving threshold steps and generate human-readable prompt refinement guidance (e.g., splitting visually similar classes or adding synonyms).
 3. **Strict Monotonic Acceptance Gate:** A candidate is **only kept** if `candidate_f1 > best_f1` (or `candidate_f1 == best_f1` with strictly higher precision). Whenever a candidate is rejected, `step` is halved (`0.15 → 0.075 → 0.0375 → ...`), guaranteeing fast, oscillation-free convergence.
-4. **Full Audit Trail & Versioned Presets:** Every iteration (`iteration`, `box_threshold`, `max_boxes`, `dominant_error`, `f1`, `Kept`/`Rejected`, `action`) is returned to the UI audit table. With one click (or via `save_preset_name`), the winning configuration is saved into VisionOps Studio's **Versioned Preset Store** (`operation="auto_detect.optimize"`) and applied straight to **Auto Detect**.
+4. **Full Audit Trail & Versioned Presets:** Every iteration (`iteration`, `box_threshold`, `max_boxes`, `dominant_error`, `f1`, `Kept`/`Rejected`, `action`) is returned to the UI audit table. With one click (or via `save_preset_name`), the winning configuration is saved into OcuCycle's **Versioned Preset Store** (`operation="auto_detect.optimize"`) and applied straight to **Auto Detect**.
 
 ### Concrete Example
 
@@ -232,18 +232,18 @@ docker compose -f docker/docker-compose.yml --profile gpu up --build
 docker compose -f docker/docker-compose.yml --profile team-gpu up --build
 ```
 
-In Team Server mode (`VISIONOPS_AUTH_MODE=local`, `VISIONOPS_SERVER_MODE=team`), teammates collaborate through their browsers on a shared GPU host with PostgreSQL 16 concurrency, `Admin` / `Editor` / `Viewer` project RBAC, Personal API Keys for CLI/SDK automation, Docker-safe in-browser server directory browsing, and automatic engineer attribution on VisionVCS commits and RLHF-V Arena votes.
+In Team Server mode (`OCUCYCLE_AUTH_MODE=local`, `OCUCYCLE_SERVER_MODE=team`), teammates collaborate through their browsers on a shared GPU host with PostgreSQL 16 concurrency, `Admin` / `Editor` / `Viewer` project RBAC, Personal API Keys for CLI/SDK automation, Docker-safe in-browser server directory browsing, and automatic engineer attribution on VisionVCS commits and RLHF-V Arena votes.
 
 ### B. Build & Run from Source (macOS Apple Silicon MPS, Linux & WSL2)
 On macOS (Apple Silicon `arm64`), PyTorch automatically unlocks **Apple Metal (MPS)** unified-memory acceleration; on Linux and WSL2, installing `.[gpu,scale]` enables CUDA 12.4 directly in a standard Python 3.12 virtual environment:
 
 ```bash
-git clone https://github.com/nikhilgiji/VisionOps-Studio.git
-cd VisionOps-Studio
+git clone https://github.com/nikhilgiji/OcuCycle.git
+cd OcuCycle
 python3 -m venv .venv && source .venv/bin/activate
 pip install -e ".[ai,scale]"
 npm --prefix frontend ci && npm --prefix frontend run build
-VISIONOPS_OPEN_IN_BROWSER=1 python -m visionops.desktop
+OCUCYCLE_OPEN_IN_BROWSER=1 python -m visionops.desktop
 ```
 
 ---
@@ -258,4 +258,4 @@ OcuCycle is built to be auditable enough for real engineering teams from day one
 
 ---
 
-*If you found this architecture walkthrough helpful, give OcuCycle (VisionOps Studio) a star on GitHub, try deploying the Docker Team Server with VisionVCS branching, and share what computer vision workflow bottlenecks your team wants solved next!*
+*If you found this architecture walkthrough helpful, give OcuCycle (OcuCycle) a star on GitHub, try deploying the Docker Team Server with VisionVCS branching, and share what computer vision workflow bottlenecks your team wants solved next!*

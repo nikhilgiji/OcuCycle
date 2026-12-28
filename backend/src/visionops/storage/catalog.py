@@ -14,6 +14,7 @@ import base64
 import json
 import os
 import re
+import shutil
 import time
 import uuid
 from dataclasses import dataclass
@@ -465,14 +466,170 @@ class MediaCatalog:
             session.commit()
             return True
 
+    def relocate_project_root(
+        self,
+        project_id: str,
+        new_root_dir: str,
+        *,
+        mode: str = "point_only",
+    ) -> dict[str, Any]:
+        """Change a project's root folder with optional data migration.
+
+        Modes:
+        - ``point_only``: Switch project to ``new_root_dir`` without copying/moving existing files
+          (old files remain untouched; new folder starts empty or exposes its own files).
+        - ``move``: Move contents of ``input/``, ``output/``, and ``artifacts/`` into ``new_root_dir``
+          and switch the project there.
+        - ``copy_and_switch``: Copy contents of ``input/``, ``output/``, and ``artifacts/`` into
+          ``new_root_dir`` while keeping a complete backup copy in the old folder, then switch all
+          future operations to ``new_root_dir``.
+        """
+        if mode not in {"point_only", "move", "copy_and_switch"}:
+            raise ValueError(f"Unsupported relocation mode: {mode!r}")
+
+        raw_root = (new_root_dir or "").strip().strip('"').strip("'")
+        if not raw_root:
+            raise ValueError("New root folder path is required")
+        if "\x00" in raw_root or ".." in Path(raw_root).parts:
+            raise ValueError("Project root_dir must be a safe local directory path without '..' traversal")
+
+        new_base = Path(raw_root).expanduser().resolve()
+
+        with Session(self.engine) as session:
+            row = session.get(ProjectRow, project_id) or session.scalar(
+                select(ProjectRow).where(ProjectRow.slug == project_id)
+            )
+            if not row:
+                raise ValueError(f"Project {project_id!r} not found")
+            pid = row.id
+            old_settings = json.loads(row.settings_json or "{}")
+            old_in = Path(row.input_root_path).resolve()
+            old_out = Path(row.output_root_path).resolve()
+            old_art = Path(row.artifacts_root_path).resolve()
+            old_base = Path(str(old_settings.get("root_dir") or old_out.parent)).resolve()
+
+        if new_base == old_base:
+            raise ValueError("New root folder is already the active folder for this project")
+
+        if mode in {"move", "copy_and_switch"}:
+            if new_base.is_relative_to(old_base) or old_base.is_relative_to(new_base):
+                raise ValueError(
+                    "Cannot move or copy project files when the new folder is inside (or encloses) the current folder"
+                )
+
+        new_in = (new_base / "input").resolve()
+        new_out = (new_base / "output").resolve()
+        new_art = (new_base / "artifacts").resolve()
+        new_in.mkdir(parents=True, exist_ok=True)
+        new_out.mkdir(parents=True, exist_ok=True)
+        new_art.mkdir(parents=True, exist_ok=True)
+
+        files_migrated = 0
+        bytes_migrated = 0
+
+        def _count_entry(p: Path) -> tuple[int, int]:
+            if p.is_file():
+                try:
+                    return 1, p.stat().st_size
+                except OSError:
+                    return 1, 0
+            cnt = 0
+            total_b = 0
+            if p.is_dir():
+                for root_s, _, filenames in os.walk(p):
+                    for fn in filenames:
+                        fp = Path(root_s) / fn
+                        cnt += 1
+                        try:
+                            total_b += fp.stat().st_size
+                        except OSError:
+                            pass
+            return cnt, total_b
+
+        if mode in {"move", "copy_and_switch"}:
+            pairs = [(old_in, new_in), (old_out, new_out), (old_art, new_art)]
+            for src_dir, dst_dir in pairs:
+                if not src_dir.exists() or not src_dir.is_dir() or src_dir == dst_dir:
+                    continue
+                for entry in list(src_dir.iterdir()):
+                    c, b = _count_entry(entry)
+                    dst_entry = dst_dir / entry.name
+                    if mode == "copy_and_switch":
+                        if entry.is_dir():
+                            shutil.copytree(entry, dst_entry, dirs_exist_ok=True)
+                        elif entry.is_file():
+                            shutil.copy2(entry, dst_entry)
+                    else:  # move
+                        if entry.is_dir() and dst_entry.exists() and dst_entry.is_dir():
+                            shutil.copytree(entry, dst_entry, dirs_exist_ok=True)
+                            shutil.rmtree(entry)
+                        else:
+                            if dst_entry.exists() and dst_entry.is_file():
+                                dst_entry.unlink()
+                            shutil.move(str(entry), str(dst_entry))
+                    files_migrated += c
+                    bytes_migrated += b
+
+        with Session(self.engine) as session:
+            row = session.get(ProjectRow, pid)
+            assert row is not None
+            merged_settings = json.loads(row.settings_json or "{}")
+            merged_settings["previous_root_dir"] = str(old_base)
+            merged_settings["root_dir"] = str(new_base)
+            merged_settings["root_dir_overridden"] = True
+            merged_settings["last_relocated_mode"] = mode
+            row.input_root_path = str(new_in)
+            row.output_root_path = str(new_out)
+            row.artifacts_root_path = str(new_art)
+            row.settings_json = json.dumps(merged_settings, sort_keys=True)
+            # Clear local root catalog rows from old location so counts match the new root cleanly
+            session.execute(
+                delete(MediaAssetRow).where(
+                    MediaAssetRow.project_id == pid,
+                    MediaAssetRow.root_alias.in_(["input", "output"]),
+                )
+            )
+            session.commit()
+            session.refresh(row)
+            updated_project = row.to_dict()
+
+        scan_output = self.scan_directory_streaming(
+            project_id=pid,
+            root_alias="output",
+            media_type="all",
+            batch_size=self.settings.catalog_scan_batch_size,
+            prune_deleted=True,
+        )
+        scan_input = self.scan_directory_streaming(
+            project_id=pid,
+            root_alias="input",
+            media_type="all",
+            batch_size=self.settings.catalog_scan_batch_size,
+            prune_deleted=True,
+        )
+        stats = self.get_stats(pid)
+        updated_project["image_count"] = int(stats.get("total_images", 0))
+        updated_project["video_count"] = int(stats.get("total_videos", 0))
+        updated_project["total_bytes"] = int(stats.get("total_bytes", 0))
+        return {
+            "project": updated_project,
+            "mode": mode,
+            "old_root_dir": str(old_base),
+            "new_root_dir": str(new_base),
+            "files_migrated": files_migrated,
+            "bytes_migrated": bytes_migrated,
+            "scan_output": scan_output,
+            "scan_input": scan_input,
+        }
+
     def get_root_manager(self, project_id: str = DEFAULT_PROJECT_ID) -> SafeRootManager:
         """Build an isolated SafeRootManager scoped strictly to the specified project."""
-        if project_id == DEFAULT_PROJECT_ID:
+        proj = self.get_project(project_id)
+        if project_id == DEFAULT_PROJECT_ID and (not proj or not proj.get("settings", {}).get("root_dir_overridden")):
             return SafeRootManager(
                 self.settings.get_roots(),
                 allow_local_absolute_paths=self.settings.allow_local_absolute_paths,
             )
-        proj = self.get_project(project_id)
         if not proj:
             raise ValueError(f"Unknown project: {project_id!r}")
         in_path = Path(proj["input_root_path"]).resolve()

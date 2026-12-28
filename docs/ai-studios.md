@@ -1,6 +1,6 @@
 # AI & Deployment Studios (`V2.0`)
 
-VisionOps Studio provides dedicated, consistent UI workspaces for **Auto Segment**, **Auto Depth**, **Auto Detect**, **Live Inference & Metrics**, **Model Evaluation (TIDE)**, and **Conversion Studio**.
+OcuCycle provides dedicated, consistent UI workspaces for **Auto Segment**, **Auto Depth**, **Auto Detect**, **Live Inference & Metrics**, **Model Evaluation (TIDE)**, and **Conversion Studio**.
 
 ---
 
@@ -15,7 +15,7 @@ Automatically segment extracted video frames or images, export simplified **Labe
 
 ### Workflow
 1. Select a video from `input/` (or click **Upload Video**), choose **Sample Every Nth Frame**, and click **Load Frames**.
-2. Choose **Segmentation Model**, **Class Label**, **Max Polygons / Image**, **Max Points / Polygon** (Douglas–Peucker simplification), and **Output Folder** (relative under `output/` or a full local path when `VISIONOPS_ALLOW_LOCAL_ABSOLUTE_PATHS=true`).
+2. Choose **Segmentation Model**, **Class Label**, **Max Polygons / Image**, **Max Points / Polygon** (Douglas–Peucker simplification), and **Output Folder** (relative under `output/` or a full local path when `OCUCYCLE_ALLOW_LOCAL_ABSOLUTE_PATHS=true`).
 3. Click **Run Automatic SAM 2 Segmentation**.
 4. Outputs saved:
    - `<output_folder>/label_studio_predictions.json` (normalized `polygonlabels` ready for Label Studio)

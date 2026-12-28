@@ -1,4 +1,4 @@
-"""Lightweight synchronous Python SDK for VisionOps Studio (VO-044 / DX-001–DX-004).
+"""Lightweight synchronous Python SDK for OcuCycle (pure Apache-2.0).
 
 Requires only httpx (no PyTorch, TensorRT, or heavy ML dependencies).
 """
@@ -233,7 +233,7 @@ class _IntegrationsNamespace:
             json={"base_url": base_url, "api_token": api_token, "project_id": project_id, "predictions_relative_path": predictions_relative_path, "tasks": tasks},
         )
 
-    def push_mlflow(self, *, tracking_uri: str, run_id: str, experiment_name: str = "VisionOps-Studio") -> dict[str, Any]:
+    def push_mlflow(self, *, tracking_uri: str, run_id: str, experiment_name: str = "OcuCycle") -> dict[str, Any]:
         return self._client._request(
             "POST",
             "/api/v1/integrations/mlflow/push",
@@ -248,20 +248,23 @@ class _IntegrationsNamespace:
         )
 
 
-class VisionOps:
-    """Synchronous client for VisionOps Studio REST API."""
+class OcuCycle:
+    """Synchronous Python SDK client for the OcuCycle REST API."""
 
     def __init__(
         self,
         base_url: str = "http://127.0.0.1:8080",
         *,
         api_key: str | None = None,
+        project_id: str | None = None,
         timeout: float = 30.0,
         transport: httpx.BaseTransport | None = None,
     ) -> None:
         headers: dict[str, str] = {}
         if api_key:
             headers["Authorization"] = f"Bearer {api_key}"
+        if project_id:
+            headers["X-OcuCycle-Project"] = project_id
         self._http = httpx.Client(base_url=base_url.rstrip("/"), headers=headers, timeout=timeout, transport=transport)
         self.video = _VideoNamespace(self)
         self.images = _ImagesNamespace(self)
@@ -270,10 +273,11 @@ class VisionOps:
         self.integrations = _IntegrationsNamespace(self)
 
     @classmethod
-    def from_env(cls) -> VisionOps:
+    def from_env(cls) -> OcuCycle:
         return cls(
-            base_url=os.environ.get("VISIONOPS_BASE_URL", "http://127.0.0.1:8080"),
-            api_key=os.environ.get("VISIONOPS_API_KEY"),
+            base_url=os.environ.get("OCUCYCLE_BASE_URL") or os.environ.get("VISIONOPS_BASE_URL", "http://127.0.0.1:8080"),
+            api_key=os.environ.get("OCUCYCLE_API_KEY") or os.environ.get("VISIONOPS_API_KEY"),
+            project_id=os.environ.get("OCUCYCLE_PROJECT_ID") or os.environ.get("VISIONOPS_PROJECT_ID"),
         )
 
     def _request(self, method: str, path: str, **kwargs: Any) -> dict[str, Any]:
@@ -287,8 +291,13 @@ class VisionOps:
     def close(self) -> None:
         self._http.close()
 
-    def __enter__(self) -> VisionOps:
+    def __enter__(self) -> OcuCycle:
         return self
 
     def __exit__(self, *args: object) -> None:
         self.close()
+
+
+# Primary SDK alias + silent legacy compatibility alias
+OcuCycleClient = OcuCycle
+VisionOps = OcuCycle

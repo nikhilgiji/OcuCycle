@@ -223,25 +223,24 @@ def _load_open_inference_backend(model_path: Path, task: str) -> tuple[dict[str,
         except Exception as exc:  # noqa: BLE001
             return None, str(exc)
 
-    # 3. Native PyTorch TorchScript / nn.Module (BSD-3)
+    # 3. Native PyTorch TorchScript / safe nn.Module (BSD-3, blocks legacy pickle by default)
     if ext in {".pt", ".pth", ".torchscript"}:
         try:
             import torch
+            from visionops.core.security.guards import safe_torch_load
 
             device = "cuda" if torch.cuda.is_available() else ("mps" if torch.backends.mps.is_available() else "cpu")
-            try:
-                mod = torch.jit.load(str(model_path), map_location=device)
-                mod.eval()
-                return {"kind": "torchscript", "model": mod, "device": device, "backend": f"torchscript ({device})"}, None
-            except Exception:
-                obj = torch.load(str(model_path), map_location=device, weights_only=False)
-                if hasattr(obj, "eval") and callable(obj):
-                    obj.eval()
-                    return {"kind": "torchscript", "model": obj, "device": device, "backend": f"pytorch_module ({device})"}, None
-                return None, (
-                    "Checkpoint appears to be a raw state_dict or external framework bundle rather than a standalone TorchScript/ONNX graph. "
-                    "Export your model to ONNX (.onnx) or TorchScript (.torchscript) for pure Apache-2.0 live inference."
-                )
+            obj, loader_kind = safe_torch_load(model_path, map_location=device)
+            if loader_kind == "torchscript":
+                obj.eval()
+                return {"kind": "torchscript", "model": obj, "device": device, "backend": f"torchscript ({device})"}, None
+            if hasattr(obj, "eval") and callable(obj):
+                obj.eval()
+                return {"kind": "torchscript", "model": obj, "device": device, "backend": f"pytorch_module ({device}, {loader_kind})"}, None
+            return None, (
+                "Checkpoint appears to be a raw state_dict or external framework bundle rather than a standalone TorchScript/ONNX graph. "
+                "Export your model to ONNX (.onnx) or TorchScript (.torchscript) for pure Apache-2.0 live inference."
+            )
         except Exception as exc:  # noqa: BLE001
             return None, str(exc)
 

@@ -3,10 +3,10 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>OcuCycle — End-to-End VisionOps Studio (Apache-2.0)</title>
+  <title>OcuCycle — End-to-End Computer Vision Studio (Apache-2.0)</title>
   <meta
     name="description"
-    content="OcuCycle is an open-source, self-hosted, inference-only End-to-End VisionOps Studio uniting million-scale catalogs, Git-style VisionVCS, WebDataset sharding, SFT & RLHF/GRPO data pipelines, SAM 2, Depth Anything V2, Grounding DINO, MCP safety, and deterministic TIDE optimization."
+    content="OcuCycle is a pure Apache-2.0, self-hosted, inference-only End-to-End Computer Vision Studio uniting 1M+ DuckDB/WAL catalogs, Git-style VisionVCS, 8-format interop &amp; Lance, WebGL 1M embeddings, WebGL2 3D LiDAR, SFT &amp; RLHF/GRPO data engines, SAM 2, Depth Anything V2, Grounding DINO, MCP safety, and deterministic TIDE optimization."
   />
   <meta name="theme-color" content="#f8f9fb" id="meta-theme-color" />
   <link rel="icon" type="image/svg+xml" href="assets/logo-mark.svg" />
@@ -40,7 +40,7 @@
       <a href="index.html" class="brand" aria-label="OcuCycle Home">
         <img src="assets/logo-mark.svg" alt="OcuCycle emblem" class="brand-mark" width="26" height="26" />
         <span>OcuCycle</span>
-        <span class="brand-version">V3.5</span>
+        <span class="brand-version">V4.1</span>
       </a>
 
       <nav class="nav-links" aria-label="Primary Navigation">
@@ -65,7 +65,7 @@
             </svg>
           </span>
         </button>
-        <a href="https://github.com/nikhilgiji/VisionOps-Studio" target="_blank" rel="noopener noreferrer" class="nav-ghost">GitHub</a>
+        <a href="https://github.com/nikhilgiji/OcuCycle" target="_blank" rel="noopener noreferrer" class="nav-ghost">GitHub</a>
         <a href="#deploy" class="btn btn-primary btn-sm">Get Started <span class="btn-dot" aria-hidden="true"></span></a>
       </div>
 
@@ -110,7 +110,7 @@
         <div class="hero-open-inner" data-parallax="0.16">
           <div class="eyebrow-tag reveal">
             <span class="eyebrow-dot"></span>
-            <span>Apache-2.0 · V3.5 · 80/80 Tests · Apple M5 Pro Benchmarked</span>
+            <span>Apache-2.0 · V4.1 · 111/111 Tests · Apple M5 Pro Benchmarked</span>
           </div>
 
           <h1 class="hero-headline reveal">
@@ -118,9 +118,9 @@
           </h1>
 
           <p class="hero-lead reveal">
-            <strong>OcuCycle</strong> is a self-hosted, inference-only computer vision workspace — uniting
-            million-scale SQLite WAL catalogs, Git-style <strong>VisionVCS</strong>, WebDataset streaming,
-            foundation auto-labeling, and <strong>SFT / RLHF / GRPO</strong> post-training data engines locally.
+            <strong>OcuCycle</strong> is a pure Apache-2.0, self-hosted, inference-only computer vision workspace — uniting
+            million-scale SQLite WAL + DuckDB catalogs, Git-style <strong>VisionVCS</strong>, 8-format &amp; Lance interop,
+            WebGL2 3D LiDAR inspection, foundation auto-labeling, and <strong>SFT / RLHF / GRPO</strong> post-training locally.
           </p>
 
           <div class="hero-actions reveal">
@@ -136,20 +136,20 @@
         <div class="hero-float-telemetry reveal" data-parallax="0.08">
           <div class="hero-telemetry-items">
             <div class="telemetry-unit">
-              <strong>1,745 MB/s</strong>
+              <strong>1,659 MB/s</strong>
               <span>WebDataset Stream</span>
             </div>
             <div class="telemetry-unit">
-              <strong>0.80 ms</strong>
+              <strong>0.45 ms</strong>
+              <span>Keyset @ 1M Rows</span>
+            </div>
+            <div class="telemetry-unit">
+              <strong>0.94 ms</strong>
               <span>VisionVCS Diff</span>
             </div>
             <div class="telemetry-unit">
-              <strong>143.5k /s</strong>
-              <span>RLVR / GRPO Score</span>
-            </div>
-            <div class="telemetry-unit">
-              <strong>391.6 MB</strong>
-              <span>Peak RSS @ 100k</span>
+              <strong>187.3 MB</strong>
+              <span>Peak RSS @ 1M Rows</span>
             </div>
           </div>
 
@@ -188,10 +188,10 @@
               <a href="docs.html#scale-ingest" class="sheet-link">Explore Data Engine Docs →</a>
             </div>
             <div class="sheet-specs">
-              <div class="sheet-spec-row"><span>Polars metadata pre-filter (F010)</span><strong>28,801 rows/s</strong></div>
-              <div class="sheet-spec-row"><span>Crash-resumable WebDataset stream (F051)</span><strong>1,745 MB/s</strong></div>
-              <div class="sheet-spec-row"><span>SQLite WAL keyset query @ 1M rows</span><strong>0.34 ms</strong></div>
-              <div class="sheet-spec-row"><span>PII face &amp; plate compliance receipts (F116)</span><strong>SHA-256</strong></div>
+              <div class="sheet-spec-row"><span>1M-row SQLite WAL bulk ingest</span><strong>77,641 rows/s</strong></div>
+              <div class="sheet-spec-row"><span>Crash-resumable WebDataset stream (F051)</span><strong>1,659 MB/s</strong></div>
+              <div class="sheet-spec-row"><span>SQLite WAL keyset p50 @ 1M rows</span><strong>0.45 ms</strong></div>
+              <div class="sheet-spec-row"><span>Polars pre-filter (100k rows · F010)</span><strong>28,047 rows/s</strong></div>
             </div>
           </article>
 
@@ -207,9 +207,9 @@
               <a href="self-improving-vision.html" class="sheet-link">See Safe Self-Improvement →</a>
             </div>
             <div class="sheet-specs">
-              <div class="sheet-spec-row"><span>Atomic CAS commit &amp; semantic diff</span><strong>3.44 ms · 0.80 ms</strong></div>
+              <div class="sheet-spec-row"><span>Atomic CAS commit &amp; semantic diff</span><strong>3.62 ms · 0.94 ms</strong></div>
               <div class="sheet-spec-row"><span>Multi-cam synchronized episodes (F117)</span><strong>0-leak splits</strong></div>
-              <div class="sheet-spec-row"><span>One-Shot Proposer + BYOM VLM Judge</span><strong>RF-DETR COCO</strong></div>
+              <div class="sheet-spec-row"><span>8-Format Interop + Multimodal Lance</span><strong>Round-trip tested</strong></div>
               <div class="sheet-spec-row"><span>TIDE safe optimization (zero code edits)</span><strong>61.5% → 100% F1</strong></div>
             </div>
           </article>
@@ -508,51 +508,51 @@
           <p class="section-kicker">04 · Verified Real Hardware Telemetry</p>
           <h2 class="section-title">Measured directly on Apple M5 Pro.</h2>
           <p class="section-lead">
-            Produced by <code>vision benchmark --profile standard</code> on Apple M5 Pro (15 cores, 24 GB unified RAM).
+            Produced by <code>ocucycle benchmark --profile standard</code> &amp; <code>scripts/soak_1m_benchmark.py</code> on Apple M5 Pro (15 cores, Python 3.12.13, 2026-12-28).
           </p>
         </div>
 
         <div class="bench-list stagger-layer">
           <div class="bench-row reveal">
-            <strong>WebDataset Shard Streaming (F051)</strong>
-            <span class="bench-sub">28 sequential <code>.tar</code> shards · crash-resumable ring buffer</span>
-            <span class="bench-val">1,745.14 MB/s</span>
+            <strong>1,000,000-Row Catalog Bulk Ingest &amp; Soak</strong>
+            <span class="bench-sub">SQLite WAL · 25k chunks · 4-thread writers (0 locks) · SIGKILL recovery</span>
+            <span class="bench-val">77,641 rows/s · 187.3 MB</span>
             <span class="status-pill">PASS</span>
           </div>
           <div class="bench-row reveal">
-            <strong>SQLite WAL Keyset Pagination</strong>
-            <span class="bench-sub">1,000,000 indexed assets · deep page at row 999,900</span>
-            <span class="bench-val">0.34 ms</span>
+            <strong>SQLite WAL Keyset Cursor Pagination</strong>
+            <span class="bench-sub">1,000,000 indexed assets · 25 deep pages (p50 · p95)</span>
+            <span class="bench-val">0.45 ms · 0.83 ms</span>
+            <span class="status-pill">PASS</span>
+          </div>
+          <div class="bench-row reveal">
+            <strong>WebDataset Shard Streaming (F051)</strong>
+            <span class="bench-sub">28 sequential <code>.tar</code> shards · crash-resumable ring buffer</span>
+            <span class="bench-val">1,658.67 MB/s</span>
             <span class="status-pill">PASS</span>
           </div>
           <div class="bench-row reveal">
             <strong>Git-Style VisionVCS (F020–F070)</strong>
-            <span class="bench-sub">Atomic CAS commit &amp; Hungarian IoU semantic diff</span>
-            <span class="bench-val">3.44 ms · 0.80 ms</span>
+            <span class="bench-sub">250 samples · atomic CAS commit &amp; Hungarian IoU semantic diff</span>
+            <span class="bench-val">3.62 ms · 0.94 ms</span>
             <span class="status-pill">PASS</span>
           </div>
           <div class="bench-row reveal">
-            <strong>Verifiable RLVR / GRPO Scoring (F135)</strong>
-            <span class="bench-sub">1,500 visual rollouts across IoU / OCR / JSON verifiers</span>
-            <span class="bench-val">143,540 /s</span>
+            <strong>CAS Content-Addressed Ingestion</strong>
+            <span class="bench-sub">250 images (26.67 MB) · SHA-256 &amp; BLAKE2b hashing</span>
+            <span class="bench-val">415.5 MB/s · 352.4 MB/s</span>
             <span class="status-pill">PASS</span>
           </div>
           <div class="bench-row reveal">
-            <strong>Multimodal SFT Packaging (F123)</strong>
-            <span class="bench-sub">Qwen-VL / ShareGPT / OpenAI chat JSONL + hygiene gates</span>
-            <span class="bench-val">89,525 rec/s</span>
+            <strong>Polars Pre-Filter &amp; ANN Cosine Dedup</strong>
+            <span class="bench-sub">100k Parquet metadata rows · 2k × 128-d BLAS clustering (9.8 ms)</span>
+            <span class="bench-val">28.0k/s · 204.1k/s</span>
             <span class="status-pill">PASS</span>
           </div>
           <div class="bench-row reveal">
-            <strong>Polars Filter &amp; ANN Cosine Search</strong>
-            <span class="bench-sub">100k Parquet metadata rows · BLAS vector similarity</span>
-            <span class="bench-val">28.8k/s · 198.4k/s</span>
-            <span class="status-pill">PASS</span>
-          </div>
-          <div class="bench-row reveal">
-            <strong>Peak Process Memory (RSS)</strong>
-            <span class="bench-sub">Full benchmark run across 100k rows &amp; 28 shards</span>
-            <span class="bench-val">391.55 MB</span>
+            <strong>Peak Process Memory (Standard Suite RSS)</strong>
+            <span class="bench-sub">Full 8-engine benchmark run across 100k rows &amp; 28 shards</span>
+            <span class="bench-val">393.45 MB</span>
             <span class="status-pill">PASS &lt; 1 GB</span>
           </div>
         </div>
@@ -602,8 +602,8 @@
             <span>OcuCycle</span>
           </a>
           <p class="footer-tagline">
-            End-to-End VisionOps Studio — self-hosted, inference-only computer vision data engineering,
-            Git VisionVCS, and SFT / RLHF / GRPO workspace under Apache-2.0.
+            End-to-End Computer Vision Studio — pure Apache-2.0, self-hosted, inference-only visual data engineering,
+            Git VisionVCS, DuckDB analytics, 3D spatial lab, and SFT / RLHF / GRPO workspace.
           </p>
         </div>
         <div class="footer-col">
@@ -622,14 +622,14 @@
         </div>
         <div class="footer-col">
           <h5>Community</h5>
-          <a href="https://github.com/nikhilgiji/VisionOps-Studio" target="_blank" rel="noopener noreferrer">GitHub Repository ↗</a>
-          <a href="https://visionops-studio.readthedocs.io/en/latest/" target="_blank" rel="noopener noreferrer">ReadTheDocs ↗</a>
-          <a href="https://medium.com/@nikhilfrancisgiji/inside-visionops-studio-building-a-self-hosted-mcp-native-computer-vision-workspace-with-safe-c1abae9925bb" target="_blank" rel="noopener noreferrer">Medium Deep Dive ↗</a>
+          <a href="https://github.com/nikhilgiji/OcuCycle" target="_blank" rel="noopener noreferrer">GitHub Repository ↗</a>
+          <a href="https://ocucycle.readthedocs.io/en/latest/" target="_blank" rel="noopener noreferrer">ReadTheDocs ↗</a>
+          <a href="https://medium.com/@nikhilfrancisgiji/inside-ocucycle-building-a-self-hosted-mcp-native-computer-vision-workspace-with-safe-c1abae9925bb" target="_blank" rel="noopener noreferrer">Medium Deep Dive ↗</a>
         </div>
       </div>
       <div class="footer-bottom">
-        <span>OcuCycle · End-to-End VisionOps Studio · Apache-2.0 License</span>
-        <span class="mono">80/80 Tests · Apple M5 Pro Benchmarked · Local-First</span>
+        <span>OcuCycle V4.1 · End-to-End Computer Vision Studio · Apache-2.0 License</span>
+        <span class="mono">111/111 Tests · Apple M5 Pro Benchmarked · Local-First</span>
       </div>
     </div>
   </footer>

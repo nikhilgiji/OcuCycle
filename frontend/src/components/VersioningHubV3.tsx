@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Camera,
   CheckCircle2,
@@ -12,6 +12,7 @@ import {
   RotateCcw,
 } from 'lucide-react';
 import { api } from '../api';
+import { FormatInteropPanel } from './FormatInteropPanel';
 import { InfoTooltip } from './InfoTooltip';
 import { VisionVcsAndEpisodesV3 } from './VisionVcsAndEpisodesV3';
 
@@ -22,7 +23,7 @@ interface VersioningHubV3Props {
 }
 
 export function VersioningHubV3({ projectId, projectName, onError }: VersioningHubV3Props) {
-  const [subTab, setSubTab] = useState<'datasets' | 'pipelines' | 'vcs' | 'episodes'>('datasets');
+  const [subTab, setSubTab] = useState<'datasets' | 'pipelines' | 'vcs' | 'episodes' | 'interop'>('datasets');
 
   // Datasets State
   const [datasets, setDatasets] = useState<any[]>([]);
@@ -63,6 +64,9 @@ export function VersioningHubV3({ projectId, projectName, onError }: VersioningH
   const [pipeDiff, setPipeDiff] = useState<any | null>(null);
   const [pipeNotice, setPipeNotice] = useState<string | null>(null);
 
+  const onErrorRef = useRef(onError);
+  onErrorRef.current = onError;
+
   const loadDatasets = useCallback(async () => {
     try {
       const res = await api.v3Datasets(projectId);
@@ -71,9 +75,9 @@ export function VersioningHubV3({ projectId, projectName, onError }: VersioningH
         setSelectedDsId(res.items[0].id);
       }
     } catch (e) {
-      onError?.(`Failed to load datasets: ${String(e)}`);
+      onErrorRef.current?.(`Failed to load datasets: ${String(e)}`);
     }
-  }, [projectId, selectedDsId, onError]);
+  }, [projectId, selectedDsId]);
 
   const loadDatasetDetail = useCallback(async (id: string) => {
     if (!id) {
@@ -84,9 +88,9 @@ export function VersioningHubV3({ projectId, projectName, onError }: VersioningH
       const d = await api.v3DatasetDetail(id);
       setDsDetail(d);
     } catch (e) {
-      onError?.(`Failed to load dataset detail: ${String(e)}`);
+      onErrorRef.current?.(`Failed to load dataset detail: ${String(e)}`);
     }
-  }, [onError]);
+  }, []);
 
   const loadPipelines = useCallback(async () => {
     try {
@@ -96,9 +100,9 @@ export function VersioningHubV3({ projectId, projectName, onError }: VersioningH
         setSelectedPipeId(res.items[0].id);
       }
     } catch (e) {
-      onError?.(`Failed to load pipelines: ${String(e)}`);
+      onErrorRef.current?.(`Failed to load pipelines: ${String(e)}`);
     }
-  }, [projectId, selectedPipeId, onError]);
+  }, [projectId, selectedPipeId]);
 
   const loadPipelineDetail = useCallback(async (id: string) => {
     if (!id) {
@@ -111,9 +115,9 @@ export function VersioningHubV3({ projectId, projectName, onError }: VersioningH
       setPipeVersions(v.items);
       setPipeRuns(r.items);
     } catch (e) {
-      onError?.(`Failed to load pipeline history: ${String(e)}`);
+      onErrorRef.current?.(`Failed to load pipeline history: ${String(e)}`);
     }
-  }, [onError]);
+  }, []);
 
   useEffect(() => {
     setSelectedDsId('');
@@ -170,6 +174,15 @@ export function VersioningHubV3({ projectId, projectName, onError }: VersioningH
             }`}
           >
             <Camera className="h-3.5 w-3.5" /> Multi-Cam Episodes
+          </button>
+          <button
+            type="button"
+            onClick={() => setSubTab('interop')}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 font-semibold transition ${
+              subTab === 'interop' ? 'bg-indigo-600 text-white shadow-2xs' : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <Download className="h-3.5 w-3.5" /> Formats, Lance &amp; Cloud SQL
           </button>
         </div>
         <div className="flex items-center gap-2 text-xs text-slate-500">
@@ -725,6 +738,7 @@ export function VersioningHubV3({ projectId, projectName, onError }: VersioningH
 
       {subTab === 'vcs' && <VisionVcsAndEpisodesV3 mode="vcs" projectId={projectId} onError={onError} />}
       {subTab === 'episodes' && <VisionVcsAndEpisodesV3 mode="episodes" projectId={projectId} onError={onError} />}
+      {subTab === 'interop' && <FormatInteropPanel projectId={projectId} onError={onError} />}
     </div>
   );
 }

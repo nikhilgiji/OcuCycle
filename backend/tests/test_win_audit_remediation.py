@@ -160,9 +160,13 @@ def test_win015_sam2_pt_capability_requires_sam2_package(tmp_path: Path) -> None
         assert "sam2" in cap.unavailable_reason.lower()
 
 
-def test_windows_powershell_scripts_are_pure_ascii() -> None:
+def test_legacy_windows_installer_retired_and_ps1_pure_ascii() -> None:
     repo_root = Path(__file__).resolve().parents[2]
-    for rel in ("installer/windows/bootstrap_runtime.ps1", "packaging/windows/install.ps1"):
-        data = (repo_root / rel).read_bytes()
+    # V3 ships exclusively via Docker and Build-from-Source (legacy Inno Setup installer retired)
+    assert not (repo_root / "installer" / "windows").exists()
+    for ps1 in repo_root.rglob("*.ps1"):
+        if ".venv" in ps1.parts or "node_modules" in ps1.parts:
+            continue
+        data = ps1.read_bytes()
         non_ascii = [b for b in data if b > 127]
-        assert not non_ascii, f"Non-ASCII byte(s) found in {rel}: {non_ascii[:10]}"
+        assert not non_ascii, f"Non-ASCII byte(s) found in {ps1}: {non_ascii[:10]}"

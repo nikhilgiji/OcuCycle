@@ -10,6 +10,7 @@ from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from visionops.config import Settings
+from visionops.storage.audit_log import SecurityAuditLog
 from visionops.storage.auth import get_current_actor, get_current_user
 from visionops.core.curation.frontier import extract_motion_gated_keyframes, sample_semdedup_coreset
 from visionops.core.curation.mixtures import (
@@ -220,6 +221,7 @@ def create_v3_frontier_router(
     catalog: MediaCatalog,
     versioning: VersioningStore,  # noqa: ARG001
     similarity: SimilarityEngine,
+    audit_log: SecurityAuditLog | None = None,
 ) -> APIRouter:
     router = APIRouter()
 
@@ -455,6 +457,19 @@ def create_v3_frontier_router(
         )
         out_clean = req.output_relative_dir.strip("/")
         res["preview_relative_paths"] = [f"{out_clean}/{it['output_filename']}" for it in res["items"][:24]]
+        if audit_log is not None:
+            audit_log.append(
+                "privacy.pii_redact",
+                actor=get_current_actor("local"),
+                project_id=req.project_id,
+                details={
+                    "output_relative_dir": req.output_relative_dir,
+                    "style": req.style,
+                    "images_processed": res.get("images_processed", len(res.get("items") or [])),
+                    "total_redactions": res.get("total_redactions", 0),
+                    "audit_receipt_sha256": res.get("audit_receipt_sha256") or res.get("receipt_sha256") or "",
+                },
+            )
         return res
 
     # ------------------------------------------------------------------

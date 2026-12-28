@@ -43,15 +43,25 @@ class ShardedMediaCache:
         *,
         max_thumb_bytes: int = 2 * 1024 * 1024 * 1024,  # 2 GB
         max_proxy_bytes: int = 4 * 1024 * 1024 * 1024,  # 4 GB
+        max_total_bytes: int | None = None,  # Global quota across thumbs + posters + proxies (VISIONOPS_CACHE_MAX_GB)
+        evict_every_n_writes: int = 100,
     ) -> None:
         self.cache_root = cache_root.resolve()
         self.thumb_dir = self.cache_root / "thumbs"
         self.poster_dir = self.cache_root / "posters"
         self.proxy_dir = self.cache_root / "proxies"
-        self.max_thumb_bytes = max(1 * 1024 * 1024, int(max_thumb_bytes))
-        self.max_proxy_bytes = max(10 * 1024 * 1024, int(max_proxy_bytes))
+        self.max_total_bytes = max(1024, int(max_total_bytes)) if max_total_bytes is not None else max(
+            1024, int(max_thumb_bytes) + int(max_proxy_bytes)
+        )
+        self.max_thumb_bytes = min(max(1024, int(max_thumb_bytes)), self.max_total_bytes)
+        self.max_proxy_bytes = min(max(1024, int(max_proxy_bytes)), self.max_total_bytes)
+        self.evict_every_n_writes = max(1, int(evict_every_n_writes))
         self._evict_lock = threading.Lock()
         self._writes_since_evict = 0
+        self._last_evicted_files = 0
+        self._last_freed_bytes = 0
+        self._janitor_stop = threading.Event()
+        self._janitor_thread: threading.Thread | None = None
         self.thumb_dir.mkdir(parents=True, exist_ok=True)
         self.poster_dir.mkdir(parents=True, exist_ok=True)
         self.proxy_dir.mkdir(parents=True, exist_ok=True)
@@ -365,6 +375,7 @@ class ShardedMediaCache:
             tmp_mp4.unlink(missing_ok=True)
 
         self.evict_directory_lru(self.proxy_dir, self.max_proxy_bytes)
+        self.enforce_global_quota_lru()
         return CachedArtifact(
             path=target,
             etag=etag,
@@ -375,41 +386,145 @@ class ShardedMediaCache:
 
     def _maybe_evict_thumbs(self) -> None:
         self._writes_since_evict += 1
-        if self._writes_since_evict < 250:
+        if self._writes_since_evict < self.evict_every_n_writes:
             return
         self._writes_since_evict = 0
         if self._evict_lock.acquire(blocking=False):
             try:
                 self.evict_directory_lru(self.thumb_dir, self.max_thumb_bytes)
-                self.evict_directory_lru(self.poster_dir, self.max_thumb_bytes // 2)
+                self.evict_directory_lru(self.poster_dir, max(1024, self.max_thumb_bytes // 2))
+                self._enforce_global_quota_locked()
             finally:
                 self._evict_lock.release()
+
+    def start_background_janitor(self, interval_seconds: int = 300) -> None:
+        """Start a lightweight daemon thread that periodically enforces the global LRU disk quota."""
+        if self._janitor_thread is not None and self._janitor_thread.is_alive():
+            return
+        step = max(10, int(interval_seconds))
+        self._janitor_stop.clear()
+
+        def _loop() -> None:
+            while not self._janitor_stop.wait(step):
+                try:
+                    self.enforce_global_quota_lru()
+                except Exception:
+                    pass
+
+        self._janitor_thread = threading.Thread(target=_loop, name="ocucycle-cache-janitor", daemon=True)
+        self._janitor_thread.start()
+
+    def stop_background_janitor(self) -> None:
+        self._janitor_stop.set()
+
+    def _prune_empty_shard_dirs(self, root_dir: Path) -> None:
+        if not root_dir.exists():
+            return
+        for dirpath, _dirnames, _filenames in os.walk(root_dir, topdown=False):
+            p = Path(dirpath)
+            if p == root_dir:
+                continue
+            try:
+                if not any(p.iterdir()):
+                    p.rmdir()
+            except OSError:
+                pass
+
+    def _collect_cache_entries(self, directories: list[Path]) -> tuple[list[tuple[float, int, Path]], int]:
+        entries: list[tuple[float, int, Path]] = []
+        total_bytes = 0
+        for d in directories:
+            if not d.exists():
+                continue
+            stack = [d]
+            while stack:
+                cur = stack.pop()
+                try:
+                    with os.scandir(cur) as it:
+                        for e in it:
+                            if e.is_dir(follow_symlinks=False):
+                                stack.append(Path(e.path))
+                            elif e.is_file(follow_symlinks=False) and not e.name.startswith("."):
+                                try:
+                                    st = e.stat(follow_symlinks=False)
+                                    total_bytes += st.st_size
+                                    # Use the most recent of atime/mtime so recently served tiles stay hot
+                                    recency = max(st.st_mtime, st.st_atime)
+                                    entries.append((recency, st.st_size, Path(e.path)))
+                                except OSError:
+                                    continue
+                except OSError:
+                    continue
+        return entries, total_bytes
+
+    def _enforce_global_quota_locked(
+        self,
+        *,
+        max_bytes: int | None = None,
+        target_ratio: float = 0.85,
+        clear_all: bool = False,
+    ) -> dict[str, int]:
+        limit = self.max_total_bytes if max_bytes is None else max(0, int(max_bytes))
+        dirs = [self.thumb_dir, self.poster_dir, self.proxy_dir]
+        entries, total_bytes = self._collect_cache_entries(dirs)
+
+        if not clear_all and total_bytes <= limit:
+            return {
+                "evicted_files": 0,
+                "freed_bytes": 0,
+                "remaining_bytes": total_bytes,
+                "max_total_bytes": limit,
+            }
+
+        target_bytes = 0 if clear_all else int(limit * max(0.0, min(1.0, target_ratio)))
+        entries.sort(key=lambda item: item[0])  # oldest / least recently used first
+        evicted = 0
+        freed = 0
+        for _recency, sz, p in entries:
+            if not clear_all and total_bytes <= target_bytes:
+                break
+            try:
+                p.unlink(missing_ok=True)
+                total_bytes -= sz
+                freed += sz
+                evicted += 1
+            except OSError:
+                continue
+
+        if evicted > 0:
+            self._last_evicted_files = evicted
+            self._last_freed_bytes = freed
+            for d in dirs:
+                self._prune_empty_shard_dirs(d)
+
+        return {
+            "evicted_files": evicted,
+            "freed_bytes": freed,
+            "remaining_bytes": max(0, total_bytes),
+            "max_total_bytes": limit,
+        }
+
+    def enforce_global_quota_lru(
+        self,
+        *,
+        max_bytes: int | None = None,
+        target_ratio: float = 0.85,
+        clear_all: bool = False,
+    ) -> dict[str, int]:
+        """Thread-safe global LRU eviction across thumbs, posters, and 720p video proxies."""
+        with self._evict_lock:
+            return self._enforce_global_quota_locked(
+                max_bytes=max_bytes,
+                target_ratio=target_ratio,
+                clear_all=clear_all,
+            )
 
     def evict_directory_lru(self, directory: Path, max_bytes: int) -> dict[str, int]:
         """Evict least-recently-used files from a sharded cache directory down to 85% of max_bytes."""
         if not directory.exists():
             return {"evicted_files": 0, "freed_bytes": 0, "remaining_bytes": 0}
 
-        entries: list[tuple[float, int, Path]] = []
-        total_bytes = 0
-        stack = [directory]
-        while stack:
-            cur = stack.pop()
-            try:
-                with os.scandir(cur) as it:
-                    for e in it:
-                        if e.is_dir(follow_symlinks=False):
-                            stack.append(Path(e.path))
-                        elif e.is_file(follow_symlinks=False) and not e.name.startswith("."):
-                            try:
-                                st = e.stat(follow_symlinks=False)
-                                total_bytes += st.st_size
-                                entries.append((st.st_mtime, st.st_size, Path(e.path)))
-                            except OSError:
-                                continue
-            except OSError:
-                continue
-
+        entries, total_bytes = self._collect_cache_entries([directory])
         if total_bytes <= max_bytes:
             return {"evicted_files": 0, "freed_bytes": 0, "remaining_bytes": total_bytes}
 
@@ -427,9 +542,11 @@ class ShardedMediaCache:
                 evicted += 1
             except OSError:
                 continue
+        if evicted > 0:
+            self._prune_empty_shard_dirs(directory)
         return {"evicted_files": evicted, "freed_bytes": freed, "remaining_bytes": max(0, total_bytes)}
 
-    def get_cache_stats(self) -> dict[str, int]:
+    def get_cache_stats(self) -> dict[str, int | float]:
         def _dir_size(d: Path) -> tuple[int, int]:
             cnt = 0
             sz = 0
@@ -456,6 +573,8 @@ class ShardedMediaCache:
         tc, tb = _dir_size(self.thumb_dir)
         pc, pb = _dir_size(self.poster_dir)
         xc, xb = _dir_size(self.proxy_dir)
+        total_b = tb + pb + xb
+        util_pct = round((total_b / self.max_total_bytes) * 100.0, 2) if self.max_total_bytes > 0 else 0.0
         return {
             "thumbnail_files": tc,
             "thumbnail_bytes": tb,
@@ -463,7 +582,12 @@ class ShardedMediaCache:
             "poster_bytes": pb,
             "proxy_files": xc,
             "proxy_bytes": xb,
-            "total_cache_bytes": tb + pb + xb,
+            "total_cache_bytes": total_b,
             "max_thumb_bytes": self.max_thumb_bytes,
             "max_proxy_bytes": self.max_proxy_bytes,
+            "max_total_bytes": self.max_total_bytes,
+            "cache_max_gb": round(self.max_total_bytes / (1024 ** 3), 2),
+            "utilization_pct": util_pct,
+            "last_evicted_files": self._last_evicted_files,
+            "last_freed_bytes": self._last_freed_bytes,
         }

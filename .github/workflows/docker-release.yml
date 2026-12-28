@@ -1,0 +1,141 @@
+name: Dual-Registry Docker Release (GHCR + Docker Hub · Cosign · SBOM · Trivy)
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Optional image tag (defaults to short SHA)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+env:
+  GHCR_IMAGE: ghcr.io/nikhilgiji/ocucycle
+
+jobs:
+  build-scan-sign-push:
+    name: Build Once, Trivy Gate, Push Identical Digest & Cosign (${{ matrix.variant }})
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - variant: cpu
+            dockerfile: docker/Dockerfile.cpu
+            platforms: linux/amd64,linux/arm64
+          - variant: cuda12.4
+            dockerfile: docker/Dockerfile.gpu
+            platforms: linux/amd64
+
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Set up QEMU (Multi-Arch linux/amd64 + linux/arm64)
+        uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+
+      - name: Run Full-Stack Pure Apache-2.0 Transitive License Gate
+        run: |
+          python3 -m pip install --upgrade pip
+          pip install -e .
+          python3 scripts/check_licenses.py
+
+      - name: Build Local Image Once for Trivy Vulnerability Gate
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: .
+          file: ${{ matrix.dockerfile }}
+          load: true
+          tags: ocucycle:scan-${{ matrix.variant }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Trivy CRITICAL Vulnerability Gate (Fails Build on Unfixed CRITICAL CVEs)
+        uses: aquasecurity/trivy-action@915b19bbe73b92a6cf82a1bc12b087c9a19a5fe2 # v0.28.0
+        with:
+          image-ref: ocucycle:scan-${{ matrix.variant }}
+          format: table
+          exit-code: "1"
+          ignore-unfixed: true
+          vuln-type: os,library
+          severity: CRITICAL
+
+      - name: Log in to GitHub Container Registry (Least-Privilege GITHUB_TOKEN)
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Log in to Docker Hub (Scoped PAT — Never Account Password)
+        if: ${{ secrets.DOCKERHUB_USERNAME != '' && secrets.DOCKERHUB_TOKEN != '' }}
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Compute Dual-Registry SemVer Tags (Identical Digest to GHCR + Docker Hub)
+        id: tags
+        env:
+          DOCKERHUB_USER: ${{ secrets.DOCKERHUB_USERNAME }}
+          MANUAL_TAG: ${{ github.event.inputs.tag }}
+          VARIANT: ${{ matrix.variant }}
+        run: |
+          TAG="${MANUAL_TAG:-${GITHUB_REF_NAME#refs/tags/}}"
+          if [ -z "$TAG" ] || [ "$TAG" = "main" ] || [ "$TAG" = "development" ]; then
+            TAG="sha-${GITHUB_SHA::12}"
+          fi
+          TAG_LIST=("${TAG}-${VARIANT}" "latest-${VARIANT}")
+          if [[ "$TAG" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
+            MAJOR="${BASH_REMATCH[1]}"
+            MINOR="${BASH_REMATCH[2]}"
+            TAG_LIST+=("${MAJOR}.${MINOR}-${VARIANT}" "${MAJOR}-${VARIANT}")
+          fi
+          TAGS=""
+          for t in "${TAG_LIST[@]}"; do
+            TAGS="${TAGS:+${TAGS},}${GHCR_IMAGE}:${t}"
+            if [ -n "$DOCKERHUB_USER" ]; then
+              TAGS="${TAGS},docker.io/${DOCKERHUB_USER}/ocucycle:${t}"
+            fi
+          done
+          echo "tags=${TAGS}" >> "$GITHUB_OUTPUT"
+          echo "primary_tag=${TAG}-${VARIANT}" >> "$GITHUB_OUTPUT"
+
+      - name: Push Identical Digest + Attach CycloneDX/SPDX SBOM & SLSA Provenance
+        id: build-push
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: .
+          file: ${{ matrix.dockerfile }}
+          platforms: ${{ matrix.platforms }}
+          push: true
+          tags: ${{ steps.tags.outputs.tags }}
+          sbom: true
+          provenance: mode=max
+          cache-from: type=gha
+
+      - name: Install Cosign (Sigstore Keyless OIDC)
+        uses: sigstore/cosign-installer@398d4b0eeef1380460a10c8013a76f728fb906ac # v3
+
+      - name: Sign Immutable Digest on GHCR & Docker Hub with Cosign
+        env:
+          DIGEST: ${{ steps.build-push.outputs.digest }}
+          DOCKERHUB_USER: ${{ secrets.DOCKERHUB_USERNAME }}
+          HAS_DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN != '' }}
+        run: |
+          cosign sign --yes "${GHCR_IMAGE}@${DIGEST}"
+          if [ -n "$DOCKERHUB_USER" ] && [ "$HAS_DOCKERHUB_TOKEN" = "true" ]; then
+            cosign sign --yes "docker.io/${DOCKERHUB_USER}/ocucycle@${DIGEST}"
+          fi

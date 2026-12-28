@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import shutil
 import sys
 from contextvars import ContextVar
@@ -19,22 +20,38 @@ from pydantic import BaseModel, Field
 
 from visionops import __version__
 from visionops.api.auth_routes import create_auth_router
+from visionops.api.v3_analytics_routes import create_v3_analytics_router
 from visionops.api.v3_frontier_routes import create_v3_frontier_router
 from visionops.api.v3_intel_routes import create_v3_intel_router
+from visionops.api.v3_interop_routes import create_v3_interop_router
+from visionops.api.v3_onboarding_routes import create_v3_onboarding_router
 from visionops.api.v3_routes import create_v3_router
 from visionops.api.v3_scale_routes import create_v3_scale_router
+from visionops.api.v3_stage3_routes import create_v3_stage3_router
+from visionops.api.v3_stage4_routes import create_v3_stage4_router
 from visionops.api.v3_vcs_routes import create_v3_vcs_router
 from visionops.api.v3_versioning_routes import create_v3_versioning_router
 from visionops.config import Settings
+from visionops.core.analytics.duckdb_engine import CatalogAnalyticsEngine
+from visionops.core.collaboration.review_engine import MakerCheckerReviewStore
+from visionops.core.distributed.cluster import DistributedClusterManager
 from visionops.core.media.thumbnails import ShardedMediaCache
+from visionops.core.plugins.registry import PluginRegistry
+from visionops.core.security.guards import configure_pil_decompression_guard, safe_torch_load
 from visionops.core.similarity.engine import SimilarityEngine
+from visionops.core.spatial3d.streaming import SensorRingBuffer
+from visionops.core.training.dispatcher import ExternalTrainingDispatcher
+from visionops.storage.audit_log import SecurityAuditLog
 from visionops.storage.auth import (
     SESSION_COOKIE_NAME,
     TeamAuthStore,
+    get_current_actor,
+    get_current_user,
     reset_current_user,
     set_current_user,
 )
 from visionops.storage.catalog import DEFAULT_PROJECT_ID, MediaCatalog
+from visionops.storage.migrations import get_migration_status, run_migrations
 from visionops.storage.versioning import VersioningStore
 from visionops.core.advisors.suite import (
     prioritize_active_learning_queue,
@@ -330,6 +347,9 @@ class _ProjectScopedRootManager:
 def create_app(settings: Settings | None = None) -> FastAPI:
     cfg = settings or Settings()
     cfg.ensure_local_dirs()
+    pil_max_pixels = configure_pil_decompression_guard()
+    # Losslessly apply any pending Alembic schema migrations (SQLite WAL & PostgreSQL 16)
+    run_migrations(cfg.effective_database_url)
     default_roots = SafeRootManager(
         cfg.get_roots(),
         allow_local_absolute_paths=cfg.allow_local_absolute_paths,
@@ -337,14 +357,24 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     store = JobStore(database_url=cfg.effective_database_url)
     catalog = MediaCatalog(cfg, engine=store.engine)
     auth_store = TeamAuthStore(cfg, engine=store.engine)
+    audit_log = SecurityAuditLog(cfg.state_dir.resolve() / "security_audit.jsonl")
     roots = _ProjectScopedRootManager(default_roots, catalog)
     versioning = VersioningStore(cfg, catalog)
     similarity = SimilarityEngine(cfg, catalog, versioning)
+    analytics = CatalogAnalyticsEngine(cfg, catalog, similarity)
+    reviews = MakerCheckerReviewStore(catalog)
+    trainer = ExternalTrainingDispatcher(cfg, catalog, analytics)
+    plugins = PluginRegistry()
+    spatial_ring = SensorRingBuffer()
+    distributed_cluster = DistributedClusterManager()
     media_cache = ShardedMediaCache(
         cfg.state_dir.resolve() / "cache",
-        max_thumb_bytes=cfg.thumbnail_cache_max_mb * 1024 * 1024,
-        max_proxy_bytes=cfg.proxy_cache_max_mb * 1024 * 1024,
+        max_thumb_bytes=cfg.effective_thumb_cache_max_bytes,
+        max_proxy_bytes=cfg.effective_proxy_cache_max_bytes,
+        max_total_bytes=cfg.effective_cache_max_bytes,
     )
+    if not os.environ.get("PYTEST_CURRENT_TEST"):
+        media_cache.start_background_janitor(cfg.cache_evict_interval_seconds)
     copilot = CopilotPlanner()
 
     def _project_state_dir() -> Path:
@@ -360,13 +390,49 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return d
 
     app = FastAPI(title=cfg.app_name, version=__version__)
-    app.include_router(create_auth_router(cfg, auth_store, catalog))
+    app.include_router(create_auth_router(cfg, auth_store, catalog, audit_log=audit_log))
     app.include_router(create_v3_router(cfg, store, catalog, media_cache, auth_store=auth_store))
     app.include_router(create_v3_versioning_router(cfg, catalog, versioning))
     app.include_router(create_v3_intel_router(cfg, store, catalog, similarity))
-    app.include_router(create_v3_frontier_router(cfg, catalog, versioning, similarity))
-    app.include_router(create_v3_vcs_router(cfg, catalog))
+    app.include_router(create_v3_frontier_router(cfg, catalog, versioning, similarity, audit_log=audit_log))
+    app.include_router(create_v3_vcs_router(cfg, catalog, audit_log=audit_log))
     app.include_router(create_v3_scale_router(cfg, catalog, similarity))
+    app.include_router(create_v3_analytics_router(analytics, store))
+    app.include_router(create_v3_interop_router(cfg, catalog, similarity, audit_log=audit_log))
+    app.include_router(create_v3_stage3_router(cfg, store, catalog, reviews, trainer, plugins))
+    app.include_router(create_v3_stage4_router(cfg, catalog, spatial_ring, distributed_cluster))
+    app.include_router(create_v3_onboarding_router(cfg, catalog, similarity, analytics, reviews, audit_log=audit_log))
+
+    @app.get("/api/v1/security/status")
+    def security_status() -> dict:
+        chain = audit_log.verify_chain()
+        return {
+            "license": "Apache-2.0",
+            "auth_mode": auth_store.auth_mode,
+            "pil_max_image_pixels": pil_max_pixels,
+            "safe_torch_weights_only_default": True,
+            "unsafe_pickle_opt_in_active": os.environ.get("OCUCYCLE_ALLOW_UNSAFE_PICKLE", "").strip().lower()
+            in {"1", "true", "yes"},
+            "audit_log": chain,
+        }
+
+    @app.get("/api/v1/security/audit-log")
+    def get_security_audit_log(
+        limit: int = Query(default=100, ge=1, le=2000),
+        event_type: str | None = Query(default=None),
+        project_id: str | None = Query(default=None),
+        verify: bool = Query(default=True),
+    ) -> dict:
+        if auth_store.auth_mode != "off":
+            user = get_current_user()
+            if user is None:
+                raise HTTPException(status_code=401, detail="Authentication required.")
+            if user.get("global_role") != "admin":
+                raise HTTPException(status_code=403, detail="Global Admin role required to read security audit log.")
+        res = audit_log.list_entries(limit=limit, event_type=event_type, project_id=project_id)
+        if verify:
+            res["chain_verification"] = audit_log.verify_chain()
+        return res
     app.add_middleware(
         CORSMiddleware,
         allow_origins=["http://127.0.0.1:5173", "http://localhost:5173"],
@@ -414,6 +480,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         "/api/v1/v3/frontier/eval/temporal-flicker",
         "/api/v1/v3/frontier/eval/quantization-parity",
         "/api/v1/v3/frontier/curation/slice-histograms",
+        "/api/v1/system/reveal-path",
+        "/api/v1/v3/analytics/facets",
+        "/api/v1/v3/analytics/nl-query",
+        "/api/v1/v3/analytics/overlays/batch",
+        "/api/v1/v3/analytics/eval-runs/diff",
+        "/api/v1/v3/similarity/text-search",
+        "/api/v1/v3/similarity/patch-search",
+        "/api/v1/v3/interop/httpfs/query",
+        "/api/v1/v3/spatial3d/parse",
     }
 
     @app.middleware("http")
@@ -424,7 +499,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
         req_path = request.url.path
         req_pid = (
-            request.headers.get("x-visionops-project")
+            request.headers.get("x-ocucycle-project")
+            or request.headers.get("x-visionops-project")
             or request.query_params.get("project_id")
             or DEFAULT_PROJECT_ID
         ).strip() or DEFAULT_PROJECT_ID
@@ -553,6 +629,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             return True
         return bool(os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))
 
+    @app.get("/api/v1/system/migrations")
+    def system_migrations_status() -> dict:
+        """Report Alembic database schema migration status across SQLite WAL and PostgreSQL 16."""
+        return get_migration_status(cfg.effective_database_url)
+
     @app.get("/api/v1/system/browse-fs")
     def browse_server_fs(
         root: str = Query(default="output"),
@@ -611,6 +692,86 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "roots": [{"id": k, "path": str(v)} for k, v in rmap.items()],
             "dirs": dirs[:500],
             "files": files[:500],
+        }
+
+    @app.post("/api/v1/system/reveal-path")
+    def reveal_asset_in_root_directory(payload: dict) -> dict:
+        """Reveal an approved project file or folder in the host OS file manager (Finder/Explorer) or return its path in Docker/Team mode."""
+        import os
+        import subprocess
+        import sys
+
+        pid = str(payload.get("project_id") or get_active_project_id() or DEFAULT_PROJECT_ID).strip() or DEFAULT_PROJECT_ID
+        root_alias = str(payload.get("root_alias") or "output").strip()
+        rel_path = str(payload.get("relative_path") or "").strip().replace("\\", "/").lstrip("/")
+
+        if root_alias.startswith("s3:"):
+            mounts = catalog.list_cloud_mounts(pid)
+            m = next((item for item in mounts if item.get("root_alias") == root_alias), None)
+            if not m:
+                raise HTTPException(status_code=404, detail=f"Cloud mount {root_alias!r} not found")
+            local_mirror = (m.get("local_mirror_dir") or "").strip()
+            if not local_mirror:
+                bucket = m.get("bucket", "")
+                return {
+                    "opened": False,
+                    "mode": "cloud",
+                    "absolute_path": f"s3://{bucket}/{rel_path}",
+                    "parent_dir": f"s3://{bucket}/{os.path.dirname(rel_path)}".rstrip("/"),
+                    "relative_path": rel_path,
+                }
+            base = Path(local_mirror).expanduser().resolve()
+            target = (base / rel_path).resolve() if rel_path else base
+            try:
+                target.relative_to(base)
+            except ValueError as exc:
+                raise HTTPException(status_code=403, detail="Path escapes mounted local mirror root.") from exc
+        else:
+            try:
+                rm = catalog.get_root_manager(pid)
+                target = rm.resolve(root_alias, rel_path, require_writable=False)
+            except (ValueError, PathSafetyError) as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+        if not target.exists():
+            raise HTTPException(status_code=404, detail=f"Path does not exist on disk: {rel_path or root_alias}")
+
+        parent_dir = str(target.parent if target.is_file() else target)
+        can_open = _native_picker_available() and not os.environ.get("PYTEST_CURRENT_TEST")
+        if can_open:
+            try:
+                if sys.platform == "darwin":
+                    subprocess.Popen(["open", "-R", str(target)])
+                elif os.name == "nt":
+                    if target.is_file():
+                        subprocess.Popen(["explorer", f"/select,{target}"])
+                    else:
+                        subprocess.Popen(["explorer", str(target)])
+                else:
+                    subprocess.Popen(["xdg-open", parent_dir])
+                return {
+                    "opened": True,
+                    "mode": "desktop",
+                    "absolute_path": str(target),
+                    "parent_dir": parent_dir,
+                    "relative_path": rel_path,
+                }
+            except Exception as exc:
+                return {
+                    "opened": False,
+                    "mode": "desktop_error",
+                    "error": str(exc),
+                    "absolute_path": str(target),
+                    "parent_dir": parent_dir,
+                    "relative_path": rel_path,
+                }
+
+        return {
+            "opened": False,
+            "mode": "server",
+            "absolute_path": str(target),
+            "parent_dir": parent_dir,
+            "relative_path": rel_path,
         }
 
     @app.post("/api/v1/system/mkdir", status_code=201)
@@ -1443,16 +1604,19 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         try:
             import torch
 
-            try:
-                module = torch.jit.load(str(src_path), map_location="cpu")
-            except Exception:
-                loaded = torch.load(str(src_path), map_location="cpu", weights_only=False)
-                if not (hasattr(loaded, "eval") and callable(loaded)):
-                    raise ValueError(
-                        "Source .pt file is a weight-only state_dict rather than a traced TorchScript/nn.Module. "
-                        "Export to TorchScript or ONNX first from your training script."
-                    )
-                module = loaded
+            loaded, _loader_kind = safe_torch_load(
+                src_path,
+                map_location="cpu",
+                audit_log=audit_log,
+                actor=get_current_actor("local"),
+                project_id=_CURRENT_PROJECT_ID.get(),
+            )
+            if not (hasattr(loaded, "eval") and callable(loaded)):
+                raise ValueError(
+                    "Source .pt file is a weight-only state_dict rather than a traced TorchScript/nn.Module. "
+                    "Export to TorchScript or ONNX first from your training script."
+                )
+            module = loaded
             module.eval()
             dummy = torch.randn(1, 3, imgsz, imgsz)
             if precision == "fp16":
@@ -1769,131 +1933,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             return push_run_to_mlflow(tracking_uri=tracking_uri, experiment_name=experiment_name, run=run)
         except (ValueError, RuntimeError) as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-    @app.post("/api/v1/integrations/s3/list")
-    def integrations_s3_list(payload: dict) -> dict:
-        from visionops.storage.s3 import S3Config, S3StorageConnector
-
-        bucket = str(payload.get("bucket") or "").strip()
-        if not bucket:
-            raise HTTPException(status_code=422, detail="bucket is required")
-        try:
-            conn = S3StorageConnector(
-                S3Config(
-                    bucket=bucket,
-                    endpoint_url=str(payload.get("endpoint_url") or "").strip() or None,
-                    access_key=str(payload.get("access_key") or "").strip() or None,
-                    secret_key=str(payload.get("secret_key") or "").strip() or None,
-                    region_name=str(payload.get("region_name") or "us-east-1"),
-                )
-            )
-            objects = conn.list_objects(prefix=str(payload.get("prefix") or ""), limit=int(payload.get("limit", 100)))
-        except Exception as exc:  # noqa: BLE001
-            raise HTTPException(status_code=502, detail=f"S3/MinIO list failed: {exc}") from exc
-        return {"bucket": bucket, "count": len(objects), "objects": objects}
-
-    @app.post("/api/v1/integrations/s3/download", status_code=201)
-    def integrations_s3_download(payload: dict) -> dict:
-        from visionops.storage.s3 import S3Config, S3StorageConnector
-
-        bucket = str(payload.get("bucket") or "").strip()
-        key = str(payload.get("key") or "").strip()
-        target_root = str(payload.get("target_root_alias") or "input").strip()
-        target_rel = str(payload.get("target_relative_path") or Path(key).name).strip()
-        if not bucket or not key:
-            raise HTTPException(status_code=422, detail="bucket and key are required")
-        try:
-            dest = roots.resolve(target_root, target_rel, require_writable=(target_root != "input"))
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            conn = S3StorageConnector(
-                S3Config(
-                    bucket=bucket,
-                    endpoint_url=str(payload.get("endpoint_url") or "").strip() or None,
-                    access_key=str(payload.get("access_key") or "").strip() or None,
-                    secret_key=str(payload.get("secret_key") or "").strip() or None,
-                    region_name=str(payload.get("region_name") or "us-east-1"),
-                )
-            )
-            conn.download_file(key, dest)
-        except PathSafetyError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
-        except Exception as exc:  # noqa: BLE001
-            raise HTTPException(status_code=502, detail=f"S3/MinIO download failed: {exc}") from exc
-        return {"downloaded": True, "key": key, "target_root": target_root, "target_relative_path": target_rel}
-
-    @app.post("/api/v1/integrations/s3/upload", status_code=201)
-    def integrations_s3_upload(payload: dict) -> dict:
-        from visionops.storage.s3 import S3Config, S3StorageConnector
-
-        bucket = str(payload.get("bucket") or "").strip()
-        source_root = str(payload.get("source_root_alias") or "output").strip()
-        source_rel = str(payload.get("source_relative_path") or "").strip()
-        key = str(payload.get("key") or source_rel).strip()
-        if not bucket or not source_rel:
-            raise HTTPException(status_code=422, detail="bucket and source_relative_path are required")
-        try:
-            src = roots.resolve(source_root, source_rel, require_writable=False)
-            if not src.exists() or not src.is_file():
-                raise HTTPException(status_code=404, detail="Source file not found")
-            conn = S3StorageConnector(
-                S3Config(
-                    bucket=bucket,
-                    endpoint_url=str(payload.get("endpoint_url") or "").strip() or None,
-                    access_key=str(payload.get("access_key") or "").strip() or None,
-                    secret_key=str(payload.get("secret_key") or "").strip() or None,
-                    region_name=str(payload.get("region_name") or "us-east-1"),
-                )
-            )
-            conn.upload_file(src, key)
-        except HTTPException:
-            raise
-        except PathSafetyError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
-        except Exception as exc:  # noqa: BLE001
-            raise HTTPException(status_code=502, detail=f"S3/MinIO upload failed: {exc}") from exc
-        return {"uploaded": True, "bucket": bucket, "key": key}
-
-    @app.post("/api/v1/integrations/label-studio/push", status_code=201)
-    def integrations_label_studio_push(payload: dict) -> dict:
-        base_url = str(payload.get("base_url") or "").strip()
-        api_token = str(payload.get("api_token") or "").strip()
-        project_id = int(payload.get("project_id", 1))
-        tasks = payload.get("tasks")
-        predictions_rel = str(payload.get("predictions_relative_path") or "").strip()
-        if not tasks and predictions_rel:
-            try:
-                p_file = roots.resolve("output", predictions_rel, require_writable=False)
-            except PathSafetyError as exc:
-                raise HTTPException(status_code=400, detail=str(exc)) from exc
-            if not p_file.exists():
-                raise HTTPException(status_code=404, detail=f"Predictions file not found: {predictions_rel}")
-            tasks = json.loads(p_file.read_text(encoding="utf-8"))
-        if not isinstance(tasks, list) or not tasks:
-            raise HTTPException(status_code=422, detail="Provide either tasks list or predictions_relative_path in output/")
-        try:
-            return push_to_label_studio(base_url=base_url, api_token=api_token, project_id=project_id, tasks=tasks)
-        except ValueError as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
-        except RuntimeError as exc:
-            raise HTTPException(status_code=502, detail=str(exc)) from exc
-
-    @app.post("/api/v1/integrations/mlflow/push", status_code=201)
-    def integrations_mlflow_push(payload: dict) -> dict:
-        tracking_uri = str(payload.get("tracking_uri") or "").strip()
-        experiment_name = str(payload.get("experiment_name") or "VisionOps-Studio").strip()
-        run_id = str(payload.get("run_id") or "").strip()
-        if not tracking_uri or not run_id:
-            raise HTTPException(status_code=422, detail="tracking_uri and run_id are required")
-        run_store = InferenceRunStore(_project_state_dir() / "inference_runs.json")
-        run = run_store.get_run(run_id)
-        if not run:
-            raise HTTPException(status_code=404, detail=f"Inference run '{run_id}' not found")
-        try:
-            return push_run_to_mlflow(tracking_uri=tracking_uri, experiment_name=experiment_name, run=run)
-        except ValueError as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
-        except RuntimeError as exc:
-            raise HTTPException(status_code=502, detail=str(exc)) from exc
 
     @app.post("/api/v1/exports/label-studio")
     def export_label_studio_sample(payload: dict) -> dict:
@@ -2447,12 +2486,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 return {"connected": False, "provider": provider, "model": model, "message": f"Enter your {provider.upper()} API key to connect."}
             return {"connected": True, "provider": provider, "model": model, "message": f"{provider.upper()} API configured for model '{model}'."}
 
-        # Local Ollama / vLLM connectivity probe
+        # Local Ollama / vLLM connectivity probe (SSRF & metadata protected)
         import httpx as _httpx
+        from visionops.core.security.guards import SSRFSecurityError, validate_outbound_url
 
         probe_url = endpoint.replace("/v1", "") + "/api/tags" if provider == "ollama" else f"{endpoint}/models"
         try:
-            r = _httpx.get(probe_url, timeout=3.0)
+            validate_outbound_url(probe_url, allow_private_lan=True)
+        except SSRFSecurityError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        try:
+            r = _httpx.get(probe_url, timeout=3.0, follow_redirects=False)
             if r.status_code == 200:
                 data = r.json()
                 local_models = [m.get("name") for m in data.get("models", [])] if "models" in data else [m.get("id") for m in data.get("data", [])]
@@ -2692,425 +2736,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
-
-    @app.post("/api/v1/videos/extract-hard-frame", status_code=201)
-    def extract_hard_frame(req: HardFrameExtractRequest) -> dict:
-        try:
-            raw_path = roots.resolve(req.raw_root_alias, req.raw_relative_path, require_writable=False)
-            out_dir = roots.resolve(req.output_root_alias, req.output_folder_name, require_writable=True)
-            pred_path = (
-                roots.resolve(req.pred_root_alias, req.pred_relative_path, require_writable=False)
-                if req.pred_relative_path
-                else None
-            )
-            if pred_path is not None and not pred_path.exists() and req.pred_relative_path:
-                alt_pred_alias = "output" if req.pred_root_alias == "input" else "input"
-                try:
-                    alt_pred = roots.resolve(alt_pred_alias, req.pred_relative_path, require_writable=False)
-                    if alt_pred.exists() and alt_pred.is_file():
-                        pred_path = alt_pred
-                except PathSafetyError:
-                    pass
-            pred_out_dir = (
-                roots.resolve(req.output_root_alias, req.pred_output_folder_name, require_writable=True)
-                if req.pred_output_folder_name and pred_path is not None
-                else None
-            )
-        except PathSafetyError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
-        if not raw_path.exists() or not raw_path.is_file():
-            raise HTTPException(status_code=404, detail="Raw video file not found")
-        try:
-            record = extract_hard_frame_at_timestamp(
-                raw_video_path=raw_path,
-                raw_relative_path=req.raw_relative_path,
-                output_dir=out_dir,
-                timestamp_seconds=req.timestamp_seconds,
-                prefix=req.prefix,
-                image_format=req.image_format,
-                pred_video_path=pred_path,
-                pred_relative_path=req.pred_relative_path,
-                pred_output_dir=pred_out_dir,
-                failure_reason=req.failure_reason,
-            )
-        except (ValueError, RuntimeError) as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
-        return {
-            "output_folder": req.output_folder_name,
-            "pred_output_folder": req.pred_output_folder_name if record.get("pred_output_filename") else None,
-            "record": record,
-        }
-
-    @app.post("/api/v1/sql/export-manifest", status_code=201)
-    def sql_export_manifest(req: SQLExportRequest) -> dict:
-        try:
-            out_dir = roots.resolve("output", req.output_relative_dir, require_writable=True)
-        except PathSafetyError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
-        sqlite_path = None if req.connection_url else (out_dir / "metadata.sqlite")
-        sink = SQLMetadataSink(sqlite_path=sqlite_path, connection_url=req.connection_url)
-        n_frames = sink.write_frame_records(req.run_name, req.frame_records)
-        n_qc = sink.write_qc_findings(req.run_name, req.qc_findings)
-        n_preds = sink.write_predictions(req.run_name, req.model_version, req.predictions)
-        return {
-            "target": req.connection_url or str(sqlite_path),
-            "written": {"frame_records": n_frames, "qc_findings": n_qc, "inference_predictions": n_preds},
-            "total_rows": sink.count_rows(),
-        }
-
-    @app.post("/api/v1/images/tile", status_code=201)
-    def tile_image(req: TileImageRequest) -> dict:
-        try:
-            src = roots.resolve(req.input_root_alias, req.relative_path, require_writable=False)
-            out_dir = roots.resolve("output", req.output_relative_dir, require_writable=True)
-        except PathSafetyError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
-        if not src.exists():
-            raise HTTPException(status_code=404, detail="Image not found")
-        try:
-            return tile_image_to_dir(src, out_dir, tile_size=req.tile_size, overlap=req.overlap, image_format=req.image_format)
-        except ValueError as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
-
-    @app.post("/api/v1/images/augment", status_code=201)
-    def augment_image(req: AugmentImageRequest) -> dict:
-        try:
-            src = roots.resolve(req.input_root_alias, req.relative_path, require_writable=False)
-            out_dir = roots.resolve("output", req.output_relative_dir, require_writable=True)
-        except PathSafetyError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
-        if not src.exists():
-            raise HTTPException(status_code=404, detail="Image not found")
-        return augment_image_deterministic(src, out_dir, seed=req.seed, copies=req.copies, allow_flip_h=req.allow_flip_h)
-
-    @app.post("/api/v1/datasets/query")
-    def query_dataset(req: DatasetQueryRequest) -> dict:
-        try:
-            matched = filter_records_by_query(req.records, req.query)
-        except ValueError as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
-        return {"total": len(req.records), "matched_count": len(matched), "items": matched}
-
-    @app.post("/api/v1/datasets/doctor")
-    def dataset_doctor(req: DatasetDoctorRequest) -> dict:
-        try:
-            resolved = [
-                (roots.resolve(req.input_root_alias, rel, require_writable=False), rel)
-                for rel in req.relative_paths
-            ]
-        except PathSafetyError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
-        return run_dataset_doctor(
-            resolved,
-            splits=req.splits,
-            class_counts=req.class_counts,
-            blur_threshold=req.blur_threshold,
-        )
-
-    @app.post("/api/v1/search/similar")
-    def search_similar_images(req: VisualSearchRequest) -> dict:
-        try:
-            resolved = [
-                (roots.resolve(req.input_root_alias, rel, require_writable=False), rel)
-                for rel in req.index_paths
-            ]
-            query_path = roots.resolve(req.input_root_alias, req.query_relative_path, require_writable=False)
-        except PathSafetyError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
-        if not query_path.exists():
-            raise HTTPException(status_code=404, detail="Query image not found")
-        index = IncrementalVisualIndex(_project_state_dir() / "visual_index.json")
-        sync_stats = index.sync_images(resolved)
-        matches = index.search_similar(query_path, top_k=req.top_k)
-        return {"index_stats": sync_stats, "matches": matches}
-
-    @app.post("/api/v1/evaluation/tide")
-    def evaluate_tide(req: TideEvalRequest) -> dict:
-        return compute_tide_diagnostics(
-            req.ground_truth,
-            req.predictions,
-            iou_pos=req.iou_pos,
-            iou_bg=req.iou_bg,
-        )
-
-    @app.post("/api/v1/evaluation/auto-optimize")
-    def auto_optimize_autolabel(req: AutoOptimizeRequest) -> dict:
-        result = optimize_autolabel_with_tide(
-            req.ground_truth,
-            req.predictions,
-            initial_box_threshold=req.initial_box_threshold,
-            initial_max_boxes=req.initial_max_boxes,
-            initial_text_prompt=req.initial_text_prompt,
-            iou_pos=req.iou_pos,
-            iou_bg=req.iou_bg,
-            max_iterations=req.max_iterations,
-        )
-        saved_preset = None
-        if req.save_preset_name and req.save_preset_name.strip():
-            saved_preset = store.create_preset(
-                req.save_preset_name.strip(),
-                "auto_detect.optimize",
-                {
-                    "box_threshold": result["best_config"]["box_threshold"],
-                    "max_boxes": result["best_config"]["max_boxes"],
-                    "text_prompt": result["best_config"]["text_prompt"],
-                    "f1": result["best_metrics"]["f1"],
-                    "f1_gain": result["f1_gain"],
-                },
-            )
-        result["saved_preset"] = saved_preset
-        return result
-
-    @app.get("/api/v1/mcp/manifest")
-    def mcp_manifest() -> dict:
-        return get_mcp_server_manifest()
-
-    @app.post("/api/v1/mcp/call")
-    def mcp_call_tool(payload: dict) -> dict:
-        tool_name = str(payload.get("tool") or "").strip()
-        if not tool_name:
-            raise HTTPException(status_code=422, detail="tool name is required")
-        arguments = payload.get("arguments")
-        if arguments is not None and not isinstance(arguments, dict):
-            raise HTTPException(status_code=422, detail="arguments must be an object")
-        approve = bool(payload.get("approve", False))
-        try:
-            result = dispatch_mcp_tool(
-                tool_name,
-                arguments,
-                approve=approve,
-                active_project_id=_CURRENT_PROJECT_ID.get(),
-                cfg=cfg,
-                store=store,
-                catalog=catalog,
-                versioning=versioning,
-                similarity=similarity,
-            )
-        except KeyError as exc:
-            raise HTTPException(status_code=404, detail=str(exc)) from exc
-        except PermissionError as exc:
-            raise HTTPException(status_code=403, detail=str(exc)) from exc
-        except (ValueError, PathSafetyError, FileNotFoundError) as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
-        return {"tool": tool_name, "status": "completed", "result": result}
-
-    @app.post("/api/v1/advisors/eval-arena")
-    def advisors_eval_arena() -> dict:
-        return run_agent_eval_arena()
-
-    @app.post("/api/v1/advisors/model-recommend")
-    def advisors_model_recommend(payload: dict) -> dict:
-        return recommend_foundation_model(
-            objective=str(payload.get("objective") or "speed_first"),
-            vram_gb=float(payload.get("vram_gb", 16.0)),
-        )
-
-    @app.post("/api/v1/active-learning/prioritize")
-    def active_learning_prioritize(payload: dict) -> dict:
-        preds = payload.get("predictions") or []
-        top_k = int(payload.get("top_k", 10))
-        return prioritize_active_learning_queue(
-            preds,
-            top_k=top_k,
-            reference_bank_path=_project_state_dir() / "active_learning_queue.json",
-        )
-
-    @app.post("/api/v1/agent/test-connection")
-    def agent_test_connection(payload: dict) -> dict:
-        provider = str(payload.get("provider") or "deterministic_local")
-        endpoint = str(payload.get("endpoint") or "").strip().rstrip("/")
-        model = str(payload.get("model") or "").strip()
-        api_key = str(payload.get("api_key") or "").strip()
-
-        if provider == "deterministic_local":
-            return {"connected": True, "provider": provider, "model": model or "rule-planner-v1", "message": "Built-in offline planner is loaded and ready."}
-
-        if provider in {"openai", "gemini"}:
-            if not api_key:
-                return {"connected": False, "provider": provider, "model": model, "message": f"Enter your {provider.upper()} API key to connect."}
-            return {"connected": True, "provider": provider, "model": model, "message": f"{provider.upper()} API configured for model '{model}'."}
-
-        # Local Ollama / vLLM connectivity probe
-        import httpx as _httpx
-
-        probe_url = endpoint.replace("/v1", "") + "/api/tags" if provider == "ollama" else f"{endpoint}/models"
-        try:
-            r = _httpx.get(probe_url, timeout=3.0)
-            if r.status_code == 200:
-                data = r.json()
-                local_models = [m.get("name") for m in data.get("models", [])] if "models" in data else [m.get("id") for m in data.get("data", [])]
-                return {
-                    "connected": True,
-                    "provider": provider,
-                    "model": model,
-                    "available_models": local_models[:20],
-                    "message": f"Connected to {provider} ({len(local_models)} local model(s) detected).",
-                }
-            return {"connected": False, "provider": provider, "model": model, "message": f"Endpoint responded with HTTP {r.status_code}."}
-        except Exception:  # noqa: BLE001
-            hint = f"Run `ollama pull {model or 'qwen2.5:7b'}` and ensure Ollama is running." if provider == "ollama" else "Ensure your local OpenAI-compatible server is running."
-            return {"connected": False, "provider": provider, "model": model, "message": f"Could not reach {probe_url}. {hint}"}
-
-    @app.post("/api/v1/agent/plan")
-    def agent_plan(payload: dict) -> dict:
-        prompt = str(payload.get("prompt") or "").strip()
-        if not prompt:
-            raise HTTPException(status_code=422, detail="prompt is required")
-        selected_videos = payload.get("selected_videos")
-        sources = (
-            [str(p) for p in selected_videos]
-            if isinstance(selected_videos, list) and len(selected_videos) > 0
-            else [e.relative_path for e in roots.scan_videos("input", "", recursive=True, limit=20)]
-        )
-        return copilot.create_plan(
-            prompt,
-            provider=str(payload.get("provider") or "deterministic_local"),
-            model=str(payload.get("model") or "rule-planner-v1"),
-            available_sources=sources,
-            project_id=_CURRENT_PROJECT_ID.get(),
-        )
-
-    @app.post("/api/v1/agent/execute")
-    def agent_execute(payload: dict) -> dict:
-        plan_id = str(payload.get("plan_id") or "")
-        approve = bool(payload.get("approve", False))
-        try:
-            plan = copilot.approve_and_get(plan_id, approve=approve)
-        except KeyError as exc:
-            raise HTTPException(status_code=404, detail=str(exc)) from exc
-        except PermissionError as exc:
-            raise HTTPException(status_code=403, detail=str(exc)) from exc
-
-        steps = plan.get("steps", [])
-        tool_names = [s["tool"] for s in steps]
-        dispatched: list[dict] = []
-
-        # If multi-step (extract_frames + qc/split), execute full sequential pipeline end-to-end
-        if "extract_frames" in tool_names and ("dataset_split" in tool_names or "dataset_qc" in tool_names):
-            ext_step = next(s for s in steps if s["tool"] == "extract_frames")
-            ext_args = ext_step.get("arguments", {})
-            src_folder = ext_args.get("source_folder")
-            if src_folder:
-                video_paths = [e.relative_path for e in roots.scan_videos("input", src_folder, recursive=True, limit=100)]
-            else:
-                video_paths = [p for p in (ext_args.get("source_paths") or []) if (roots.get_root("input").path.resolve() / p).exists()]
-
-            pipe_stages: list[dict] = [
-                {
-                    "operation": "video.extract",
-                    "params": {
-                        "mode": ext_args.get("mode", "every_nth"),
-                        "every_nth": int(ext_args.get("every_nth", 10)),
-                        "target_fps": float(ext_args.get("target_fps", 2.0)),
-                    },
-                }
-            ]
-            if "dataset_qc" in tool_names:
-                qc_step = next(s for s in steps if s["tool"] == "dataset_qc")
-                pipe_stages.append({"operation": "dataset.qc", "params": {"blur_threshold": float(qc_step["arguments"].get("blur_threshold", 15.0))}})
-            if "dataset_split" in tool_names:
-                sp_step = next(s for s in steps if s["tool"] == "dataset_split")
-                sp_args = sp_step["arguments"]
-                pipe_stages.append({
-                    "operation": "dataset.split",
-                    "params": {
-                        "train_ratio": float(sp_args.get("train_ratio", 0.7)),
-                        "val_ratio": float(sp_args.get("val_ratio", 0.2)),
-                        "test_ratio": float(sp_args.get("test_ratio", 0.1)),
-                    },
-                })
-
-            out_base = str(ext_args.get("output_relative_dir", "agent_run_01"))
-            out_abs_raw = ext_args.get("output_absolute_dir")
-            if out_abs_raw and not cfg.allow_local_absolute_paths:
-                raise HTTPException(
-                    status_code=403,
-                    detail="Absolute output paths are disabled by default for security. Set VISIONOPS_ALLOW_LOCAL_ABSOLUTE_PATHS=true in .env to enable local absolute paths.",
-                )
-            for vp in video_paths:
-                stem = sanitize_filename_component(Path(vp).stem, fallback="video")
-                sub_out = f"{out_base}/{stem}" if len(video_paths) > 1 else out_base
-                abs_dir = (Path(out_abs_raw) / stem if len(video_paths) > 1 else Path(out_abs_raw)) if out_abs_raw else None
-                res = run_sequential_pipeline(
-                    roots,
-                    name=f"agent_{stem}",
-                    input_root_alias="input",
-                    source_video_path=vp,
-                    output_root_alias="output",
-                    output_relative_dir=sub_out,
-                    output_absolute_dir=abs_dir,
-                    stages=pipe_stages,
-                )
-                dest_label = str(abs_dir) if abs_dir else f"output/{sub_out}"
-                dispatched.append({"tool": "pipeline", "status": "completed", "note": f"{vp} -> {dest_label} ({res['total_elapsed_seconds']}s)"})
-            return {"executed": True, "plan": plan, "dispatched": dispatched}
-
-        for step in steps:
-            tool = step["tool"]
-            args = step.get("arguments", {})
-            if tool == "list_sources":
-                entries = roots.scan_videos("input", str(args.get("relative_dir", "")), recursive=True, limit=50)
-                dispatched.append({"tool": tool, "status": "completed", "count": len(entries)})
-            elif tool == "extract_frames":
-                src_folder = args.get("source_folder")
-                if src_folder:
-                    valid_srcs = [e.relative_path for e in roots.scan_videos("input", src_folder, recursive=True, limit=100)]
-                else:
-                    valid_srcs = [p for p in (args.get("source_paths") or []) if (roots.get_root("input").path.resolve() / p).exists()]
-                if valid_srcs:
-                    job, _ = store.create_job(
-                        "video.extract",
-                        {
-                            "operation": "video.extract",
-                            "project_id": _CURRENT_PROJECT_ID.get(),
-                            "input_root_alias": "input",
-                            "output_root_alias": "output",
-                            "output_relative_dir": args.get("output_relative_dir", "agent_run_01"),
-                            "source_paths": valid_srcs,
-                            "mode": args.get("mode", "every_nth"),
-                            "every_nth": int(args.get("every_nth", 10)),
-                            "target_fps": float(args.get("target_fps", 2.0)),
-                            "offset": 0,
-                            "naming": {"prefix": "agent", "suffix": "", "zero_pad": 5, "start_index": 0, "include_source_stem": True, "image_format": "jpg"},
-                        },
-                        project_id=_CURRENT_PROJECT_ID.get(),
-                    )
-                    dispatched.append({"tool": tool, "status": "queued", "job_id": job["id"]})
-                else:
-                    dispatched.append({"tool": tool, "status": "skipped", "reason": "No matching input video file found"})
-            elif tool.startswith("v3_"):
-                try:
-                    res = dispatch_mcp_tool(
-                        tool,
-                        args,
-                        approve=approve,
-                        active_project_id=_CURRENT_PROJECT_ID.get(),
-                        cfg=cfg,
-                        store=store,
-                        catalog=catalog,
-                        versioning=versioning,
-                        similarity=similarity,
-                    )
-                    summary = ""
-                    if "count" in res:
-                        summary = f"{res['count']} item(s)"
-                    elif "scan" in res:
-                        summary = f"Scanned {res['scan'].get('files_scanned', 0)} file(s)"
-                    elif "project" in res:
-                        summary = f"Created project '{res['project'].get('name')}'"
-                    elif "total_leak_pairs" in res:
-                        summary = f"Leak pairs: {res['total_leak_pairs']} (has_leakage={res['has_leakage']})"
-                    elif "near_duplicate_groups_count" in res:
-                        summary = f"Exact: {res['exact_duplicate_groups_count']}, Near clusters: {res['near_duplicate_groups_count']}"
-                    elif "snapshot" in res:
-                        summary = f"Snapshot {res['snapshot'].get('tag')} created"
-                    dispatched.append({"tool": tool, "status": "completed", "note": summary, "result": res})
-                except Exception as exc:  # noqa: BLE001
-                    dispatched.append({"tool": tool, "status": "failed", "reason": str(exc)})
-            else:
-                dispatched.append({"tool": tool, "status": "planned", "note": "Ready for downstream images"})
-
-        return {"executed": True, "plan": plan, "dispatched": dispatched}
 
     @app.get("/api/v1/roots")
     def list_roots() -> dict:
@@ -3507,12 +3132,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return FileResponse(target)
 
     # Serve unified local Documentation & Platform Portal at /docs-portal if website/ exists
+    # Supports PyPI wheel bundled assets (visionops/_bundled/), PyInstaller, .venv cwd, and source checkout.
+    pkg_bundled = Path(__file__).resolve().parents[1] / "_bundled"
     meipass = getattr(sys, "_MEIPASS", None)
     website_dir = next(
         (
             p
             for p in (
                 (Path(meipass) / "website" if meipass else None),
+                pkg_bundled / "website",
                 Path.cwd() / "website",
                 Path(__file__).resolve().parents[4] / "website",
             )
@@ -3529,12 +3157,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
         app.mount("/docs-portal", StaticFiles(directory=str(website_dir), html=True), name="docs_portal")
 
-    # Serve built React frontend if present (supports PyInstaller bundle, installed .venv cwd, and source checkout)
+    # Serve built React frontend if present (supports PyPI wheel, PyInstaller, installed .venv cwd, and source checkout)
     frontend_dist = next(
         (
             p
             for p in (
                 (Path(meipass) / "frontend" / "dist" if meipass else None),
+                pkg_bundled / "frontend_dist",
                 Path.cwd() / "frontend" / "dist",
                 Path(__file__).resolve().parents[4] / "frontend" / "dist",
             )

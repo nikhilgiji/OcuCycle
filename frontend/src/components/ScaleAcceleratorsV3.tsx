@@ -89,7 +89,7 @@ export function ScaleAcceleratorsV3({ projectId, onError }: ScaleAcceleratorsV3P
             </h3>
           </div>
           <code className="rounded bg-slate-100 px-2 py-0.5 font-mono text-[11px] text-slate-700">
-            pip install &apos;visionops-studio[scale]&apos;
+            pip install &apos;ocucycle[scale]&apos;
           </code>
         </div>
         <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-5">

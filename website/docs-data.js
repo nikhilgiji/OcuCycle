@@ -1,7 +1,7 @@
 /* ==========================================================================
-   OcuCycle V3.5 — Unified Product, Architecture, API, SDK & CLI Documentation
-   Single source of truth for both Product Guides and Developer Reference.
-   100% literal REST routes, Python SDK methods, vision CLI commands & specs.
+   OcuCycle V4.1 — Detailed Interactive Product, Architecture & Examples Guide
+   Deep walkthrough of every Studio, backend internals, UI/CLI steps & worked
+   real-world examples. (Technical SDK/API/CLI spec also on ReadTheDocs.)
    ========================================================================== */
 
 window.OCUCYCLE_DOCS = [
@@ -13,32 +13,36 @@ window.OCUCYCLE_DOCS = [
     group: 'Getting Started',
     title: 'Platform Overview',
     keywords: 'architecture ocucycle visionops apache-2.0 inference-only loop flywheel',
-    lead: 'OcuCycle is an Apache-2.0, self-hosted, inference-only End-to-End VisionOps Studio that closes the entire computer vision data loop — from raw video ingestion, million-scale cataloging, Git-style dataset versioning, and foundation auto-labeling to live model telemetry, multi-task evaluation, edge conversion, and multimodal SFT / RLHF / GRPO post-training.',
+    lead: 'OcuCycle V4.1 is a pure Apache-2.0, self-hosted, inference-only End-to-End Computer Vision Studio that closes the entire visual data loop — from raw video ingestion, 1M+ DuckDB/WAL cataloging, Git-style VisionVCS, 8-format interop & Lance, and WebGL 1M embeddings to foundation auto-labeling, team review queues, WebGL2 3D LiDAR inspection, live telemetry, multi-task evaluation, and multimodal SFT / RLHF / GRPO post-training.',
     html: `
+      <div class="docs-callout safe">
+        <strong>Two Complementary Documentation Portals:</strong> You are reading the <strong>Interactive Product &amp; Architecture Guide</strong> (32 deeply explained guides covering <em>what every feature does</em>, <em>backend architecture under the hood</em>, <em>step-by-step usage</em>, and <em>complete worked examples</em>). For terse developer specs of all 248 REST endpoints, <code>OcuCycleDataset</code> / <code>OcuCycleView</code> / <code>@ocucycle_operator</code> signatures, and CLI flags, open the companion <a href="https://ocucycle.readthedocs.io/en/latest/" target="_blank" rel="noopener noreferrer"><strong>Read the Docs Technical Reference ↗</strong></a>.
+      </div>
+
       <div class="docs-cards-grid">
-        <button type="button" class="docs-quick-card" data-doc-jump="quickstart">
-          <strong>Quickstart &amp; First Project →</strong>
-          <span>Install locally, launch the Studio UI, create an isolated project, and verify the CLI in 2 minutes.</span>
+        <button type="button" class="docs-quick-card" data-doc-jump="onboarding-sdk-jupyter">
+          <strong>60s Demo, Migrators &amp; Jupyter SDK →</strong>
+          <span>Run <code>ocucycle demo</code>, migrate from FiftyOne/Roboflow/CVAT/Label Studio, and export to PyTorch &amp; HF.</span>
         </button>
-        <button type="button" class="docs-quick-card" data-doc-jump="dataset-catalog">
-          <strong>Dataset Catalog (1M+) →</strong>
-          <span>How to index, search, filter, proxy, and batch-transform millions of images &amp; videos without OOM.</span>
+        <button type="button" class="docs-quick-card" data-doc-jump="duckdb-analytics-overlays">
+          <strong>DuckDB Cross-Filtering, NL-to-SQL &amp; Overlays →</strong>
+          <span>Filter 1M+ samples in &lt;10 ms, type English queries, auto-score quality, and drill down into Model A vs. B boxes.</span>
         </button>
-        <button type="button" class="docs-quick-card" data-doc-jump="dataset-versioning">
-          <strong>Dataset &amp; Pipeline Versioning (VCS) →</strong>
-          <span>Git-style atomic commits, branches, semantic IoU diffs, 3-way merges, and DAG rollbacks.</span>
+        <button type="button" class="docs-quick-card" data-doc-jump="git-vision-vcs">
+          <strong>Git-Style VisionVCS &amp; Multi-Cam Episodes →</strong>
+          <span>Atomic CAS commits, branches, semantic IoU diffs (0.94 ms), 3-way merges, and leakage-free robotics episodes.</span>
         </button>
-        <button type="button" class="docs-quick-card" data-doc-jump="embeddings-oneshot">
-          <strong>Embeddings &amp; One-Shot Labeling →</strong>
-          <span>2D cluster maps, cross-split leakage audits, and SAM Proposer → VLM Judge → RF-DETR distillation.</span>
+        <button type="button" class="docs-quick-card" data-doc-jump="formats-lance-httpfs">
+          <strong>8-Format Interop, Lance &amp; Cloud httpfs →</strong>
+          <span>Lossless VOC/CVAT/Cityscapes/TFRecord/OBB/Pose/Masks, unified Lance bundles, and zero-copy S3/R2 SQL.</span>
         </button>
-        <button type="button" class="docs-quick-card" data-doc-jump="model-evaluation">
-          <strong>Multi-Task Eval, Safe RSI &amp; Audits →</strong>
-          <span>TIDE error buckets, Segmentation mIoU, Depth RMSE/δ, Classification F1, and Post-Training Parity Gates.</span>
+        <button type="button" class="docs-quick-card" data-doc-jump="team-review-training-plugins">
+          <strong>Team Review, External Training &amp; Plugins →</strong>
+          <span>Maker-Checker QA with Cohen’s κ, 8 external trainer webhooks, and sandboxed <code>@ocucycle_operator</code> Python plugins.</span>
         </button>
-        <button type="button" class="docs-quick-card" data-doc-jump="api-reference">
-          <strong>REST API, Python SDK &amp; CLI →</strong>
-          <span>Complete endpoint reference, sync/async Python clients, and 35+ headless <code>vision</code> CLI commands.</span>
+        <button type="button" class="docs-quick-card" data-doc-jump="spatial-3d-ray">
+          <strong>3D LiDAR Viewer, MCAP &amp; Ray Compute →</strong>
+          <span>Experimental WebGL2 point clouds + 3D cuboids, MCAP/ROS2 ring-buffer streaming, and multi-node Ray pools.</span>
         </button>
       </div>
 
@@ -69,7 +73,7 @@ window.OCUCYCLE_DOCS = [
         <li><strong>Inference-Only &amp; Data-Centric:</strong> OcuCycle prepares, versions, auto-labels, audits, and exports pristine training data — then hands off cleanly to your preferred training stack (RF-DETR, PyTorch, Hugging Face, TRL, Qwen-VL, LLaMA-Factory).</li>
         <li><strong>Pure Apache-2.0 License:</strong> Zero AGPL or restrictive copyleft dependencies, making OcuCycle safe for corporate AI teams, robotics companies, and frontier vision labs.</li>
         <li><strong>Root-Scoped Canonical Safety:</strong> Every file read/write is validated against explicit project roots and safe path boundaries. Destructive or mutating operations require explicit dry-run previews and human confirmation.</li>
-        <li><strong>Verified Real-Hardware Efficiency:</strong> Benchmarked on Apple M5 Pro at <strong>391.55 MB Peak RSS</strong> across 100k Polars metadata rows, 1,745 MB/s WebDataset streaming, 0.34 ms 1M-row keyset queries, and 0.80 ms semantic VisionVCS diffs.</li>
+        <li><strong>Verified Real-Hardware Efficiency (Apple M5 Pro · 1M-Row Soak):</strong> Benchmarked directly on Apple M5 Pro at <strong>77,641 rows/s</strong> 1M-row WAL ingest (<strong>187.3 MB Peak RSS</strong>), <strong>0.45 ms</strong> keyset pagination @ 1M rows, <strong>1,659 MB/s</strong> WebDataset streaming, <strong>0.94 ms</strong> VisionVCS semantic IoU diff, and <strong>393.45 MB Peak RSS</strong> across the full standard suite.</li>
       </ul>
 
       <div class="docs-callout safe">
@@ -110,8 +114,8 @@ window.OCUCYCLE_DOCS = [
 
       <div class="code-card">
         <div class="code-card-head"><span>Terminal · Full Workstation Setup</span><button type="button" class="copy-btn" data-copy-code>Copy</button></div>
-        <pre><code>git clone https://github.com/nikhilgiji/VisionOps-Studio.git
-cd VisionOps-Studio
+        <pre><code>git clone https://github.com/nikhilgiji/OcuCycle.git
+cd OcuCycle
 
 python3 -m venv .venv &amp;&amp; source .venv/bin/activate
 pip install -e ".[ai,scale]"</code></pre>
@@ -121,21 +125,21 @@ pip install -e ".[ai,scale]"</code></pre>
       <p>Start the FastAPI backend, SQLite WAL durable worker, React UI, and built-in Documentation Portal on <code>http://127.0.0.1:8080</code>:</p>
       <div class="code-card">
         <div class="code-card-head"><span>Launch in Browser</span><button type="button" class="copy-btn" data-copy-code>Copy</button></div>
-        <pre><code>VISIONOPS_OPEN_IN_BROWSER=1 python -m visionops.desktop</code></pre>
+        <pre><code>OCUCYCLE_OPEN_IN_BROWSER=1 python -m visionops.desktop</code></pre>
       </div>
-      <p>If port 8080 is occupied, pass <code>VISIONOPS_PORT=8090</code>. You can also access this exact Documentation Portal from inside the running app via the <strong>Docs</strong> button in the header (served at <code>/docs-portal/docs.html</code>).</p>
+      <p>If port 8080 is occupied, pass <code>OCUCYCLE_PORT=8090</code>. You can also access this exact Documentation Portal from inside the running app via the <strong>Docs</strong> button in the header (served at <code>/docs-portal/docs.html</code>).</p>
 
       <h2 id="download-models">3. Download Foundation Weights (Optional)</h2>
       <p>Foundation model weights live locally in <code>./models/</code> so Auto Segment, Auto Depth, and Auto Detect work offline:</p>
       <div class="code-card">
         <div class="code-card-head"><span>Model Downloader CLI</span><button type="button" class="copy-btn" data-copy-code>Copy</button></div>
         <pre><code># Download all default open weights (SAM 2, Depth V2, Grounding DINO, RT-DETR)
-visionops-download-models --only all
+ocucycle-download-models --only all
 
 # Or download specific models individually:
-visionops-download-models --only sam2
-visionops-download-models --only depth-metric
-visionops-download-models --only grounding-dino</code></pre>
+ocucycle-download-models --only sam2
+ocucycle-download-models --only depth-metric
+ocucycle-download-models --only grounding-dino</code></pre>
       </div>
 
       <h2 id="first-project">4. Create Your First Isolated Project</h2>
@@ -152,13 +156,14 @@ visionops-download-models --only grounding-dino</code></pre>
     group: 'Getting Started',
     title: 'Docker, Team Server & Build from Source',
     keywords: 'docker nvidia cuda gpu team server postgres rbac auth accounts sso proxy source linux macos wsl2',
-    lead: 'OcuCycle V3.5 ships strictly via two clean deployment options — Docker (Solo CPU, NVIDIA CUDA 12.4 GPU, or Multi-Engineer Team Server with PostgreSQL & RBAC) and Build from Source.',
+    lead: 'OcuCycle V4.1 ships via PyPI (pip install ocucycle), hardened dual-registry Docker (Solo CPU, NVIDIA CUDA 12.4 GPU, or Multi-Engineer Team Server with PostgreSQL & RBAC), and Build from Source.',
     html: `
-      <h2 id="two-official-paths">Two Official Distribution Paths (No .exe / .dmg)</h2>
-      <p>Packaging PyTorch, CUDA drivers, SAM 2/3, Depth Anything V2, ONNX Runtime, FFmpeg, Polars, and FAISS inside a single monolithic <code>.exe</code> or <code>.dmg</code> creates fragile driver mismatches across machines. OcuCycle V3.5 focuses exclusively on two rock-solid paths:</p>
+      <h2 id="two-official-paths">Official Distribution Paths (Zero Fragile .exe / .dmg Installers)</h2>
+      <p>Packaging PyTorch, CUDA drivers, SAM 2/3, Depth Anything V2, ONNX Runtime, FFmpeg, Polars, and FAISS inside a single monolithic <code>.exe</code> or <code>.dmg</code> creates fragile driver mismatches across machines. OcuCycle V4.1 ships cleanly via:</p>
       <ul>
-        <li><strong>Option 1 — Docker &amp; Docker Compose:</strong> Ideal for NVIDIA CUDA 12.4 Linux/WSL2 servers, reproducible CI environments, and shared multi-engineer Team Servers.</li>
-        <li><strong>Option 2 — Build &amp; Run from Source:</strong> Ideal for Apple Silicon Macs (native Metal/MPS acceleration), Python developers, and custom workstation setups.</li>
+        <li><strong>Option 1 — PyPI Wheel (<code>pip install ocucycle</code>):</strong> Fastest way to try the Studio UI, DuckDB/PyArrow engine, <code>ocucycle demo</code>, and Python SDK on macOS, Linux, or WSL2.</li>
+        <li><strong>Option 2 — Hardened Docker &amp; Docker Compose:</strong> Ideal for NVIDIA CUDA 12.4 Linux/WSL2 servers, reproducible CI environments, and shared multi-engineer Team Servers (signed with Sigstore Cosign on GHCR &amp; Docker Hub).</li>
+        <li><strong>Option 3 — Build &amp; Run from Source:</strong> Ideal for Apple Silicon Macs (native Metal/MPS acceleration), contributors, and custom workstation setups.</li>
       </ul>
 
       <h2 id="solo-docker">1. Solo Docker (CPU &amp; NVIDIA CUDA 12.4 GPU)</h2>
@@ -180,32 +185,32 @@ docker compose -f docker/docker-compose.yml exec ocucycle-gpu python -c "import 
       <div class="code-card">
         <div class="code-card-head"><span>Multi-Engineer Team Server Profiles</span><button type="button" class="copy-btn" data-copy-code>Copy</button></div>
         <pre><code>cp .env.example .env
-# Set strong POSTGRES_PASSWORD and VISIONOPS_JWT_SECRET in .env
+# Set strong POSTGRES_PASSWORD and OCUCYCLE_JWT_SECRET in .env
 
 # Team Server with NVIDIA CUDA 12.4 GPU + PostgreSQL 16 + Built-In Accounts &amp; RBAC
 docker compose -f docker/docker-compose.yml --profile team-gpu up --build
 
-# Or CPU-only Team Server (mount shared NAS volumes with VISIONOPS_*_HOST)
-VISIONOPS_INPUT_HOST=/mnt/nas/videos \\
-VISIONOPS_OUTPUT_HOST=/mnt/nas/ocucycle_out \\
+# Or CPU-only Team Server (mount shared NAS volumes with OCUCYCLE_*_HOST)
+OCUCYCLE_INPUT_HOST=/mnt/nas/videos \\
+OCUCYCLE_OUTPUT_HOST=/mnt/nas/ocucycle_out \\
 docker compose -f docker/docker-compose.yml --profile team-cpu up --build</code></pre>
       </div>
       <ul>
-        <li><strong>Docker-Safe Server Folder Browser:</strong> Inside Docker and Team modes (<code>VISIONOPS_SERVER_MODE=docker|team</code>), every <strong>Browse</strong> button automatically opens a secure in-browser Server Directory Picker scoped strictly to approved workspace roots (<code>output/</code>, <code>input/</code>, <code>project/</code>, <code>models/</code>) — so remote teammates never hit broken OS dialogs.</li>
-        <li><strong>Enterprise Proxy SSO Option:</strong> Already running Cloudflare Access, Authelia, Authentik, or Nginx OAuth2-Proxy? Set <code>VISIONOPS_AUTH_MODE=proxy</code> to trust <code>X-Forwarded-User</code> / <code>X-Forwarded-Email</code> headers automatically.</li>
+        <li><strong>Docker-Safe Server Folder Browser:</strong> Inside Docker and Team modes (<code>OCUCYCLE_SERVER_MODE=docker|team</code>), every <strong>Browse</strong> button automatically opens a secure in-browser Server Directory Picker scoped strictly to approved workspace roots (<code>output/</code>, <code>input/</code>, <code>project/</code>, <code>models/</code>) — so remote teammates never hit broken OS dialogs.</li>
+        <li><strong>Enterprise Proxy SSO Option:</strong> Already running Cloudflare Access, Authelia, Authentik, or Nginx OAuth2-Proxy? Set <code>OCUCYCLE_AUTH_MODE=proxy</code> to trust <code>X-Forwarded-User</code> / <code>X-Forwarded-Email</code> headers automatically.</li>
       </ul>
 
       <h2 id="build-from-source">3. Build &amp; Run from Source</h2>
       <div class="code-card">
         <div class="code-card-head"><span>macOS (Apple Silicon MPS) / Linux / WSL2</span><button type="button" class="copy-btn" data-copy-code>Copy</button></div>
-        <pre><code>git clone https://github.com/nikhilgiji/VisionOps-Studio.git
-cd VisionOps-Studio
+        <pre><code>git clone https://github.com/nikhilgiji/OcuCycle.git
+cd OcuCycle
 
 python3 -m venv .venv &amp;&amp; source .venv/bin/activate
 pip install -e ".[ai,scale]"          # Use ".[gpu,scale]" on NVIDIA Linux
 npm --prefix frontend ci &amp;&amp; npm --prefix frontend run build
 
-VISIONOPS_OPEN_IN_BROWSER=1 python -m visionops.desktop</code></pre>
+OCUCYCLE_OPEN_IN_BROWSER=1 python -m visionops.desktop</code></pre>
       </div>
 
       <h2 id="env-vars">Environment Variables</h2>
@@ -215,12 +220,12 @@ VISIONOPS_OPEN_IN_BROWSER=1 python -m visionops.desktop</code></pre>
             <tr><th>Variable</th><th>Default</th><th>Description</th></tr>
           </thead>
           <tbody>
-            <tr><td><code>VISIONOPS_HOST</code> / <code>PORT</code></td><td><code>127.0.0.1</code> / <code>8080</code></td><td>Bind interface (<code>0.0.0.0</code> inside Docker) and HTTP port.</td></tr>
-            <tr><td><code>VISIONOPS_SERVER_MODE</code></td><td><code>local</code></td><td><code>local</code>, <code>docker</code>, or <code>team</code> (controls Docker-safe Browse modal).</td></tr>
-            <tr><td><code>VISIONOPS_AUTH_MODE</code></td><td><code>off</code></td><td><code>off</code> (single-user), <code>local</code> (built-in accounts + JWT/API keys + RBAC), or <code>proxy</code> (SSO header).</td></tr>
-            <tr><td><code>VISIONOPS_JWT_SECRET</code></td><td><em>auto-generated</em></td><td>Explicit HS256 secret recommended for multi-engineer Team deployments.</td></tr>
-            <tr><td><code>VISIONOPS_DATABASE_URL</code></td><td><em>SQLite WAL</em></td><td>PostgreSQL URL (<code>postgresql+psycopg://...</code>) used by <code>team-*</code> profiles.</td></tr>
-            <tr><td><code>VISIONOPS_MODELS_DIR</code></td><td><code>./models</code></td><td>Directory where foundation weights &amp; uploaded checkpoints are stored.</td></tr>
+            <tr><td><code>OCUCYCLE_HOST</code> / <code>PORT</code></td><td><code>127.0.0.1</code> / <code>8080</code></td><td>Bind interface (<code>0.0.0.0</code> inside Docker) and HTTP port.</td></tr>
+            <tr><td><code>OCUCYCLE_SERVER_MODE</code></td><td><code>local</code></td><td><code>local</code>, <code>docker</code>, or <code>team</code> (controls Docker-safe Browse modal).</td></tr>
+            <tr><td><code>OCUCYCLE_AUTH_MODE</code></td><td><code>off</code></td><td><code>off</code> (single-user), <code>local</code> (built-in accounts + JWT/API keys + RBAC), or <code>proxy</code> (SSO header).</td></tr>
+            <tr><td><code>OCUCYCLE_JWT_SECRET</code></td><td><em>auto-generated</em></td><td>Explicit HS256 secret recommended for multi-engineer Team deployments.</td></tr>
+            <tr><td><code>OCUCYCLE_DATABASE_URL</code></td><td><em>SQLite WAL</em></td><td>PostgreSQL URL (<code>postgresql+psycopg://...</code>) used by <code>team-*</code> profiles.</td></tr>
+            <tr><td><code>OCUCYCLE_MODELS_DIR</code></td><td><code>./models</code></td><td>Directory where foundation weights &amp; uploaded checkpoints are stored.</td></tr>
             <tr><td><code>HF_TOKEN</code></td><td><em>unset</em></td><td>Optional Hugging Face token for gated models such as SAM 3 or DINOv3.</td></tr>
           </tbody>
         </table>
@@ -254,11 +259,11 @@ VISIONOPS_OPEN_IN_BROWSER=1 python -m visionops.desktop</code></pre>
         <li><strong>Mandatory Local Folder:</strong> When clicking <strong>+ New Project</strong> (from Overview or the top header), you must specify or <strong>Browse</strong> a local root directory before creation succeeds. OcuCycle never silently dumps files into an unexpected working directory.</li>
         <li><strong>Default-Inside-Project Routing:</strong> Once a project is active, every studio (Video Studio, Image Studio, Dataset &amp; QC, Pipelines, Auto Segment/Depth/Detect, Live Inference) automatically creates relative output subfolders inside that project’s root folder.</li>
         <li><strong>Custom Browse Override:</strong> Every input and output path field still provides a native <strong>Browse</strong> button. If you want to read from an external SSD or export directly to a shared NAS folder, simply browse to that path — OcuCycle respects your override while keeping the project’s default untouched.</li>
-        <li><strong>Strict Project Isolation:</strong> Switching projects in the top command bar (or clicking <strong>Open Project →</strong> on the Overview grid) sends the <code>X-VisionOps-Project</code> header on all API requests, immediately isolating video lists, image grids, durable jobs, inference runs, VisionVCS branches, and catalog assets.</li>
+        <li><strong>Strict Project Isolation:</strong> Switching projects in the top command bar (or clicking <strong>Open Project →</strong> on the Overview grid) sends the <code>X-OcuCycle-Project</code> header on all API requests, immediately isolating video lists, image grids, durable jobs, inference runs, VisionVCS branches, and catalog assets.</li>
       </ol>
 
       <h2 id="team-collaboration-rbac">Multi-Engineer Team Collaboration &amp; Project RBAC</h2>
-      <p>When running OcuCycle with <code>VISIONOPS_AUTH_MODE=local</code> (enabled automatically by <code>--profile team-gpu</code> and <code>--profile team-cpu</code>) or <code>VISIONOPS_AUTH_MODE=proxy</code>, teams collaborate securely on the same projects without stepping on each other:</p>
+      <p>When running OcuCycle with <code>OCUCYCLE_AUTH_MODE=local</code> (enabled automatically by <code>--profile team-gpu</code> and <code>--profile team-cpu</code>) or <code>OCUCYCLE_AUTH_MODE=proxy</code>, teams collaborate securely on the same projects without stepping on each other:</p>
       <div class="data-table-wrap">
         <table class="data-table">
           <thead><tr><th>Project Role</th><th>Permissions</th></tr></thead>
@@ -476,7 +481,7 @@ VISIONOPS_OPEN_IN_BROWSER=1 python -m visionops.desktop</code></pre>
           <thead><tr><th>Use Case</th><th>Use Image Studio</th><th>Use Dataset Catalog</th></tr></thead>
           <tbody>
             <tr><td>Quickly inspecting 200–3,000 extracted frames from one clip</td><td><strong>Best choice</strong> (zero scanning step)</td><td>Optional</td></tr>
-            <tr><td>Browsing 20,000 to 1,000,000+ images across nested subfolders</td><td>Slow OS directory scan</td><td><strong>Best choice</strong> (0.34 ms keyset paging)</td></tr>
+            <tr><td>Browsing 20,000 to 1,000,000+ images across nested subfolders</td><td>Slow OS directory scan</td><td><strong>Best choice</strong> (0.45 ms p50 keyset paging @ 1M rows)</td></tr>
             <tr><td>Searching by filename, extension, or folder across the whole project</td><td>Single folder only</td><td><strong>Best choice</strong> (instant indexed search)</td></tr>
             <tr><td>Inspecting 4K/HEVC videos smoothly in a browser via 720p proxies</td><td>Images only</td><td><strong>Best choice</strong> (lazy 720p proxy cache)</td></tr>
             <tr><td>Browsing S3 / MinIO / NAS buckets without downloading terabytes locally</td><td>Local disk only</td><td><strong>Best choice</strong> (Zero-Copy Virtual Mounts)</td></tr>
@@ -691,7 +696,7 @@ snap-v3 (sha256:c10b44f9...)  =  { train@v3 (18,200),  val@v2 (2,400),  test@v1 
       <p>Enter any two refs in <strong>Semantic Diff</strong> (e.g., <code>HEAD~1</code> vs. <code>HEAD</code>, or <code>main</code> vs. <code>exp/relabel</code>, or <code>HEAD</code> vs. <code>INDEX</code>) and click <strong>Run Semantic Diff</strong>. Unlike raw text diffs, VisionVCS understands vision semantics:</p>
       <ul>
         <li><strong>Missing vs. Null Background Distinction:</strong> Explicitly distinguishes an image that has <em>never been labeled yet</em> (<code>missing</code>) from an image a human/VLM explicitly verified has <em>zero objects</em> (<code>null_background</code>) — critical for avoiding false-negative penalties during training!</li>
-        <li><strong>Geometric IoU Drift:</strong> Computes exact Intersection-over-Union shifts for edited bounding boxes, flags class-label flips, and counts added vs. deleted boxes per image (benchmarked at <strong>0.80 ms</strong>).</li>
+        <li><strong>Geometric IoU Drift:</strong> Computes exact Intersection-over-Union shifts for edited bounding boxes, flags class-label flips, and counts added vs. deleted boxes per image (benchmarked at <strong>0.94 ms</strong> on Apple M5 Pro).</li>
       </ul>
 
       <h2 id="vcs-merge-conflicts">6. 3-Way Merge &amp; Annotation Conflict Resolution</h2>
@@ -871,7 +876,7 @@ snap-v3 (sha256:c10b44f9...)  =  { train@v3 (18,200),  val@v2 (2,400),  test@v1 
 
       <h2 id="webdataset-shards">2. WebDataset <code>.tar</code> Shards &amp; Columnar Indexes</h2>
       <p><strong>Why Loose JPEGs Starve GPUs:</strong> Reading 500,000 tiny individual JPEG files over Linux ext4, macOS APFS, or NFS triggers millions of random disk seeks and metadata syscalls — leaving $30,000 GPUs sitting idle at 20% utilization waiting for the DataLoader.</p>
-      <p><strong>How WebDataset Sharding Fixes It:</strong> Packs your images + paired JSON metadata into sequential <code>.tar</code> archive shards (e.g., <code>train-000000.tar</code>, <code>train-000001.tar</code>) alongside <strong>Parquet</strong>, <strong>CSV</strong>, and <strong>SQLite</strong> shard manifests — delivering <strong>1,745 MB/s</strong> sequential disk streaming into PyTorch/WebDataset loaders.</p>
+      <p><strong>How WebDataset Sharding Fixes It:</strong> Packs your images + paired JSON metadata into sequential <code>.tar</code> archive shards (e.g., <code>train-000000.tar</code>, <code>train-000001.tar</code>) alongside <strong>Parquet</strong>, <strong>CSV</strong>, and <strong>SQLite</strong> shard manifests — delivering <strong>1,658.67 MB/s</strong> sequential disk streaming into PyTorch/WebDataset loaders.</p>
       <h3>How to Use It</h3>
       <ol>
         <li>Enter your <strong>Source Folder</strong> in <code>output/</code> (blank = all), <strong>Output Shard Folder</strong> (e.g., <code>webdataset_shards_v1</code>), <strong>Split Label</strong> (<code>train</code> / <code>val</code> / <code>test</code>), and <strong>Max Samples / Shard</strong> (e.g., <code>1000</code>).</li>
@@ -951,7 +956,7 @@ snap-v3 (sha256:c10b44f9...)  =  { train@v3 (18,200),  val@v2 (2,400),  test@v1 
         <li><strong>Transitivity Cycles:</strong> Flags logical preference contradictions (<code>A &gt; B &gt; C &gt; A</code>).</li>
       </ul>
       <h3>4 Trainer-Ready Exports</h3>
-      <p>Export your verified preference dataset in one click as: <strong>VisionOps DPO JSONL</strong>, <strong>HuggingFace TRL DPO</strong> (<code>prompt / chosen / rejected</code>), <strong>TRL KTO</strong> (unpaired binary desirable/undesirable), or <strong>Reward-Model Pairwise JSONL</strong>.</p>
+      <p>Export your verified preference dataset in one click as: <strong>OcuCycle DPO JSONL</strong>, <strong>HuggingFace TRL DPO</strong> (<code>prompt / chosen / rejected</code>), <strong>TRL KTO</strong> (unpaired binary desirable/undesirable), or <strong>Reward-Model Pairwise JSONL</strong>.</p>
 
       <h2 id="multimodal-sft">3. Multimodal SFT Packager &amp; Pre-Training Hygiene Gate</h2>
       <p>Located directly below the Arena under <strong>Multimodal SFT Packager &amp; Hygiene Gate</strong>:</p>
@@ -1442,12 +1447,12 @@ snap-v3 (sha256:c10b44f9...)  =  { train@v3 (18,200),  val@v2 (2,400),  test@v1 
     group: 'Operations & Reference',
     title: 'Complete REST API Reference',
     keywords: 'rest api http endpoints fastapi swagger openapi curl header x-visionops-project idempotency',
-    lead: 'Every OcuCycle UI action is backed by a documented FastAPI REST endpoint. Scope any request to a specific isolated project using the X-VisionOps-Project header.',
+    lead: 'Every OcuCycle UI action is backed by one of 248 documented FastAPI REST endpoints. Scope any request to an isolated project using X-OcuCycle-Project, or browse the complete endpoint & schema reference on Read the Docs.',
     html: `
       <h2 id="api-conventions">Conventions, Project Scoping &amp; OpenAPI</h2>
       <ul>
         <li><strong>Base URL:</strong> <code>http://127.0.0.1:8080</code> (interactive Swagger UI available live at <code>/docs</code> and OpenAPI schema at <code>/openapi.json</code>).</li>
-        <li><strong>Project Scoping Header:</strong> Pass <code>X-VisionOps-Project: &lt;project_id&gt;</code> on any request to target a specific isolated project (defaults to <code>default</code>).</li>
+        <li><strong>Project Scoping Header:</strong> Pass <code>X-OcuCycle-Project: &lt;project_id&gt;</code> on any request to target a specific isolated project (defaults to <code>default</code>).</li>
         <li><strong>Idempotency:</strong> Pass <code>Idempotency-Key: &lt;uuid&gt;</code> on <code>POST /api/v1/jobs</code> to prevent duplicate job submissions on client retries.</li>
       </ul>
 
@@ -1516,7 +1521,7 @@ snap-v3 (sha256:c10b44f9...)  =  { train@v3 (18,200),  val@v2 (2,400),  test@v1 
         <div class="code-card-head"><span>Trigger Project-Scoped Split via REST</span><button type="button" class="copy-btn" data-copy-code>Copy</button></div>
         <pre><code>curl -X POST http://127.0.0.1:8080/api/v1/datasets/split \\
   -H "Content-Type: application/json" \\
-  -H "X-VisionOps-Project: default" \\
+  -H "X-OcuCycle-Project: default" \\
   -d '{
     "input_root_alias": "output",
     "output_root_alias": "output",
@@ -1534,15 +1539,15 @@ snap-v3 (sha256:c10b44f9...)  =  { train@v3 (18,200),  val@v2 (2,400),  test@v1 
     group: 'Operations & Reference',
     title: 'Python SDK & Unified vision CLI',
     keywords: 'python sdk visionops asyncvisionops cli vision command ci gate exit code 2 benchmark m5 pro',
-    lead: 'Automate every workflow from Python notebooks, training scripts, or headless CI/CD pipelines using the lightweight VisionOps Python SDK and 35+ vision CLI commands.',
+    lead: 'Automate every workflow from Python notebooks, training scripts, or headless CI/CD pipelines using OcuCycle, AsyncOcuCycle, OcuCycleDataset, OcuCycleView, @ocucycle_operator, and 45+ ocucycle / vision CLI commands.',
     html: `
       <h2 id="python-sdk">Lightweight Python SDK (Sync &amp; Async)</h2>
       <p>The Python SDK requires only <code>httpx</code> (zero PyTorch or OpenCV overhead on client machines) and wraps Video, Images, Datasets, Durable Jobs, and Integrations cleanly:</p>
       <div class="code-card">
-        <div class="code-card-head"><span>Synchronous Client · visionops.sdk.VisionOps</span><button type="button" class="copy-btn" data-copy-code>Copy</button></div>
-        <pre><code>from visionops.sdk import VisionOps
+        <div class="code-card-head"><span>Synchronous Client · visionops.sdk.OcuCycle</span><button type="button" class="copy-btn" data-copy-code>Copy</button></div>
+        <pre><code>from ocucycle import OcuCycle
 
-with VisionOps("http://127.0.0.1:8080") as client:
+with OcuCycle("http://127.0.0.1:8080") as client:
     print(client.health())
 
     # 1. List and extract frames from videos in input/
@@ -1575,12 +1580,12 @@ with VisionOps("http://127.0.0.1:8080") as client:
       </div>
 
       <div class="code-card">
-        <div class="code-card-head"><span>Asynchronous Client · visionops.sdk.AsyncVisionOps</span><button type="button" class="copy-btn" data-copy-code>Copy</button></div>
+        <div class="code-card-head"><span>Asynchronous Client · visionops.sdk.AsyncOcuCycle</span><button type="button" class="copy-btn" data-copy-code>Copy</button></div>
         <pre><code>import asyncio
-from visionops.sdk import AsyncVisionOps
+from visionops.sdk import AsyncOcuCycle
 
 async def main():
-    client = AsyncVisionOps.from_env()  # reads VISIONOPS_BASE_URL &amp; VISIONOPS_API_KEY
+    client = AsyncOcuCycle.from_env()  # reads OCUCYCLE_BASE_URL &amp; OCUCYCLE_API_KEY
     videos = await client.video.list_sources()
     handle = await client.video.extract_frames([videos[0]["relative_path"]], "async_frames", every_nth=15)
     done = await handle.wait()
@@ -1632,20 +1637,386 @@ vision eval regression --model-a baseline.json --model-b candidate.json --gt gt.
 vision benchmark --profile standard --markdown var/state/benchmarks/ci_bench.md</code></pre>
       </div>
 
-      <h2 id="verified-benchmarks">Verified Apple M5 Pro Benchmarks (V3.5)</h2>
+      <h2 id="verified-benchmarks">Verified Apple M5 Pro Benchmarks (V4.1 · 2026-12-28)</h2>
+      <p>Measured live on Apple M5 Pro (<code>Darwin 25.5.0 arm64</code> · 15 CPU cores · Python <code>3.12.13</code>) via <code>ocucycle benchmark --profile standard</code> and <code>scripts/soak_1m_benchmark.py</code>:</p>
       <div class="data-table-wrap">
         <table class="data-table">
-          <thead><tr><th>Workload</th><th>Measured Result (Apple M5 Pro)</th></tr></thead>
+          <thead><tr><th>Workload</th><th>Scale</th><th>Measured Result (Apple M5 Pro)</th></tr></thead>
           <tbody>
-            <tr><td>WebDataset <code>.tar</code> Crash-Resumable Streaming (F051)</td><td><strong>1,745 MB/s</strong></td></tr>
-            <tr><td>SQLite WAL Keyset Query @ 1M Catalog Scale</td><td><strong>0.34 ms</strong></td></tr>
-            <tr><td>VisionVCS Atomic CAS Commit / Semantic IoU Diff</td><td><strong>3.44 ms</strong> / <strong>0.80 ms</strong></td></tr>
-            <tr><td>Polars Metadata-First Pre-Download Filter (100k rows)</td><td><strong>28.8k rows/s</strong></td></tr>
-            <tr><td>Multimodal SFT Compiler (Qwen-VL / ShareGPT)</td><td><strong>89.5k samples/s</strong></td></tr>
-            <tr><td>Verifiable RLVR / GRPO Visual Reward Scorer</td><td><strong>143.5k rollouts/s</strong></td></tr>
-            <tr><td>Peak Memory Footprint (Standard Profile, &lt;1 GB Gate)</td><td><strong>391.55 MB Peak RSS</strong></td></tr>
+            <tr><td>1M-Row Catalog Bulk Ingest (SQLite WAL)</td><td>1,000,000 rows (25k chunks)</td><td><strong>77,641.1 rows/s</strong> (12.88 s)</td></tr>
+            <tr><td>O(1) Keyset Cursor Pagination @ 1M Rows</td><td>25 deep pages @ 1M rows</td><td><strong>p50 0.449 ms · p95 0.833 ms</strong></td></tr>
+            <tr><td>Peak RSS Memory @ 1,000,000 Rows</td><td>Full 1M soak + SIGKILL recovery</td><td><strong>187.3 MB Peak RSS</strong> (&lt;1 GB PASS)</td></tr>
+            <tr><td>WebDataset <code>.tar</code> Crash-Resumable Streaming (F051)</td><td>250 samples / 28 shards</td><td><strong>1,658.67 MB/s</strong> (15,546 samples/s)</td></tr>
+            <tr><td>CAS Blob Ingestion (<code>sha256</code> / <code>blake2b</code>)</td><td>250 imgs (26.67 MB)</td><td><strong>415.48 MB/s</strong> / <strong>352.37 MB/s</strong></td></tr>
+            <tr><td>VisionVCS Atomic CAS Commit / Semantic IoU Diff</td><td>250 samples</td><td><strong>3.62 ms</strong> / <strong>0.94 ms</strong></td></tr>
+            <tr><td>Polars Metadata-First Pre-Download Filter (F010)</td><td>100,000 rows (71,083 kept)</td><td><strong>28,047.3 rows/s</strong> (35.7 MB py peak)</td></tr>
+            <tr><td>ANN Cosine Deduplication (<code>numpy_chunked_blas</code>)</td><td>2,000 × 128-d vectors</td><td><strong>204,081.6 vecs/s</strong> (9.8 ms)</td></tr>
+            <tr><td>Peak RSS (Full Standard Suite)</td><td>All 8 engines sequential</td><td><strong>393.45 MB Peak RSS</strong> (&lt;1 GB PASS)</td></tr>
           </tbody>
         </table>
+      </div>
+    `,
+  },
+
+  /* ========================================================================
+     NEW V4.1 DEEP PRODUCT, ARCHITECTURE & WORKED-EXAMPLE GUIDES (27 – 32)
+     ======================================================================== */
+  {
+    id: 'onboarding-sdk-jupyter',
+    group: 'Getting Started',
+    title: '60s Instant Demo, Migrators & Jupyter SDK',
+    keywords: 'ocucycle demo quickstart sixty second starter migrator import-from fiftyone roboflow label studio cvat ocucycledataset pytorch dataloader huggingface jupyter colab widget',
+    lead: 'Experience every flagship OcuCycle V4.1 studio in 60 seconds without hunting for datasets, migrate existing projects from FiftyOne/Roboflow/Label Studio/CVAT in one command, and stream curated snapshots directly into PyTorch, Hugging Face, WebDataset, or Jupyter notebooks.',
+    html: `
+      <h2 id="onb-what">1. What These Tools Are &amp; Why They Matter</h2>
+      <p>Adopting a new computer vision platform normally fails in the first 15 minutes: engineers either stare at an empty UI with no test data, dread writing fragile migration scripts to move annotations out of Roboflow or FiftyOne, or struggle to load versioned snapshots back into a PyTorch training loop. OcuCycle V4.1 eliminates all three friction points:</p>
+      <ul>
+        <li><strong><code>ocucycle demo</code> (60-Second Instant Mode):</strong> Generates a completely offline, pure Apache-2.0 synthetic street-scene workspace (zero external downloads required) pre-populated with Catalog rows, DuckDB quality metrics, two diverged <strong>VisionVCS</strong> branches, and two evaluated model runs (<strong>Model A</strong> vs. <strong>Model B</strong>).</li>
+        <li><strong><code>ocucycle import-from</code> (1-Command Migrators):</strong> Converts exports from <strong>FiftyOne</strong>, <strong>Roboflow</strong> (COCO/YOLO/VOC), <strong>Label Studio</strong> JSON, and <strong>CVAT XML</strong> directly into an isolated OcuCycle project with an initial atomic VisionVCS commit.</li>
+        <li><strong><code>OcuCycleDataset</code> + Jupyter Widgets:</strong> Reads any local VisionVCS branch, tag, or commit directly into Python — zero running server required — and converts it in one line to a PyTorch <code>DataLoader</code>, Hugging Face <code>Dataset</code>, WebDataset <code>.tar</code> shards, or interactive inline HTML/SVG notebook grid.</li>
+      </ul>
+
+      <h2 id="onb-arch">2. Backend Architecture Under the Hood</h2>
+      <ul>
+        <li><strong>Deterministic Demo Generator (<code>core/onboarding/demo.py</code>):</strong> Synthesizes realistic daytime, dusk, and dark-night street images (vehicles, pedestrians, cyclists, traffic signs) via Pillow + NumPy, renders an optional MP4 clip via FFmpeg, streams assets into SQLite WAL, commits baseline labels to <code>main</code>, creates a second branch <code>fix/night-pedestrians</code> with tighter boxes and recovered night false negatives, computes Brain quality scores, and seeds two evaluation tables (<code>model_a_baseline</code> vs. <code>model_b_candidate</code>).</li>
+        <li><strong>Archive-Hardened Migrators (<code>core/onboarding/migrators.py</code>):</strong> Before extracting any <code>.zip</code> or <code>.tar</code> archive, every member passes through <code>safe_extract_archive()</code> in <code>core/security/guards.py</code>, blocking Zip-Slip/Tar-Slip path traversal, symlinks, and decompression bombs. Every source format is normalized into OcuCycle’s single canonical Pydantic annotation schema before staging to VisionVCS.</li>
+        <li><strong>Zero-Daemon Notebook SDK (<code>visionops/sdk/dataset.py</code>):</strong> <code>OcuCycleDataset.from_local()</code> opens the project’s <code>visionvcs</code> tree and <code>MediaCatalog</code> directly on disk. Its <code>_repr_html_()</code> and <code>.show_grid()</code> methods encode resized JPEG data URIs paired with crisp vector SVG <code>&lt;rect&gt;</code> overlays and inline vanilla-JS split-filter / toggle-boxes controls — working natively in JupyterLab, VS Code Notebooks, and Google Colab with zero custom extensions.</li>
+      </ul>
+
+      <h2 id="onb-how">3. Step-by-Step How to Use It</h2>
+      <ol>
+        <li><strong>Spin up the 60-second sandbox:</strong> Run <code>ocucycle demo</code> (or click <strong>Load 60s Starter Demo</strong> from the Overview workspace).</li>
+        <li><strong>Explore live features immediately:</strong> Switch to project <code>ocucycle-demo</code> in the top bar → test DuckDB NL-to-SQL in <strong>Dataset Catalog</strong>, run a Semantic IoU Diff between <code>main</code> and <code>fix/night-pedestrians</code> in <strong>Dataset Versioning</strong>, or click Model A vs. Model B overlays.</li>
+        <li><strong>Migrate your real team dataset:</strong> Point <code>ocucycle import-from</code> at any exported folder, JSON/XML file, or <code>.zip</code> archive from Roboflow, FiftyOne, Label Studio, or CVAT.</li>
+        <li><strong>Train or inspect in Jupyter:</strong> Import <code>OcuCycleDataset</code> in your training script or notebook to iterate batches or visualize boxes inline.</li>
+      </ol>
+
+      <h2 id="onb-example">4. Complete Worked Real-World Example</h2>
+      <p><strong>Scenario:</strong> You want to migrate a Roboflow PPE-helmet dataset export into OcuCycle, inspect the <code>train</code> split inside a Jupyter notebook, and hand it directly to a PyTorch training loop.</p>
+      <div class="code-card">
+        <div class="code-card-head"><span>Step 1 · Terminal: Bootstrap Demo or Migrate Existing Roboflow Archive</span><button type="button" class="copy-btn" data-copy-code>Copy</button></div>
+        <pre><code># Try the instant 60-second demo first:
+ocucycle demo --slug ocucycle-demo --num-images 24
+
+# Or migrate a real Roboflow ZIP export cleanly into a new isolated project:
+ocucycle import-from roboflow ./exports/ppe_helmets_v3.zip \\
+  --project-name "PPE Helmets" \\
+  --project-slug ppe-helmets \\
+  --message "Initial Roboflow v3 import"</code></pre>
+      </div>
+      <div class="code-card">
+        <div class="code-card-head"><span>Step 2 · Python / Jupyter Notebook: Inspect Inline &amp; Feed PyTorch / HF / WebDataset</span><button type="button" class="copy-btn" data-copy-code>Copy</button></div>
+        <pre><code>from ocucycle import OcuCycleDataset
+
+# Load directly from VisionVCS HEAD (or any branch/tag like "v1.0.0") — no server needed
+ds = OcuCycleDataset.from_local(
+    state_dir="./var/state",
+    output_root="./data/output",
+    project_id="ocucycle-demo",
+    vcs_ref="fix/night-pedestrians",
+)
+
+print(ds.summary())
+# -&gt; {'name': 'OcuCycle 60s Starter Demo', 'num_samples': 24, 'splits': {'train': 16, 'val': 5, 'test': 3}, ...}
+
+# 1. Interactive HTML/SVG grid widget in Jupyter / Colab (with Split pills &amp; Toggle Boxes!)
+ds.show_grid(limit=12, show_boxes=True)
+
+# 2. Hand directly to PyTorch training DataLoader
+train_loader = ds.select_split("train").to_pytorch_dataloader(batch_size=8, shuffle=True)
+images, targets = next(iter(train_loader))
+print("Batch:", len(images), "Sample 0 boxes shape:", targets[0]["boxes"].shape)
+
+# 3. Export to Hugging Face Dataset or deterministic WebDataset .tar shards
+hf_ds = ds.to_huggingface_dataset(include_images=False)
+wds = ds.to_webdataset("./data/output/wds_night_fix", shard_max_mb=100.0)</code></pre>
+      </div>
+    `,
+  },
+
+  {
+    id: 'duckdb-analytics-overlays',
+    group: 'Scale, Versioning & Curation',
+    title: 'DuckDB Cross-Filtering, NL-to-SQL & Overlays',
+    keywords: 'duckdb arrow cross filtering histograms facets natural language nl-to-sql overlays gt model a model b tp fp fn drill down uniqueness representativeness hardness mistakenness ocucycleview',
+    lead: 'Eliminate MongoDB lag forever: run sub-10 ms embedded DuckDB cross-filtering histograms, type plain-English slice queries, auto-score dataset hardness/uniqueness/mistakenness, and toggle Ground Truth vs. Model A vs. Model B boxes with clickable TP/FP/FN drill-down right inside Dataset Catalog.',
+    html: `
+      <h2 id="duck-what">1. What It Is &amp; Why It Matters</h2>
+      <p>Legacy dataset tools store sample metadata in document databases like MongoDB that require heavy background daemons and slow down dramatically when recomputing sidebar histograms or comparing two model runs across 100,000+ images. Furthermore, finding a tricky failure slice (such as <em>"dark blurry images where Model A missed pedestrians"</em>) usually forces engineers to write custom Python scripts outside the UI.</p>
+      <p>OcuCycle V4.1 embeds <strong>DuckDB + zero-copy PyArrow</strong> directly inside the Dataset Catalog and pairs it with versioned per-sample prediction tables, bringing four capabilities together in one viewport:</p>
+      <ul>
+        <li><strong>Live Cross-Filtering Sidebar Histograms:</strong> Instant bar charts for classes, splits, label states, resolution buckets, blur sharpness, brightness, box counts, and confidence — updating in milliseconds as you refine slices.</li>
+        <li><strong>Natural-Language-to-SQL Slice Bar:</strong> Type plain English like <code>dark images with &gt;2 pedestrians and blur &lt; 25</code> or explicit read-only SQL predicates to slice millions of assets without writing a script.</li>
+        <li><strong>GT + Model A + Model B Visual Overlays &amp; TP/FP/FN Drill-Down:</strong> Toggle Ground Truth, Baseline Model A, and Candidate Model B bounding boxes directly on Catalog thumbnails and Lightbox — and click any <code>FP</code>, <code>FN</code>, or regression bucket to inspect the exact failing frames.</li>
+        <li><strong>Automated Quality ("Brain") Scoring:</strong> Auto-computes sortable per-sample <strong>Uniqueness</strong>, <strong>Representativeness</strong>, <strong>Hardness</strong>, <strong>Mistakenness (Label Noise)</strong>, <strong>Blur</strong>, and <strong>Brightness</strong> scores so you sort the highest-value samples to the top.</li>
+      </ul>
+
+      <h2 id="duck-arch">2. Backend Architecture Under the Hood</h2>
+      <div class="data-table-wrap">
+        <table class="data-table">
+          <thead><tr><th>Subsystem</th><th>Implementation Detail</th></tr></thead>
+          <tbody>
+            <tr><td><strong>Embedded OLAP Engine</strong></td><td><code>core/analytics/duckdb_engine.py</code> reads SQLite WAL / PostgreSQL catalog &amp; evaluation tables into an in-process <strong>read-only DuckDB</strong> analytical frame for vectorized columnar aggregations, quantile bucketing, and Arrow export.</td></tr>
+            <tr><td><strong>Safe NL-to-SQL Compiler</strong></td><td><code>compile_nl_to_sql_where()</code> parses natural-language constraints (lighting, blur, resolution, class counts, split, TP/FP/FN error flags) into deterministic SQL predicates, then passes every expression through <code>validate_readonly_sql_where()</code> — an AST/keyword firewall blocking DDL/DML, semicolons, <code>ATTACH</code>, <code>COPY</code>, and shell/file functions.</td></tr>
+            <tr><td><strong>Versioned Prediction Tables</strong></td><td>Model runs uploaded or ingested via <code>POST /api/v1/v3/analytics/eval-runs</code> store per-sample boxes + Hungarian IoU match tags (<code>TP</code> / <code>FP</code> / <code>FN</code>) keyed by <code>relative_path</code>, enabling instant SQL run-vs-run diffs (<code>POST .../eval-runs/diff</code>).</td></tr>
+            <tr><td><strong>Quality Scoring Pipeline</strong></td><td>Computes Laplacian variance (blur), luminance histograms (brightness/exposure), embedding kNN distance (Uniqueness &amp; Representativeness), prediction entropy/margin (Hardness), and high-confidence model-vs-GT disagreement (Mistakenness) in bounded chunks.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2 id="duck-how">3. Step-by-Step How to Use It</h2>
+      <ol>
+        <li>Open <strong>Data Engine → Dataset Catalog</strong> on any indexed project (or run <code>ocucycle demo</code> for pre-seeded Model A &amp; Model B runs).</li>
+        <li>Click <strong>Score Quality</strong> (or run <code>ocucycle score-quality</code>) to populate Uniqueness, Hardness, Mistakenness, Blur, and Brightness metrics.</li>
+        <li>In the top <strong>DuckDB NL / SQL Slice Bar</strong>, type an English filter (e.g., <code>dark images with blur &lt; 25</code>) and press Enter — watch the left <strong>Live Facets</strong> histograms and thumbnail grid cross-filter immediately.</li>
+        <li>In the <strong>Overlays &amp; Run Diff</strong> strip, toggle <strong>GT</strong>, select <strong>Model A</strong> and <strong>Model B</strong>, drag the confidence slider, or filter specifically to <code>FN</code> (missed detections) or <code>FP</code> (false alarms).</li>
+        <li>Click any thumbnail to open the <strong>Lightbox</strong> and inspect pixel-accurate Ground Truth vs. Model A vs. Model B boxes side-by-side.</li>
+      </ol>
+
+      <h2 id="duck-example">4. Complete Worked Real-World Example</h2>
+      <p><strong>Scenario:</strong> After training a new night-vision detector (<code>model_b_candidate</code>), your overall mAP rose by +1.8%, but you want to verify exactly which dark frames Model B fixed vs. regressed — and pull the hardest remaining false-negative object crops into a PyArrow table for active learning.</p>
+      <div class="code-card">
+        <div class="code-card-head"><span>Terminal · Score Quality &amp; Run Natural-Language DuckDB Query</span><button type="button" class="copy-btn" data-copy-code>Copy</button></div>
+        <pre><code># 1. Compute Brain quality scores over the project catalog
+ocucycle --project ocucycle-demo score-quality
+
+# 2. Query dark blurry scenes straight from the CLI using DuckDB NL-to-SQL
+ocucycle --project ocucycle-demo query "dark images with blur &lt; 45" --sort hardness_desc --limit 20</code></pre>
+      </div>
+      <div class="code-card">
+        <div class="code-card-head"><span>Python SDK · Chain Lazy OcuCycleView &amp; Extract Hard Patch Crops as Arrow</span><button type="button" class="copy-btn" data-copy-code>Copy</button></div>
+        <pre><code>from ocucycle import OcuCycleView, Settings
+from visionops.core.analytics.duckdb_engine import CatalogAnalyticsEngine
+
+analytics = CatalogAnalyticsEngine(Settings())
+
+# Immutable lazy view compiled to read-only DuckDB SQL
+hard_pedestrians = (
+    OcuCycleView.from_catalog(analytics, project_id="ocucycle-demo")
+    .match("dark images with blur &lt; 45")
+    .filter_labels(class_name="pedestrian", min_boxes=1, error_type="FN")
+    .sort_by("hardness", desc=True)
+    .limit(50)
+)
+
+print("Compiled read-only SQL:", hard_pedestrians.to_sql())
+patch_arrow = hard_pedestrians.to_patches().to_arrow()
+print("Hard pedestrian crops ready for active learning:", patch_arrow.num_rows)</code></pre>
+      </div>
+    `,
+  },
+
+  {
+    id: 'formats-lance-httpfs',
+    group: 'Scale, Versioning & Curation',
+    title: '8-Format Interop, Multimodal Lance & Cloud httpfs',
+    keywords: 'pascal voc cvat xml cityscapes tfrecord obb rotated boxes keypoints pose semantic masks huggingface parquet lance multimodal columnar duckdb httpfs s3 r2 gcs cloud sql',
+    lead: 'Import and export 8 computer vision annotation formats with verified round-trip precision, pack unified multimodal Lance bundles (images + vectors + boxes + quality in one columnar dataset), and run zero-copy DuckDB httpfs SQL directly against remote S3, Cloudflare R2, GCS, or HTTPS Parquet files.',
+    html: `
+      <h2 id="fmt-what">1. What It Is &amp; Why It Matters</h2>
+      <p>Real vision pipelines rarely stay inside one annotation format: autonomous driving teams mix <strong>Cityscapes</strong> semantic masks with <strong>COCO</strong> boxes, aerial/satellite teams need <strong>OBB (Oriented Rotated Bounding Boxes)</strong>, robotics/sports teams need <strong>2D Keypoints / Pose</strong>, legacy tools export <strong>Pascal VOC / CVAT XML / TFRecords</strong>, and ML researchers publish on <strong>Hugging Face Datasets Hub</strong>. Meanwhile, modern multimodal labs increasingly want one unified columnar store (<strong>Lance</strong>) combining raw pixels, embeddings, and labels — plus zero-copy cloud querying (<strong>DuckDB <code>httpfs</code></strong>) without downloading terabytes from S3.</p>
+      <p>OcuCycle V4.1 ships all of these in pure Apache-2.0 open source — zero paid commercial connectors required.</p>
+
+      <h2 id="fmt-arch">2. Backend Architecture Under the Hood</h2>
+      <div class="data-table-wrap">
+        <table class="data-table">
+          <thead><tr><th>Engine</th><th>Architecture &amp; Precision Guarantees</th></tr></thead>
+          <tbody>
+            <tr><td><strong>8-Format Canonical Interop</strong><br><code>core/interop/formats.py</code></td><td>Every importer converts into OcuCycle’s single strict canonical schema (preserving rotated <code>angle_deg</code> / <code>obb_xywha</code>, <code>keypoints</code> <code>[x,y,v]</code> triplets, polygon rings, and class IDs) with automated round-trip unit tests covering: <code>pascal_voc</code>, <code>cvat</code>, <code>cityscapes</code>, <code>tfrecord</code>, <code>obb</code>, <code>keypoints</code>, <code>semantic_masks</code>, and <code>hf_parquet</code>.</td></tr>
+            <tr><td><strong>Multimodal Lance Bundle</strong><br><code>core/interop/lance_httpfs.py</code></td><td>Joins project catalog rows, VisionVCS annotations, quality scores, 128-d/512-d embedding vectors, and optional raw image bytes into a PyArrow schema and writes native <code>.lance</code> tables (with lossless Arrow Parquet fallback when optional <code>pylance</code> is absent).</td></tr>
+            <tr><td><strong>Zero-Copy DuckDB <code>httpfs</code></strong></td><td>Executes read-only DuckDB SQL with byte-range HTTP/S3 reads directly over remote <code>s3://</code>, <code>r2://</code>, <code>gcs://</code>, or <code>https://</code> Parquet/CSV/JSONL URIs — guarded by SSRF URL validation and our read-only SQL AST validator.</td></tr>
+            <tr><td><strong>Hugging Face Datasets Hub</strong></td><td>Pushes or pulls Apache Parquet multimodal splits cleanly via <code>huggingface_hub</code> using your optional <code>HF_TOKEN</code>.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2 id="fmt-how">3. Step-by-Step How to Use It</h2>
+      <ol>
+        <li>Open <strong>Data Engine → Dataset Versioning → Interop, Lance &amp; Cloud</strong> (or use the CLI commands below).</li>
+        <li><strong>Format Conversion:</strong> Choose any of the 8 supported formats to export your current VisionVCS HEAD (or import external labels straight into canonical JSON for staging).</li>
+        <li><strong>Multimodal Lance Export:</strong> Select your folder and embedder, optionally check <strong>Embed Raw Image Bytes</strong> for completely self-contained training storage, and click <strong>Export Lance Bundle</strong>.</li>
+        <li><strong>Zero-Copy Cloud SQL (<code>httpfs</code>):</strong> Paste any remote <code>https://</code> or <code>s3://</code> Parquet manifest URL, enter an optional <code>WHERE</code> clause (e.g., <code>width &gt;= 1024 AND blur_score &gt; 30</code>), and query rows instantaneously without downloading the archive.</li>
+      </ol>
+
+      <h2 id="fmt-example">4. Complete Worked Real-World Example</h2>
+      <p><strong>Scenario:</strong> You annotated aerial drone vehicles with rotated OBB boxes, need to deliver both a CVAT XML archive to an external QA vendor and a unified Lance multimodal bundle to your PyTorch training cluster, and also want to inspect a remote Parquet dataset manifest on S3 before downloading it.</p>
+      <div class="code-card">
+        <div class="code-card-head"><span>Terminal · Round-Trip Format Export, Lance Bundle &amp; Cloud httpfs Query</span><button type="button" class="copy-btn" data-copy-code>Copy</button></div>
+        <pre><code># 1. Export VisionVCS HEAD to CVAT XML and Rotated OBB formats
+ocucycle export-format --format cvat --out ./data/output/vendor_cvat_xml --split train
+ocucycle export-format --format obb  --out ./data/output/drone_obb_v4    --split train
+
+# 2. Import vendor-corrected CVAT XML back into canonical JSON
+ocucycle import-format --format cvat --source ./data/output/vendor_cvat_xml/annotations.xml
+
+# 3. Export a unified multimodal Lance bundle (images + vectors + boxes + quality scores)
+ocucycle lance-export --out ./data/output/lance_prod_v4 --include-bytes
+
+# 4. Query a remote Parquet manifest over HTTPS/S3 with zero full-file download
+ocucycle httpfs-query "s3://my-vision-lake/manifests/2026_q4.parquet" \\
+  --where "width &gt;= 1280 AND split = 'val'" --limit 25</code></pre>
+      </div>
+    `,
+  },
+
+  {
+    id: 'team-review-training-plugins',
+    group: 'Operations & Reference',
+    title: 'Team Review Queues, External Training & Plugins',
+    keywords: 'maker checker review queue comments cohen kappa consensus undo redo external training dispatch slurm modal runpod skypilot kubernetes github actions plugin operator ocucycle_operator sandbox',
+    lead: 'Coordinate human-in-the-loop QA with Maker-Checker review queues & Cohen’s κ consensus, close the active-learning loop by dispatching frozen VisionVCS tags to 8 external training backends, and extend OcuCycle with zero-React sandboxed Python plugins.',
+    html: `
+      <h2 id="trp-what">1. What These Three Collaboration Engines Do</h2>
+      <ul>
+        <li><strong>Native Maker-Checker Team Review Queues:</strong> Replaces fragile external spreadsheets with an in-app review state machine (<code>unlabeled → auto_labeled → needs_review → approved / changes_requested</code>), reviewer assignments, threaded sample/box comments, full undo/redo history, and multi-reviewer <strong>Cohen’s κ</strong> inter-annotator agreement.</li>
+        <li><strong>Closed-Loop External Training Dispatch (Inference-Only Preserved):</strong> OcuCycle still <em>never trains inside the server process</em> — instead, you freeze a VisionVCS release tag, dispatch a job to your existing compute (Local CLI, Docker, Slurm, Modal, RunPod, SkyPilot, Kubernetes, or GitHub Actions), and auto-ingest the resulting checkpoint predictions back as a newly evaluated model run ready for Model A vs. Model B diffing.</li>
+        <li><strong>Sandboxed Python-Only Plugin SDK (<code>@ocucycle_operator</code>):</strong> ML engineers drop a single <code>.py</code> file with a Pydantic parameter model into <code>plugins/</code> and immediately get an auto-generated React UI form, CLI command (<code>ocucycle plugin run</code>), and MCP Agent tool — without touching React, TypeScript, or Node.js.</li>
+      </ul>
+
+      <h2 id="trp-arch">2. Backend Architecture Under the Hood</h2>
+      <ul>
+        <li><strong>Review State &amp; Consensus Engine (<code>core/collaboration/review_queue.py</code>):</strong> Persists queue items, versioned state-transition stacks (powering instant <code>/undo</code> and <code>/redo</code>), threaded comments, and per-reviewer judgments in SQLite WAL / PostgreSQL 16. Automatically computes pairwise observed agreement vs. chance agreement (Cohen’s κ) across assigned reviewers.</li>
+        <li><strong>External Training Orchestrator (<code>core/collaboration/training_dispatch.py</code>):</strong> Generates deterministic, auditable launch specs for 8 provider adapters (<code>local_cli</code>, <code>docker</code>, <code>slurm</code>, <code>modal</code>, <code>runpod</code>, <code>skypilot</code>, <code>kubernetes</code>, <code>github_actions</code>) pinned to an immutable VisionVCS commit SHA. Outbound webhook URLs pass through SSRF validation (<code>validate_outbound_url()</code>), and ingested prediction files register directly into DuckDB evaluation tables.</li>
+        <li><strong>Subprocess-Isolated Plugin Sandbox (<code>core/plugins/registry.py</code>):</strong> Both plugin discovery and execution spawn a fresh child Python interpreter with a stripped environment (zero inherited JWT secrets, <code>HF_TOKEN</code>, AWS keys, or DB passwords), strict wall-clock timeout (5–300 s), and root-scoped <code>OperatorContext</code> passed over stdin JSON.</li>
+      </ul>
+
+      <h2 id="trp-how">3. Step-by-Step How to Use It</h2>
+      <ol>
+        <li><strong>Run Maker-Checker QA:</strong> Open <strong>Operations → Team Review &amp; Plugins → Review Queue</strong>, enqueue a folder or auto-labeled slice, assign reviewers, leave threaded comments on tricky boxes, and check the live <strong>Cohen’s κ Consensus</strong> card before approving.</li>
+        <li><strong>Dispatch External Training:</strong> Tag your approved VisionVCS snapshot (e.g., <code>v4.1-approved</code>), open the <strong>External Training Loop</strong> tab, pick your provider (e.g., <code>slurm</code> or <code>modal</code>), dispatch the run, and once finished click <strong>Ingest Predictions</strong> to compare the new model directly inside Dataset Catalog &amp; TIDE Evaluation.</li>
+        <li><strong>Add a Custom Python Plugin:</strong> Drop a <code>.py</code> file into <code>plugins/</code>, reload the <strong>Plugins &amp; Operators</strong> panel (or run <code>ocucycle plugin list</code>), fill out the auto-generated Pydantic form, and run it safely in a sandboxed subprocess.</li>
+      </ol>
+
+      <h2 id="trp-example">4. Complete Worked Real-World Example</h2>
+      <p><strong>Scenario:</strong> Write a 20-line custom plugin that flags extreme panoramic or corrupt-aspect images across your project, then run it from the CLI or UI without rebuilding the frontend.</p>
+      <div class="code-card">
+        <div class="code-card-head"><span>plugins/aspect_ratio_auditor.py · Zero-React Declarative Plugin</span><button type="button" class="copy-btn" data-copy-code>Copy</button></div>
+        <pre><code>from pydantic import BaseModel, Field
+from ocucycle import OperatorContext, ocucycle_operator
+
+class AspectParams(BaseModel):
+    max_ratio: float = Field(default=3.0, ge=1.0, le=20.0)
+    limit: int = Field(default=500, ge=1, le=50000)
+
+@ocucycle_operator(
+    name="aspect_ratio_auditor",
+    title="Extreme Aspect-Ratio Auditor",
+    description="Flags images whose width/height ratio exceeds max_ratio.",
+    category="quality",
+    params_model=AspectParams,
+)
+def run(ctx: OperatorContext, params: AspectParams) -&gt; dict:
+    from PIL import Image
+    flagged = []
+    for p in sorted(ctx.output_root.rglob("*.jpg"))[: params.limit]:
+        with Image.open(p) as im:
+            r = max(im.width / max(1, im.height), im.height / max(1, im.width))
+            if r &gt; params.max_ratio:
+                flagged.append({"path": str(p.relative_to(ctx.output_root)), "ratio": round(r, 2)})
+    return {"flagged_count": len(flagged), "flagged": flagged[:25]}</code></pre>
+      </div>
+      <div class="code-card">
+        <div class="code-card-head"><span>Terminal · Discover &amp; Execute Plugin in Isolated Subprocess</span><button type="button" class="copy-btn" data-copy-code>Copy</button></div>
+        <pre><code>ocucycle plugin list
+ocucycle plugin run aspect_ratio_auditor --params '{"max_ratio": 2.5, "limit": 1000}'</code></pre>
+      </div>
+    `,
+  },
+
+  {
+    id: 'spatial-3d-ray',
+    group: 'Experimental & Scale',
+    title: 'WebGL2 3D LiDAR Viewer, MCAP & Ray Compute',
+    keywords: 'experimental 3d spatial viewer webgl2 lidar point cloud pcd ply las 3d cuboids camera frustum bev bird eye view mcap ros2 nuscenes waymo ring buffer ray cluster distributed multi-node',
+    lead: 'Inspect LiDAR point clouds (.pcd, .ply, .las), 3D oriented bounding cuboids, camera-to-LiDAR frustums, and Bird’s-Eye-View projections in an instanced WebGL2 viewer, stream MCAP/ROS2/nuScenes episodes via bounded frame-ring buffers, and scale curation jobs across multi-node Ray clusters.',
+    html: `
+      <h2 id="s3d-what">1. What It Is &amp; Why It Matters</h2>
+      <p>Autonomous driving, robotics manipulation, and spatial AI teams cannot debug perception using 2D RGB thumbnails alone — they need synchronized 3D LiDAR clouds, 3D oriented cuboids (<code>x, y, z, dx, dy, dz, yaw</code>), camera projection frustums, and multi-sensor timeline playback without blowing up browser RAM. At the other end of the scale, pre-training teams processing 10M–100M+ frames need horizontal multi-node worker pools beyond a single workstation.</p>
+      <p>OcuCycle V4.1 includes an experimental <strong>3D Spatial &amp; Distributed Lab</strong> uniting Rerun-style browser 3D visualization with Ray cluster job dispatching.</p>
+
+      <h2 id="s3d-arch">2. Backend &amp; Frontend Architecture Under the Hood</h2>
+      <ul>
+        <li><strong>Zero-Dependency Binary Point Cloud &amp; BEV Engine (<code>core/spatial3d/pointcloud.py</code>):</strong> Parses ASCII/binary <code>.pcd</code>, <code>.ply</code>, and <code>.las</code> LiDAR files into compact Float32 vertex/intensity buffers, projects 3D oriented bounding cuboids and calibrated camera frustums, and computes live Bird’s-Eye-View (BEV) occupancy maps.</li>
+        <li><strong>Bounded MCAP / ROS2 / nuScenes Ring Buffer (<code>core/spatial3d/mcap_stream.py</code>):</strong> Streams multimodal sensor episodes frame-by-frame through a bounded in-memory ring buffer rather than loading entire gigabyte MCAP logs into the browser heap, keeping browser memory flat while scrubbing long robotics sequences.</li>
+        <li><strong>Instanced WebGL2 3D Canvas (<code>Spatial3DView.tsx</code>):</strong> Renders tens of thousands of LiDAR points with height/intensity colormaps, wireframe 3D oriented cuboids, camera frustum cones, orbit/zoom/pan camera controls, and live BEV mini-map overlay at smooth 60 FPS.</li>
+        <li><strong>Multi-Node Distributed Compute (<code>core/distributed/ray_pool.py</code>):</strong> Connects to a live Ray cluster (<code>--ray-address auto</code> or <code>ray://head:10001</code>) to partition <code>hash_dedup</code>, <code>quality_score</code>, and <code>shard_plan</code> jobs across worker nodes — and gracefully degrades to a local multi-process worker pool when Ray is not running.</li>
+      </ul>
+
+      <h2 id="s3d-how">3. Step-by-Step How to Use It</h2>
+      <ol>
+        <li>Open <strong>Data Engine → 3D Spatial &amp; Ray Lab</strong> in the left sidebar.</li>
+        <li>Click <strong>Load Built-In Demo Scene</strong> (or upload a <code>.pcd</code> / <code>.ply</code> / <code>.las</code> LiDAR file) to spin the interactive WebGL2 point cloud, toggle <strong>3D Cuboids</strong>, <strong>Camera Frustums</strong>, and the <strong>BEV Projection</strong> overlay.</li>
+        <li>Switch to the <strong>MCAP / Episode Streamer</strong> tab to ingest a multi-sensor episode JSON/MCAP manifest and scrub through ring-buffered timestamps smoothly.</li>
+        <li>Switch to <strong>Distributed Ray Pool</strong> (or use <code>ocucycle cluster</code> CLI) to inspect cluster cores/nodes and dispatch partitioned pre-training jobs.</li>
+      </ol>
+
+      <h2 id="s3d-example">4. Complete Worked Real-World Example</h2>
+      <p><strong>Scenario:</strong> Inspect a synthetic autonomous-driving LiDAR + 3D cuboid scene in the browser, then dispatch a 16-partition distributed deduplication &amp; shard-planning job across your lab’s Ray cluster.</p>
+      <div class="code-card">
+        <div class="code-card-head"><span>Terminal · Inspect Cluster &amp; Dispatch Partitioned Pre-Training Job</span><button type="button" class="copy-btn" data-copy-code>Copy</button></div>
+        <pre><code># 1. Check Ray cluster nodes &amp; CPU/GPU resources (falls back cleanly to local multi-core pool)
+ocucycle cluster status --ray-address auto
+
+# 2. Dispatch a 16-partition distributed hash deduplication &amp; shard plan across Ray workers
+ocucycle cluster dispatch --op hash_dedup --root output --partitions 16 --ray-address auto
+ocucycle cluster dispatch --op quality_score --root output --partitions 16 --ray-address auto</code></pre>
+      </div>
+      <div class="code-card">
+        <div class="code-card-head"><span>REST API · Generate Interactive 3D LiDAR + Cuboids Demo Scene</span><button type="button" class="copy-btn" data-copy-code>Copy</button></div>
+        <pre><code>curl -X POST http://127.0.0.1:8080/api/v1/v3/spatial3d/demo-scene \\
+  -H "Content-Type: application/json" \\
+  -d '{"num_points": 6000, "include_frustums": true, "include_bev": true}'</code></pre>
+      </div>
+    `,
+  },
+
+  {
+    id: 'security-supply-chain',
+    group: 'Operations & Reference',
+    title: 'Security Guards, Audit Log & Signed Docker',
+    keywords: 'security audit log sha256 hash chain cosign sbom slsa provenance trivy ssrf pickle weights_only zip slip decompression bomb rbac proxy sso apache 2.0 license gate',
+    lead: 'Understand every security boundary protecting OcuCycle in corporate networks: cryptographic SHA-256 hash-chained audit logs, safe PyTorch checkpoint loading, SSRF & Zip-Slip guards, read-only DuckDB SQL firewalls, non-root hardened Docker images, and Sigstore Cosign verification.',
+    html: `
+      <h2 id="sec-what">1. Why Security Is Built Into the Data Plane</h2>
+      <p>Computer vision engineering studios ingest untrusted user media, third-party archives, external model weights, and SQL queries while storing sensitive enterprise footage (factory lines, medical scans, robotics telemetry). OcuCycle V4.1 enforces defense-in-depth at every boundary so security teams can approve deployment immediately.</p>
+
+      <h2 id="sec-arch">2. Security Architecture Under the Hood</h2>
+      <div class="data-table-wrap">
+        <table class="data-table">
+          <thead><tr><th>Layer</th><th>Concrete Protection Enforced in V4.1</th></tr></thead>
+          <tbody>
+            <tr><td><strong>Model Deserialization</strong></td><td><code>safe_torch_load()</code> enforces <code>torch.load(..., weights_only=True)</code> everywhere by default, blocking malicious pickle RCE. Open weights default to <code>safetensors</code> and <code>ONNX</code>.</td></tr>
+            <tr><td><strong>Archive &amp; Image Parsing</strong></td><td><code>safe_extract_archive()</code> blocks Zip-Slip / Tar-Slip path traversal, symlinks, and archive bombs; <code>PIL.Image.MAX_IMAGE_PIXELS</code> blocks decompression bombs.</td></tr>
+            <tr><td><strong>Outbound Network (SSRF)</strong></td><td><code>validate_outbound_url()</code> blocks non-HTTP(S) schemes, cloud metadata IP <code>169.254.169.254</code>, private/loopback targets unless allowlisted, and disables blind redirects.</td></tr>
+            <tr><td><strong>SQL &amp; Plugin Sandboxing</strong></td><td>DuckDB queries run in read-only connections behind an AST/keyword firewall; <code>@ocucycle_operator</code> plugins run in secret-stripped child subprocesses with wall-clock timeouts.</td></tr>
+            <tr><td><strong>Tamper-Evident Audit Log</strong></td><td><code>storage/audit_log.py</code> chains RBAC changes, API key events, PII redaction SHA-256 receipts, VisionVCS merges/resets, and exports via SHA-256 hashes (<code>event_hash = sha256(prev_hash || payload)</code>).</td></tr>
+            <tr><td><strong>Dual-Registry Hardened Docker</strong></td><td>Base images pinned by SHA-256 digest, non-root <code>UID 10001</code>, SUID stripped, <code>read_only: true</code>, <code>cap_drop: [ALL]</code>, <code>no-new-privileges:true</code>, internal DB network, Trivy CRITICAL blocker, Cosign OIDC signatures, CycloneDX/SPDX SBOM, and automated pure Apache-2.0 license gate.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2 id="sec-how">3. Step-by-Step Verification Before Deploying</h2>
+      <ol>
+        <li><strong>Verify the Container Signature:</strong> Run <code>cosign verify</code> against the GHCR or Docker Hub image digest before starting the container in production.</li>
+        <li><strong>Configure Production Auth:</strong> Copy <code>.env.example</code> to <code>.env</code>, set strong <code>POSTGRES_PASSWORD</code> and <code>OCUCYCLE_JWT_SECRET</code>, and front the server with one of the included <code>docker/deploy/</code> reverse-proxy configs (Caddy auto-HTTPS, Nginx, or Cloudflare Access / Authentik SSO).</li>
+        <li><strong>Audit Live Runtime Posture:</strong> Query <code>GET /api/v1/security/status</code> and schedule periodic <code>ocucycle security verify-audit</code> checks in CI or cron.</li>
+      </ol>
+
+      <h2 id="sec-example">4. Complete Worked Real-World Example</h2>
+      <p><strong>Scenario:</strong> A security engineer wants to verify the published OcuCycle container’s cryptographic signature, confirm zero copyleft dependencies in a source build, and validate the tamper-evident audit chain after a PII redaction run.</p>
+      <div class="code-card">
+        <div class="code-card-head"><span>Terminal · End-to-End Supply-Chain &amp; Audit Chain Verification</span><button type="button" class="copy-btn" data-copy-code>Copy</button></div>
+        <pre><code># 1. Verify Sigstore Cosign keyless OIDC signature on GHCR
+cosign verify ghcr.io/nikhilgiji/ocucycle:v4.1.0-cpu \\
+  --certificate-identity-regexp="^https://github.com/nikhilgiji/OcuCycle/.github/workflows/docker-release.yml@" \\
+  --certificate-oidc-issuer="https://token.actions.githubusercontent.com"
+
+# 2. Inspect live runtime security posture on a running server
+curl -s http://127.0.0.1:8080/api/v1/security/status | jq .
+
+# 3. Verify SHA-256 hash-chained Security Audit Log (exits 0 if intact, 2 if tampered)
+ocucycle security audit-log --limit 20
+ocucycle security verify-audit</code></pre>
       </div>
     `,
   },

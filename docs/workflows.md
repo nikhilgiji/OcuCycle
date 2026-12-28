@@ -1,7 +1,7 @@
 # Workflows Guide
 
 ## Video Studio
-- **Inputs:** Browse any subfolder inside `VISIONOPS_INPUT_ROOT` or upload videos directly via `+ Upload Video(s)`.
+- **Inputs:** Browse any subfolder inside `OCUCYCLE_INPUT_ROOT` or upload videos directly via `+ Upload Video(s)`.
 - **Sampling Modes:**
   - `every_nth`: Extracts every Nth decoded frame with configurable offset.
   - `fps`: Presentation-time sampling at a target frames-per-second rate.

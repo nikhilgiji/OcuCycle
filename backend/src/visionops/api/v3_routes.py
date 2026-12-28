@@ -30,6 +30,11 @@ class ProjectCreatePayload(BaseModel):
     settings: dict = Field(default_factory=dict)
 
 
+class ProjectRelocatePayload(BaseModel):
+    root_dir: str = Field(min_length=1, max_length=1024)
+    mode: Literal["point_only", "move", "copy_and_switch"] = "point_only"
+
+
 class CatalogScanRequest(BaseModel):
     project_id: str = DEFAULT_PROJECT_ID
     root_alias: str = "output"
@@ -103,6 +108,12 @@ class CloudMountScanPayload(BaseModel):
     prune_deleted: bool = True
     access_key: str | None = None
     secret_key: str | None = None
+
+
+class CacheEvictPayload(BaseModel):
+    max_gb: float | None = Field(default=None, gt=0.0, le=10000.0)
+    target_ratio: float = Field(default=0.85, ge=0.1, le=1.0)
+    clear_all: bool = False
 
 
 def create_v3_router(
@@ -196,6 +207,16 @@ def create_v3_router(
             raise HTTPException(status_code=404, detail=f"Project {project_id!r} not found")
         stats = catalog.get_stats(project_id)
         return {"project": proj, "stats": stats}
+
+    @router.patch("/api/v1/v3/projects/{project_id}/root")
+    def relocate_project_root(project_id: str, req: ProjectRelocatePayload) -> dict:
+        try:
+            return catalog.relocate_project_root(project_id, req.root_dir, mode=req.mode)
+        except ValueError as exc:
+            status = 404 if "not found" in str(exc).lower() else 400
+            raise HTTPException(status_code=status, detail=str(exc)) from exc
+        except OSError as exc:
+            raise HTTPException(status_code=500, detail=f"Filesystem migration failed: {exc}") from exc
 
     @router.delete("/api/v1/v3/projects/{project_id}")
     def delete_project(project_id: str) -> dict:
@@ -323,6 +344,17 @@ def create_v3_router(
         stats = catalog.get_stats(project_id=project_id)
         cache_stats = media_cache.get_cache_stats()
         return {"catalog": stats, "cache": cache_stats}
+
+    @router.post("/api/v1/v3/catalog/cache/evict")
+    def evict_catalog_cache(req: CacheEvictPayload | None = None) -> dict:
+        payload = req or CacheEvictPayload()
+        max_b = int(payload.max_gb * (1024 ** 3)) if payload.max_gb is not None else None
+        eviction = media_cache.enforce_global_quota_lru(
+            max_bytes=max_b,
+            target_ratio=payload.target_ratio,
+            clear_all=payload.clear_all,
+        )
+        return {"eviction": eviction, "cache": media_cache.get_cache_stats()}
 
     # ------------------------------------------------------------------
     # Million-Scale Catalog-Backed Streaming Batch Jobs (No Path Cap!)

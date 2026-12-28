@@ -338,7 +338,7 @@ async def _fetch_single_bytes(
         raise ValueError(f"Blocked private/loopback host for SSRF safety: {parsed.hostname!r}")
 
     if use_aiohttp:
-        async with http_client.get(source, timeout=timeout_s) as resp:
+        async with http_client.get(source, timeout=timeout_s, allow_redirects=False) as resp:
             resp.raise_for_status()
             data = await resp.read()
     else:
@@ -468,7 +468,7 @@ async def async_ingest_and_resize_batch(
         import httpx
 
         limits = httpx.Limits(max_connections=concurrency, max_keepalive_connections=concurrency)
-        async with httpx.AsyncClient(limits=limits, follow_redirects=True) as client:
+        async with httpx.AsyncClient(limits=limits, follow_redirects=False) as client:
             await asyncio.gather(*[_process_one(i, it, client) for i, it in enumerate(sources)])
 
     blob_store._save_refs(refs)

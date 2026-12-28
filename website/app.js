@@ -511,7 +511,7 @@
   /* ------------------------------------------------------------------------
      4. Real-Inference Interactive Model Lab (#sandbox on index.html)
      ------------------------------------------------------------------------ */
-  const DATA = window.VISIONOPS_SANDBOX_DATA;
+  const DATA = window.OCUCYCLE_SANDBOX_DATA;
   const svgEl = document.getElementById('viewport-svg');
 
   if (DATA && svgEl) {
@@ -1076,8 +1076,8 @@
     const DEPLOY_SNIPPETS = {
       docker: {
         title: 'OcuCycle Docker Compose · Solo CPU & NVIDIA CUDA 12.4 GPU',
-        code: `git clone https://github.com/nikhilgiji/VisionOps-Studio.git
-cd VisionOps-Studio
+        code: `git clone https://github.com/nikhilgiji/OcuCycle.git
+cd OcuCycle
 
 # NVIDIA CUDA 12.4 GPU + Polars/FAISS/BLAKE3 + Built-In Docs on http://127.0.0.1:8080
 docker compose -f docker/docker-compose.yml --profile gpu up --build
@@ -1087,41 +1087,39 @@ docker compose -f docker/docker-compose.yml --profile cpu up --build`,
       },
       team: {
         title: 'OcuCycle Self-Hosted Team Server · PostgreSQL 16 + Built-In Accounts & RBAC',
-        code: `git clone https://github.com/nikhilgiji/VisionOps-Studio.git
-cd VisionOps-Studio
-cp .env.example .env   # Set strong POSTGRES_PASSWORD & VISIONOPS_JWT_SECRET
+        code: `git clone https://github.com/nikhilgiji/OcuCycle.git
+cd OcuCycle
+cp .env.example .env   # Set strong POSTGRES_PASSWORD & OCUCYCLE_JWT_SECRET
 
 # Multi-engineer Team Server (PostgreSQL + Local Accounts + Admin/Editor/Viewer RBAC)
 docker compose -f docker/docker-compose.yml --profile team-gpu up --build
 
-# Or CPU-only Team Server (mount shared NAS volumes via VISIONOPS_*_HOST env vars)
+# Or CPU-only Team Server (mount shared NAS volumes via OCUCYCLE_*_HOST env vars)
 docker compose -f docker/docker-compose.yml --profile team-cpu up --build`,
       },
       source: {
-        title: 'Build & Run from Source · macOS Apple Silicon (MPS), Linux & WSL2',
-        code: `git clone https://github.com/nikhilgiji/VisionOps-Studio.git
-cd VisionOps-Studio
+        title: 'PyPI Quickstart or Build from Source · macOS Apple Silicon (MPS), Linux & WSL2',
+        code: `# Option A — Instant PyPI install + 60-Second Interactive Demo (zero external datasets needed)
+pip install ocucycle
+ocucycle demo
+OCUCYCLE_OPEN_IN_BROWSER=1 python -m visionops.desktop
 
+# Option B — Full Build from Source with AI & Scale extras
+git clone https://github.com/nikhilgiji/OcuCycle.git && cd OcuCycle
 python3 -m venv .venv && source .venv/bin/activate
 pip install -e ".[ai,scale]"
 npm --prefix frontend ci && npm --prefix frontend run build
-
-# Launch OcuCycle Studio API, durable worker, React UI & Docs Portal
-VISIONOPS_OPEN_IN_BROWSER=1 python -m visionops.desktop
-
-# Or drive VisionVCS, SFT/RLHF & benchmarks from the unified CLI:
-vision status
-vision sft export --from-vcs HEAD -o ./sft_out --format qwen_vl`,
+OCUCYCLE_OPEN_IN_BROWSER=1 python -m visionops.desktop`,
       },
       models: {
         title: 'OcuCycle Local Foundation Model Downloader & Hardware Benchmarks',
         code: `# Download default open weights into ./models/
-visionops-download-models --only all
+ocucycle-download-models --only all
 
 # Or pull specific studios individually:
-visionops-download-models --only sam2
-visionops-download-models --only depth-metric
-visionops-download-models --only grounding-dino
+ocucycle-download-models --only sam2
+ocucycle-download-models --only depth-metric
+ocucycle-download-models --only grounding-dino
 
 # Run real-hardware Section 9 speed, latency & peak-RSS benchmarks:
 vision benchmark --profile standard --markdown var/state/benchmarks/latest.md`,
@@ -1226,6 +1224,25 @@ vision benchmark --profile standard --markdown var/state/benchmarks/latest.md`,
       'post-training': 'post-training-sft-rlhf',
       'embeddings-search': 'embeddings-oneshot',
       'curation-shards': 'curation-post-training',
+      'duckdb': 'duckdb-analytics-overlays',
+      'nl-to-sql': 'duckdb-analytics-overlays',
+      'overlays': 'duckdb-analytics-overlays',
+      'lance': 'formats-lance-httpfs',
+      'interop': 'formats-lance-httpfs',
+      'httpfs': 'formats-lance-httpfs',
+      'review': 'team-review-training-plugins',
+      'plugins': 'team-review-training-plugins',
+      'training-dispatch': 'team-review-training-plugins',
+      'demo': 'onboarding-sdk-jupyter',
+      'migrators': 'onboarding-sdk-jupyter',
+      'jupyter': 'onboarding-sdk-jupyter',
+      '3d': 'spatial-3d-ray',
+      'lidar': 'spatial-3d-ray',
+      'mcap': 'spatial-3d-ray',
+      'ray': 'spatial-3d-ray',
+      'security': 'security-supply-chain',
+      'audit-log': 'security-supply-chain',
+      'cosign': 'security-supply-chain',
     };
 
     function resolveDocId(rawId) {

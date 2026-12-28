@@ -23,7 +23,7 @@ def test_wave4_docker_and_source_release_workflow() -> None:
     assert "npm --prefix frontend run build" in workflow
     assert "pytest -q backend/tests" in workflow
     assert "docker/Dockerfile.cpu" in workflow
-    assert "VISIONOPS_AUTH_MODE=local" in workflow
+    assert "OCUCYCLE_AUTH_MODE=local" in workflow
     assert "/api/v1/auth/status" in workflow
     assert "/docs-portal/docs.html" in workflow
     assert "pyinstaller" not in workflow.lower()
@@ -38,16 +38,18 @@ def test_wave4_docker_cpu_gpu_compose_and_website_sync() -> None:
     web_js = (REPO_ROOT / "website" / "app.js").read_text(encoding="utf-8")
 
     for df in (d_cpu, d_gpu):
-        assert "FROM node:22-slim AS ui-builder" in df
+        assert "FROM node:22-slim@sha256:" in df and "AS ui-builder" in df
+        assert "FROM python:3.12-slim@sha256:" in df
         assert "COPY --from=ui-builder /ui/dist ./frontend/dist" in df
         assert "COPY website ./website" in df
         assert "psycopg[binary]" in df
         assert "polars" in df and "faiss-cpu" in df and "blake3" in df
-        assert "VISIONOPS_SERVER_MODE=docker" in df
+        assert "OCUCYCLE_SERVER_MODE=docker" in df
+        assert "COPY LICENSE NOTICE /licenses/" in df
         assert "HEALTHCHECK" in df
         assert "visionops.api.app:create_app" in df
         assert "--factory" in df
-        assert "visionops worker" in df
+        assert "ocucycle-server worker" in df
 
     assert "download.pytorch.org/whl/cu124" in d_gpu
     assert "onnxruntime-gpu" in d_gpu
@@ -58,8 +60,8 @@ def test_wave4_docker_cpu_gpu_compose_and_website_sync() -> None:
     assert "postgres:16-alpine" in compose
     assert "driver: nvidia" in compose
 
-    # Website synced to V3.5 pure Apache-2.0 & Docker + Source + Team Server (no .exe)
-    assert "V3.5" in web_html
+    # Website synced to V4.1 pure Apache-2.0 & Docker + Source + Team Server (no .exe)
+    assert "V4.1" in web_html
     assert "VisionVCS" in web_html
     assert "AGPL" not in web_html
     assert "Setup.exe" not in web_js

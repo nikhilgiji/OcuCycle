@@ -41,6 +41,34 @@ class SimilaritySearchPayload(BaseModel):
     min_score: float = Field(default=0.0, ge=-1.0, le=1.0)
 
 
+class TextSimilaritySearchPayload(BaseModel):
+    project_id: str = DEFAULT_PROJECT_ID
+    query_text: str = Field(min_length=1, max_length=500)
+    embedder_id: str = "visionops-spatial-v1"
+    top_k: int = Field(default=24, ge=1, le=200)
+    min_score: float = Field(default=0.0, ge=-1.0, le=1.0)
+
+
+class PatchSimilaritySearchPayload(BaseModel):
+    project_id: str = DEFAULT_PROJECT_ID
+    root_alias: str = "output"
+    relative_path: str = Field(min_length=1, max_length=1024)
+    box_xyxy: list[float] = Field(min_length=4, max_length=4)
+    embedder_id: str = "visionops-spatial-v1"
+    top_k: int = Field(default=12, ge=1, le=100)
+    min_score: float = Field(default=0.0, ge=-1.0, le=1.0)
+    search_scope: Literal["patches_and_images", "patches_only", "images_only"] = "patches_and_images"
+
+
+class LassoActionPayload(BaseModel):
+    project_id: str = DEFAULT_PROJECT_ID
+    relative_paths: list[str] = Field(min_length=1, max_length=100000)
+    action: Literal["tag_outliers", "cut_vcs_branch", "export_json"] = "tag_outliers"
+    tag_name: str = Field(default="lasso_selection", min_length=1, max_length=80)
+    branch_name: str = Field(default="", max_length=120)
+    output_relative_dir: str = Field(default="lasso_exports", min_length=1, max_length=512)
+
+
 class DuplicateClustersPayload(BaseModel):
     project_id: str = DEFAULT_PROJECT_ID
     embedder_id: str = "visionops-spatial-v1"
@@ -196,13 +224,71 @@ def create_v3_intel_router(
     def get_similarity_scatter(
         project_id: str = Query(default=DEFAULT_PROJECT_ID),
         embedder_id: str = Query(default="visionops-spatial-v1"),
-        limit: int = Query(default=400, ge=2, le=2000),
+        method: Literal["pca", "umap", "tsne"] = Query(default="pca"),
+        color_by: Literal["folder", "split", "class", "uniqueness", "hardness"] = Query(default="folder"),
+        limit: int = Query(default=20000, ge=2, le=200000),
+        force_recompute: bool = Query(default=False),
     ) -> dict:
         return similarity.compute_2d_scatter(
             project_id=project_id,
             embedder_id=embedder_id,
+            method=method,
+            color_by=color_by,
             limit=limit,
+            force_recompute=force_recompute,
         )
+
+    @router.get("/api/v1/v3/similarity/index-status")
+    def get_vector_index_status(
+        project_id: str = Query(default=DEFAULT_PROJECT_ID),
+        embedder_id: str = Query(default="visionops-spatial-v1"),
+    ) -> dict:
+        return similarity.get_vector_index_status(project_id=project_id, embedder_id=embedder_id)
+
+    @router.post("/api/v1/v3/similarity/text-search")
+    def search_assets_by_text(req: TextSimilaritySearchPayload) -> dict:
+        try:
+            return similarity.search_by_text(
+                project_id=req.project_id,
+                query_text=req.query_text,
+                embedder_id=req.embedder_id,
+                top_k=req.top_k,
+                min_score=req.min_score,
+            )
+        except (ValueError, RuntimeError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @router.post("/api/v1/v3/similarity/patch-search")
+    def search_assets_by_patch(req: PatchSimilaritySearchPayload) -> dict:
+        try:
+            return similarity.search_by_patch(
+                project_id=req.project_id,
+                root_alias=req.root_alias,
+                relative_path=req.relative_path,
+                box_xyxy=req.box_xyxy,
+                embedder_id=req.embedder_id,
+                top_k=req.top_k,
+                min_score=req.min_score,
+                search_scope=req.search_scope,
+            )
+        except FileNotFoundError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except (ValueError, PathSafetyError, RuntimeError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @router.post("/api/v1/v3/similarity/lasso-action")
+    def run_lasso_action(req: LassoActionPayload) -> dict:
+        try:
+            return similarity.execute_lasso_action(
+                project_id=req.project_id,
+                relative_paths=req.relative_paths,
+                action=req.action,
+                tag_name=req.tag_name,
+                branch_name=req.branch_name,
+                output_relative_dir=req.output_relative_dir,
+            )
+        except (ValueError, PathSafetyError, RuntimeError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     # ==================================================================
     # Area 8: One-/Few-Shot Proposer + BYOM VLM Judge + RF-DETR Export

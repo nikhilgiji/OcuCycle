@@ -78,6 +78,11 @@ export interface V3CatalogStats {
     total_cache_bytes: number;
     max_thumb_bytes: number;
     max_proxy_bytes: number;
+    max_total_bytes?: number;
+    cache_max_gb?: number;
+    utilization_pct?: number;
+    last_evicted_files?: number;
+    last_freed_bytes?: number;
   };
 }
 
@@ -136,8 +141,8 @@ export function setApiActiveProject(projectId: string): void {
 
 async function req<T>(url: string, init?: RequestInit): Promise<T> {
   const headers = new Headers(init?.headers || {});
-  if (!headers.has('X-VisionOps-Project')) {
-    headers.set('X-VisionOps-Project', _activeProjectId);
+  if (!headers.has('X-OcuCycle-Project')) {
+    headers.set('X-OcuCycle-Project', _activeProjectId);
   }
   const res = await fetch(url, { credentials: 'same-origin', ...init, headers });
   if (!res.ok) {
@@ -159,7 +164,7 @@ export const api = {
   uploadVideo: async (file: File) => {
     const res = await fetch(`/api/v1/videos/uploads?filename=${encodeURIComponent(file.name)}`, {
       method: 'POST',
-      headers: { 'X-VisionOps-Project': _activeProjectId },
+      headers: { 'X-OcuCycle-Project': _activeProjectId },
       body: file,
     });
     if (!res.ok) {
@@ -173,7 +178,7 @@ export const api = {
       `/api/v1/images/uploads?filename=${encodeURIComponent(file.name)}&sub_dir=${encodeURIComponent(subDir)}`,
       {
         method: 'POST',
-        headers: { 'X-VisionOps-Project': _activeProjectId },
+        headers: { 'X-OcuCycle-Project': _activeProjectId },
         body: file,
       }
     );
@@ -210,6 +215,7 @@ export const api = {
       body: JSON.stringify(payload),
     }),
   jobs: () => req<{ items: JobRecord[] }>('/api/v1/jobs'),
+  job: (id: string) => req<{ job: JobRecord }>(`/api/v1/jobs/${encodeURIComponent(id)}`),
   cancelJob: (id: string) => req<{ job: JobRecord }>(`/api/v1/jobs/${id}/cancel`, { method: 'POST' }),
   retryJob: (id: string) => req<{ job: JobRecord }>(`/api/v1/jobs/${id}/retry`, { method: 'POST' }),
   jobArtifacts: (id: string) => req<{ job_id: string; images: string[]; manifests: string[] }>(`/api/v1/jobs/${id}/artifacts`),
@@ -388,6 +394,19 @@ export const api = {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ title: title || 'Select Folder' }),
+    }),
+  revealPath: (payload: { project_id?: string; root_alias: string; relative_path: string }) =>
+    req<{
+      opened: boolean;
+      mode: string;
+      absolute_path: string;
+      parent_dir: string;
+      relative_path: string;
+      error?: string;
+    }>('/api/v1/system/reveal-path', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
     }),
   pickFile: (title?: string) =>
     req<{ path: string; cancelled: boolean; native_unavailable?: boolean }>('/api/v1/system/pick-file', {
@@ -843,6 +862,22 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     }),
+  v3RelocateProjectRoot: (
+    projectId: string,
+    payload: { root_dir: string; mode: 'point_only' | 'move' | 'copy_and_switch' }
+  ) =>
+    req<{
+      project: V3Project;
+      mode: 'point_only' | 'move' | 'copy_and_switch';
+      old_root_dir: string;
+      new_root_dir: string;
+      files_migrated: number;
+      bytes_migrated: number;
+    }>(`/api/v1/v3/projects/${encodeURIComponent(projectId)}/root`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
   v3DeleteProject: (projectId: string) =>
     req<{ deleted: boolean; project_id: string }>(`/api/v1/v3/projects/${encodeURIComponent(projectId)}`, {
       method: 'DELETE',
@@ -900,6 +935,115 @@ export const api = {
     ),
   v3CatalogStats: (projectId = 'default') =>
     req<V3CatalogStats>(`/api/v1/v3/catalog/stats?project_id=${encodeURIComponent(projectId)}`),
+  v3CatalogCacheEvict: (payload?: { max_gb?: number; target_ratio?: number; clear_all?: boolean }) =>
+    req<{
+      eviction: { evicted_files: number; freed_bytes: number; remaining_bytes: number; max_total_bytes: number };
+      cache: V3CatalogStats['cache'];
+    }>('/api/v1/v3/catalog/cache/evict', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload || {}),
+    }),
+  systemMigrations: () =>
+    req<{
+      dialect: string;
+      current_revision: string | null;
+      head_revision: string | null;
+      up_to_date: boolean;
+      revisions: string[];
+      pending_revisions: string[];
+    }>('/api/v1/system/migrations'),
+
+  // Stage 2: Embedded DuckDB Live Facets, NL-to-SQL, Overlays, Versioned Eval Runs & Brain Quality Scoring
+  v3AnalyticsFacets: (payload: Record<string, unknown>) =>
+    req<{
+      engine: string;
+      readonly_sandbox: boolean;
+      query_ms: number;
+      input_mode: string | null;
+      compiled_sql: string | null;
+      total_samples: number;
+      total_matching: number;
+      count: number;
+      has_more: boolean;
+      items: (V3CatalogAsset & {
+        blur_score?: number | null;
+        brightness?: number | null;
+        uniqueness?: number;
+        representativeness?: number;
+        hardness?: number;
+        mistakenness?: number;
+        box_count?: number;
+        label_state?: string;
+        split?: string;
+        classes?: string[];
+        tp_count?: number;
+        fp_count?: number;
+        fn_count?: number;
+        error_types?: string[];
+      })[];
+      facets: {
+        splits: { label: string; count: number }[];
+        label_states: { label: string; count: number }[];
+        blur_buckets: { label: string; count: number }[];
+        brightness_buckets: { label: string; count: number }[];
+        resolution_buckets: { label: string; count: number }[];
+        box_buckets: { label: string; count: number }[];
+        classes: { label: string; count: number }[];
+        error_types: { label: string; count: number }[];
+      };
+    }>('/api/v1/v3/analytics/facets', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  v3AnalyticsBatchOverlays: (payload: {
+    project_id?: string;
+    relative_paths: string[];
+    run_a_id?: string | null;
+    run_b_id?: string | null;
+    include_gt?: boolean;
+    min_confidence?: number;
+  }) =>
+    req<{ query_ms: number; overlays: Record<string, any> }>('/api/v1/v3/analytics/overlays/batch', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  v3AnalyticsEvalRuns: (projectId = 'default') =>
+    req<{ count: number; items: any[] }>(
+      `/api/v1/v3/analytics/eval-runs?project_id=${encodeURIComponent(projectId)}`
+    ),
+  v3AnalyticsRegisterEvalRun: (payload: Record<string, unknown>) =>
+    req<{ run: any }>('/api/v1/v3/analytics/eval-runs', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  v3AnalyticsDiffEvalRuns: (payload: { project_id?: string; run_a_id: string; run_b_id: string }) =>
+    req<any>('/api/v1/v3/analytics/eval-runs/diff', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  v3AnalyticsSeedDemoRuns: (payload: { project_id?: string; root_alias?: string; max_images?: number }) =>
+    req<{ run_a: any; run_b: any; diff: any }>('/api/v1/v3/analytics/eval-runs/seed-demo', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  v3AnalyticsScoreQuality: (payload: {
+    project_id?: string;
+    root_alias?: string;
+    max_samples?: number;
+    run_id?: string | null;
+    background?: boolean;
+  }) =>
+    req<{ mode: 'sync' | 'background'; quality?: any; job?: JobRecord }>('/api/v1/v3/analytics/quality/score', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
   v3CatalogBatchTransform: (payload: Record<string, unknown>) =>
     req<{ created: boolean; matched_total: number; job: JobRecord }>('/api/v1/v3/catalog/jobs/batch-transform', {
       method: 'POST',
@@ -1042,10 +1186,117 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     }),
-  v3SimilarityScatter: (projectId = 'default', embedderId = 'visionops-spatial-v1', limit = 300) =>
-    req<{ count: number; points: { id: number; root_alias: string; relative_path: string; folder: string; x: number; y: number }[] }>(
-      `/api/v1/v3/similarity/scatter?project_id=${encodeURIComponent(projectId)}&embedder_id=${encodeURIComponent(embedderId)}&limit=${limit}`
+  v3SimilarityScatter: (
+    projectId = 'default',
+    embedderId = 'visionops-spatial-v1',
+    limit = 20000,
+    method: 'pca' | 'umap' | 'tsne' = 'pca',
+    colorBy: 'folder' | 'split' | 'class' | 'uniqueness' | 'hardness' = 'folder',
+    forceRecompute = false
+  ) =>
+    req<{
+      count: number;
+      total_indexed?: number;
+      method: string;
+      color_by: string;
+      backend_used: string;
+      cached: boolean;
+      unique_groups: number;
+      elapsed_ms: number;
+      points: {
+        id: number;
+        root_alias: string;
+        relative_path: string;
+        folder: string;
+        group?: string;
+        score?: number | null;
+        x: number;
+        y: number;
+      }[];
+    }>(
+      `/api/v1/v3/similarity/scatter?project_id=${encodeURIComponent(projectId)}&embedder_id=${encodeURIComponent(embedderId)}&limit=${limit}&method=${method}&color_by=${colorBy}&force_recompute=${forceRecompute}`
     ),
+  v3SimilarityIndexStatus: (projectId = 'default', embedderId = 'visionops-spatial-v1') =>
+    req<{
+      project_id: string;
+      embedder_id: string;
+      backend: string;
+      vector_count: number;
+      dim: number;
+      disk_bytes: number;
+      warm_hit: boolean;
+      faiss_available: boolean;
+    }>(
+      `/api/v1/v3/similarity/index-status?project_id=${encodeURIComponent(projectId)}&embedder_id=${encodeURIComponent(embedderId)}`
+    ),
+  v3SimilarityTextSearch: (payload: {
+    project_id: string;
+    query_text: string;
+    embedder_id?: string;
+    top_k?: number;
+    min_score?: number;
+  }) =>
+    req<{
+      query_text: string;
+      backend_used: string;
+      hint?: string;
+      index_backend: string;
+      warm_hit: boolean;
+      vectors_searched: number;
+      search_ms: number;
+      results: {
+        id: number;
+        root_alias: string;
+        relative_path: string;
+        cosine_similarity: number;
+        score: number;
+        match_reason?: string;
+      }[];
+    }>('/api/v1/v3/similarity/text-search', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  v3SimilarityPatchSearch: (payload: {
+    project_id: string;
+    root_alias?: string;
+    relative_path: string;
+    box_xyxy: [number, number, number, number];
+    embedder_id?: string;
+    top_k?: number;
+    search_scope?: 'patches_and_images' | 'patches_only' | 'images_only';
+  }) =>
+    req<{
+      patches_searched: number;
+      images_searched: number;
+      search_ms: number;
+      results: {
+        match_type: 'object_patch' | 'image';
+        source_kind?: string;
+        root_alias: string;
+        relative_path: string;
+        label: string;
+        box_xyxy: [number, number, number, number] | null;
+        cosine_similarity: number;
+      }[];
+    }>('/api/v1/v3/similarity/patch-search', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  v3SimilarityLassoAction: (payload: {
+    project_id: string;
+    relative_paths: string[];
+    action: 'tag_outliers' | 'cut_vcs_branch' | 'export_json';
+    tag_name?: string;
+    branch_name?: string;
+    output_relative_dir?: string;
+  }) =>
+    req<Record<string, any>>('/api/v1/v3/similarity/lasso-action', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
   v3OneShotCapabilities: () =>
     req<{
       proposers: { id: string; display_name: string; available: boolean; unavailable_reason: string | null }[];
@@ -1394,6 +1645,169 @@ export const api = {
     }),
   v3RlvrGrpoBuild: (payload: Record<string, unknown>) =>
     req<Record<string, any>>('/api/v1/v3/frontier/rlvr/grpo-build', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+
+  // Stage 2 Wave 2B: Format Interop, Lance Multimodal Export & DuckDB httpfs Cloud SQL
+  v3InteropFormats: () => req<Record<string, any>>('/api/v1/v3/interop/formats'),
+  v3InteropExport: (payload: Record<string, unknown>) =>
+    req<Record<string, any>>('/api/v1/v3/interop/export', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  v3InteropImport: (payload: Record<string, unknown>) =>
+    req<Record<string, any>>('/api/v1/v3/interop/import', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  v3InteropLanceExport: (payload: Record<string, unknown>) =>
+    req<Record<string, any>>('/api/v1/v3/interop/lance/export', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  v3InteropHttpfsQuery: (payload: Record<string, unknown>) =>
+    req<Record<string, any>>('/api/v1/v3/interop/httpfs/query', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  v3InteropHfPush: (payload: Record<string, unknown>) =>
+    req<Record<string, any>>('/api/v1/v3/interop/hf/push', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  v3InteropHfPull: (payload: Record<string, unknown>) =>
+    req<Record<string, any>>('/api/v1/v3/interop/hf/pull', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+
+  // Stage 3: Multi-Cam Sync Scrubber, Maker-Checker Review Queues, External Training & Sandboxed Plugins
+  v3MultiCamExtractSync: (payload: Record<string, unknown>) =>
+    req<Record<string, any>>('/api/v1/v3/multicam/extract-sync-hard-frame', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  v3ReviewQueue: (projectId = 'default', status?: string, assignee?: string) => {
+    const qs = new URLSearchParams({ project_id: projectId });
+    if (status && status !== 'all') qs.set('status', status);
+    if (assignee) qs.set('assignee', assignee);
+    return req<Record<string, any>>(`/api/v1/v3/review/queue?${qs.toString()}`);
+  },
+  v3ReviewEnqueue: (payload: Record<string, unknown>) =>
+    req<Record<string, any>>('/api/v1/v3/review/enqueue', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  v3ReviewUpdate: (itemId: string, payload: Record<string, unknown>) =>
+    req<Record<string, any>>(`/api/v1/v3/review/items/${encodeURIComponent(itemId)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  v3ReviewUndo: (itemId: string) =>
+    req<Record<string, any>>(`/api/v1/v3/review/items/${encodeURIComponent(itemId)}/undo`, { method: 'POST' }),
+  v3ReviewRedo: (itemId: string) =>
+    req<Record<string, any>>(`/api/v1/v3/review/items/${encodeURIComponent(itemId)}/redo`, { method: 'POST' }),
+  v3ReviewComments: (itemId: string) =>
+    req<{ count: number; items: Record<string, any>[] }>(`/api/v1/v3/review/items/${encodeURIComponent(itemId)}/comments`),
+  v3ReviewAddComment: (itemId: string, payload: Record<string, unknown>) =>
+    req<Record<string, any>>(`/api/v1/v3/review/items/${encodeURIComponent(itemId)}/comments`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  v3ReviewResolveComment: (commentId: string, resolved = true) =>
+    req<Record<string, any>>(`/api/v1/v3/review/comments/${encodeURIComponent(commentId)}/resolve`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ resolved }),
+    }),
+  v3ReviewAddJudgment: (itemId: string, payload: Record<string, unknown>) =>
+    req<Record<string, any>>(`/api/v1/v3/review/items/${encodeURIComponent(itemId)}/judgments`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  v3ReviewConsensus: (projectId = 'default') =>
+    req<Record<string, any>>(`/api/v1/v3/review/consensus?project_id=${encodeURIComponent(projectId)}`),
+
+  v3TrainingProviders: () => req<{ providers: string[] }>('/api/v1/v3/training/providers'),
+  v3TrainingDispatches: (projectId = 'default') =>
+    req<{ count: number; items: Record<string, any>[] }>(
+      `/api/v1/v3/training/dispatches?project_id=${encodeURIComponent(projectId)}`
+    ),
+  v3CreateTrainingDispatch: (payload: Record<string, unknown>) =>
+    req<Record<string, any>>('/api/v1/v3/training/dispatches', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  v3IngestTrainingPredictions: (dispatchId: string, payload: Record<string, unknown>) =>
+    req<Record<string, any>>(`/api/v1/v3/training/dispatches/${encodeURIComponent(dispatchId)}/ingest-predictions`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+
+  v3PluginsList: () => req<{ count: number; plugin_dirs: string[]; operators: Record<string, any>[] }>('/api/v1/v3/plugins'),
+  v3PluginRun: (operatorName: string, payload: Record<string, unknown>) =>
+    req<Record<string, any>>(`/api/v1/v3/plugins/${encodeURIComponent(operatorName)}/run`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+
+  // Stage 4 (Experimental): 3D Spatial (PCD/PLY/LAS/BEV), MCAP Ring Buffer & Distributed Ray Cluster
+  v3Spatial3dDemoScene: (payload: Record<string, unknown>) =>
+    req<Record<string, any>>('/api/v1/v3/spatial3d/demo-scene', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  v3Spatial3dParse: (payload: Record<string, unknown>) =>
+    req<Record<string, any>>('/api/v1/v3/spatial3d/parse', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  v3Spatial3dUpload: async (file: File, projectId = 'default', subfolder = 'spatial3d_uploads') => {
+    const qs = new URLSearchParams({
+      filename: file.name || 'scene.pcd',
+      project_id: projectId,
+      subfolder,
+    });
+    return req<Record<string, any>>(`/api/v1/v3/spatial3d/upload-pointcloud?${qs.toString()}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/octet-stream' },
+      body: await file.arrayBuffer(),
+    });
+  },
+  v3Spatial3dMcapIngest: (payload: Record<string, unknown>) =>
+    req<Record<string, any>>('/api/v1/v3/spatial3d/mcap/ingest', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  v3Spatial3dStreamFrame: (streamId: string, frameIndex: number, includeBev = false) =>
+    req<Record<string, any>>(
+      `/api/v1/v3/spatial3d/stream/${encodeURIComponent(streamId)}/frame/${frameIndex}?encoding=webgl_b64&include_bev=${includeBev}`
+    ),
+  v3DistributedStatus: (rayAddress?: string) =>
+    req<Record<string, any>>(
+      `/api/v1/v3/distributed/status${rayAddress ? `?ray_address=${encodeURIComponent(rayAddress)}` : ''}`
+    ),
+  v3DistributedDispatch: (payload: Record<string, unknown>) =>
+    req<Record<string, any>>('/api/v1/v3/distributed/dispatch', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),

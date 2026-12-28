@@ -1,7 +1,14 @@
-import { useState } from 'react';
-import { Activity, CheckCircle2 } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Activity, ArrowRight, CheckCircle2, Layers, Sparkles } from 'lucide-react';
 import { api } from '../api';
 import { InfoTooltip } from './InfoTooltip';
+
+export interface CatalogDrilldownSlice {
+  label: string;
+  paths: string[];
+  runAId?: string;
+  runBId?: string;
+}
 
 const SAMPLE_NOISE_GT = JSON.stringify(
   [
@@ -64,7 +71,25 @@ const SAMPLE_FLICKER = JSON.stringify(
   2
 );
 
-export function PostTrainingAuditsPanel({ onError }: { onError?: (msg: string) => void }) {
+export function PostTrainingAuditsPanel({
+  projectId = 'default',
+  onInspectSlice,
+  onError,
+}: {
+  projectId?: string;
+  onInspectSlice?: (slice: CatalogDrilldownSlice) => void;
+  onError?: (msg: string) => void;
+}) {
+  const onErrorRef = useRef(onError);
+  onErrorRef.current = onError;
+
+  const [evalRuns, setEvalRuns] = useState<any[]>([]);
+  const [runAId, setRunAId] = useState<string>('');
+  const [runBId, setRunBId] = useState<string>('');
+  const [runDiff, setRunDiff] = useState<any | null>(null);
+  const [seedingDemo, setSeedingDemo] = useState<boolean>(false);
+  const [diffingRuns, setDiffingRuns] = useState<boolean>(false);
+
   const [noiseGt, setNoiseGt] = useState(SAMPLE_NOISE_GT);
   const [noisePred, setNoisePred] = useState(SAMPLE_NOISE_PREDS);
   const [noiseRes, setNoiseRes] = useState<any | null>(null);
@@ -81,8 +106,239 @@ export function PostTrainingAuditsPanel({ onError }: { onError?: (msg: string) =
   const [parityQuant, setParityQuant] = useState(SAMPLE_REG_B);
   const [parityRes, setParityRes] = useState<any | null>(null);
 
+  const loadRuns = useCallback(async () => {
+    try {
+      const res = await api.v3AnalyticsEvalRuns(projectId);
+      setEvalRuns(res.items);
+      if (res.items.length >= 2) {
+        setRunBId((prev) => prev || res.items[0].id);
+        setRunAId((prev) => prev || res.items[1].id);
+      } else if (res.items.length === 1) {
+        setRunAId((prev) => prev || res.items[0].id);
+      }
+    } catch {
+      // ignore initial empty runs
+    }
+  }, [projectId]);
+
+  useEffect(() => {
+    setRunAId('');
+    setRunBId('');
+    setRunDiff(null);
+    loadRuns();
+  }, [projectId, loadRuns]);
+
   return (
-    <div className="grid gap-5 lg:grid-cols-2">
+    <div className="space-y-5">
+      {/* 0. Versioned Run-vs-Run TP/FP/FN & TIDE Click-to-Inspect Drill-Down (DuckDB) */}
+      <section className="rounded-2xl border border-indigo-200/80 bg-white p-5 shadow-2xs space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div className="flex items-center gap-2">
+              <Layers className="h-4 w-4 text-indigo-600" />
+              <h3 className="text-sm font-semibold text-slate-900">
+                Versioned Run-vs-Run SQL Diff &amp; Clickable TP/FP/FN Catalog Drill-Down
+              </h3>
+              <InfoTooltip
+                title="Clickable TP/FP/FN & TIDE Drill-Down"
+                body="Compare any two saved per-sample model evaluation runs and click any regression bucket, TIDE error type, or slice row to jump directly into Dataset Catalog with GT + Model A + Model B overlays turned on."
+                docSection="model-evaluation"
+              />
+            </div>
+            <p className="mt-0.5 text-xs text-slate-500">
+              Click any improvement, regression, or TIDE error pill below to visually inspect those exact images with overlays in Dataset Catalog.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={seedingDemo}
+              onClick={async () => {
+                setSeedingDemo(true);
+                try {
+                  const res = await api.v3AnalyticsSeedDemoRuns({ project_id: projectId, max_images: 24 });
+                  await loadRuns();
+                  setRunAId(res.run_a.id);
+                  setRunBId(res.run_b.id);
+                  setRunDiff(res.diff);
+                } catch (e) {
+                  onErrorRef.current?.(String(e));
+                } finally {
+                  setSeedingDemo(false);
+                }
+              }}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 disabled:opacity-50"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              {seedingDemo ? 'Seeding A vs. B...' : 'Seed Demo Model A vs. B Runs'}
+            </button>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-end gap-3">
+          <div className="min-w-[200px] flex-1">
+            <label className="mb-1 block text-[11px] font-medium text-slate-600">Baseline Run (Model A)</label>
+            <select
+              value={runAId}
+              onChange={(e) => setRunAId(e.target.value)}
+              className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-800"
+            >
+              <option value="">Select Model A run...</option>
+              {evalRuns.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {r.run_name} ({r.model_name} · F1 {(Number(r.summary?.f1 ?? 0) * 100).toFixed(1)}%)
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="min-w-[200px] flex-1">
+            <label className="mb-1 block text-[11px] font-medium text-slate-600">Candidate Run (Model B)</label>
+            <select
+              value={runBId}
+              onChange={(e) => setRunBId(e.target.value)}
+              className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-800"
+            >
+              <option value="">Select Model B run...</option>
+              {evalRuns.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {r.run_name} ({r.model_name} · F1 {(Number(r.summary?.f1 ?? 0) * 100).toFixed(1)}%)
+                </option>
+              ))}
+            </select>
+          </div>
+          <button
+            type="button"
+            disabled={diffingRuns || !runAId || !runBId}
+            onClick={async () => {
+              setDiffingRuns(true);
+              try {
+                const d = await api.v3AnalyticsDiffEvalRuns({ project_id: projectId, run_a_id: runAId, run_b_id: runBId });
+                setRunDiff(d);
+              } catch (e) {
+                onErrorRef.current?.(String(e));
+              } finally {
+                setDiffingRuns(false);
+              }
+            }}
+            className="rounded-lg bg-indigo-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
+          >
+            {diffingRuns ? 'Diffing...' : 'Compare Runs'}
+          </button>
+        </div>
+
+        {runDiff && (
+          <div className="space-y-4 border-t border-slate-100 pt-3">
+            <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+              {Object.entries(runDiff.drilldowns || {}).map(([key, bucket]: [string, any]) => {
+                const isFix = key.includes('fixed');
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    disabled={!bucket.count || !onInspectSlice}
+                    onClick={() =>
+                      onInspectSlice?.({
+                        label: `${bucket.label} (${bucket.count})`,
+                        paths: bucket.samples || [],
+                        runAId: runDiff.run_a?.id,
+                        runBId: runDiff.run_b?.id,
+                      })
+                    }
+                    className={`flex flex-col justify-between rounded-xl border p-3 text-left transition disabled:opacity-50 ${
+                      isFix
+                        ? 'border-emerald-200 bg-emerald-50/60 hover:border-emerald-400'
+                        : 'border-rose-200 bg-rose-50/60 hover:border-rose-400'
+                    }`}
+                  >
+                    <div className="text-[11px] font-semibold text-slate-700">{bucket.label}</div>
+                    <div className="mt-2 flex items-end justify-between">
+                      <span className={`text-xl font-bold tabular-nums ${isFix ? 'text-emerald-700' : 'text-rose-700'}`}>
+                        {bucket.count}
+                      </span>
+                      <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-700">
+                        Inspect in Catalog <ArrowRight className="h-3 w-3" />
+                      </span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Clickable TIDE Error Buckets for Model B */}
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-[11px] font-semibold text-slate-500 uppercase">TIDE Click-to-Inspect (Model B):</span>
+              {Object.entries(runDiff.tide_drilldowns?.run_b || {}).map(([errType, info]: [string, any]) => (
+                <button
+                  key={errType}
+                  type="button"
+                  disabled={!info.count || !onInspectSlice}
+                  onClick={() =>
+                    onInspectSlice?.({
+                      label: `TIDE ${errType.toUpperCase()} Errors — ${runDiff.run_b?.run_name} (${info.count})`,
+                      paths: info.samples || [],
+                      runAId: runDiff.run_a?.id,
+                      runBId: runDiff.run_b?.id,
+                    })
+                  }
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 font-mono text-[11px] font-semibold text-slate-700 transition hover:border-indigo-400 hover:bg-indigo-50 hover:text-indigo-700 disabled:opacity-40"
+                >
+                  <span className="uppercase">{errType}</span>
+                  <span className="rounded bg-white px-1.5 py-0.2 text-[10px] tabular-nums">{info.count}</span>
+                </button>
+              ))}
+            </div>
+
+            {/* Clickable Slice Matrix Rows */}
+            {Array.isArray(runDiff.slice_matrix) && runDiff.slice_matrix.length > 0 && (
+              <div className="overflow-x-auto rounded-xl border border-slate-200">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-slate-50 text-[11px] font-semibold text-slate-500 uppercase">
+                    <tr>
+                      <th className="px-3 py-2">Slice</th>
+                      <th className="px-3 py-2">Samples</th>
+                      <th className="px-3 py-2">Model A F1</th>
+                      <th className="px-3 py-2">Model B F1</th>
+                      <th className="px-3 py-2">Δ F1</th>
+                      <th className="px-3 py-2 text-right">Visual Drill-Down</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {runDiff.slice_matrix.map((row: any) => (
+                      <tr key={row.slice} className="hover:bg-slate-50/70">
+                        <td className="px-3 py-2 font-mono font-semibold text-slate-800">{row.slice}</td>
+                        <td className="px-3 py-2 tabular-nums">{row.sample_count}</td>
+                        <td className="px-3 py-2 font-mono tabular-nums">{(row.f1_a * 100).toFixed(1)}%</td>
+                        <td className="px-3 py-2 font-mono tabular-nums">{(row.f1_b * 100).toFixed(1)}%</td>
+                        <td className={`px-3 py-2 font-mono font-bold tabular-nums ${row.delta_f1 >= 0 ? 'text-emerald-600' : 'text-rose-600'}`}>
+                          {row.delta_f1 >= 0 ? '+' : ''}{(row.delta_f1 * 100).toFixed(1)}%
+                        </td>
+                        <td className="px-3 py-2 text-right">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onInspectSlice?.({
+                                label: `Slice "${row.slice}" (${row.sample_count} samples)`,
+                                paths: row.samples || [],
+                                runAId: runDiff.run_a?.id,
+                                runBId: runDiff.run_b?.id,
+                              })
+                            }
+                            className="inline-flex items-center gap-1 rounded-md bg-indigo-50 px-2.5 py-1 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-100"
+                          >
+                            Inspect Slice <ArrowRight className="h-3 w-3" />
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        )}
+      </section>
+
+      <div className="grid gap-5 lg:grid-cols-2">
       {/* 1. Label Noise Auditor */}
       <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs space-y-3">
         <div className="flex items-center justify-between gap-2">
@@ -284,6 +540,7 @@ export function PostTrainingAuditsPanel({ onError }: { onError?: (msg: string) =
           </div>
         )}
       </section>
+      </div>
     </div>
   );
 }

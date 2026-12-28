@@ -60,7 +60,7 @@ export function TeamLoginScreen({ initialized, onAuthenticated }: TeamLoginScree
               <span className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-cyan-300">Team Server</span>
             </div>
             <p className="text-xs text-slate-400">
-              {initialized ? 'Sign in to access your shared VisionOps workspace' : 'Initialize the first Global Admin account'}
+              {initialized ? 'Sign in to access your shared OcuCycle workspace' : 'Initialize the first Global Admin account'}
             </p>
           </div>
         </div>
@@ -300,7 +300,7 @@ export function TeamWorkspaceModal({
             <div className="rounded-xl border border-indigo-200 bg-indigo-50/60 p-3.5 text-xs text-slate-700">
               <strong>Single-User Local Mode Active.</strong> To enable multi-engineer logins, RBAC enforcement, and shared PostgreSQL, launch with{' '}
               <code className="rounded bg-white px-1.5 py-0.5 font-mono text-[11px]">docker compose -f docker/docker-compose.yml --profile team-gpu up</code>{' '}
-              or set <code className="rounded bg-white px-1.5 py-0.5 font-mono text-[11px]">VISIONOPS_AUTH_MODE=local</code>.
+              or set <code className="rounded bg-white px-1.5 py-0.5 font-mono text-[11px]">OCUCYCLE_AUTH_MODE=local</code>.
             </div>
           )}
 

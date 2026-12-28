@@ -221,3 +221,147 @@ def test_full_local_project_isolation_across_all_studios(tmp_path: Path) -> None
     assert r_del.status_code == 200
     assert len(client.get("/api/v1/jobs").json()["items"]) == 1
     assert client.get("/api/v1/sources").json()["count"] == 1
+
+
+def test_relocate_project_root_all_three_modes_and_safety(tmp_path: Path) -> None:
+    """Verify Change Project Root Folder across point_only, copy_and_switch, move, and safety guards."""
+    settings = Settings(
+        input_root=tmp_path / "default_in",
+        output_root=tmp_path / "default_out",
+        state_dir=tmp_path / "state",
+        models_dir=tmp_path / "models",
+    )
+    settings.ensure_local_dirs()
+    app = create_app(settings)
+    client = TestClient(app)
+
+    root_a = tmp_path / "proj_root_a"
+    root_b = tmp_path / "proj_root_b"
+    root_c = tmp_path / "proj_root_c"
+    root_d = tmp_path / "proj_root_d"
+
+    r_proj = client.post(
+        "/api/v1/v3/projects",
+        json={"name": "Catalog Relocate QA", "root_dir": str(root_a)},
+    )
+    assert r_proj.status_code == 201
+    pid = r_proj.json()["project"]["id"]
+
+    # Seed 3 images in root_a/output/batch/
+    for idx in range(3):
+        _make_image(root_a / "output" / "batch" / f"img_{idx}.jpg")
+    scan_a = client.post("/api/v1/v3/catalog/scan", json={"project_id": pid, "root_alias": "output"})
+    assert scan_a.status_code == 200
+    assert scan_a.json()["scan"]["files_scanned"] == 3
+
+    # Safety guard: reject relocating into a child of itself when moving/copying
+    r_bad_nested = client.patch(
+        f"/api/v1/v3/projects/{pid}/root",
+        json={"root_dir": str(root_a / "nested_child"), "mode": "move"},
+    )
+    assert r_bad_nested.status_code == 400
+
+    # Safety guard: reject '..' traversal
+    r_bad_trav = client.patch(
+        f"/api/v1/v3/projects/{pid}/root",
+        json={"root_dir": str(tmp_path / ".." / "escape"), "mode": "point_only"},
+    )
+    assert r_bad_trav.status_code == 400
+
+    # Mode 1: copy_and_switch — keeps original copy in root_a AND copies all 3 files to root_b
+    r_copy = client.patch(
+        f"/api/v1/v3/projects/{pid}/root",
+        json={"root_dir": str(root_b), "mode": "copy_and_switch"},
+    )
+    assert r_copy.status_code == 200
+    d_copy = r_copy.json()
+    assert d_copy["mode"] == "copy_and_switch"
+    assert d_copy["files_migrated"] == 3
+    assert (root_a / "output" / "batch" / "img_0.jpg").exists()  # Backup preserved!
+    assert (root_b / "output" / "batch" / "img_0.jpg").exists()  # Copied to new root!
+    assert d_copy["project"]["image_count"] == 3
+
+    # Mode 2: move — moves all 3 files from root_b into root_c, emptying root_b/output/
+    r_move = client.patch(
+        f"/api/v1/v3/projects/{pid}/root",
+        json={"root_dir": str(root_c), "mode": "move"},
+    )
+    assert r_move.status_code == 200
+    d_move = r_move.json()
+    assert d_move["mode"] == "move"
+    assert d_move["files_migrated"] == 3
+    assert not (root_b / "output" / "batch").exists()
+    assert (root_c / "output" / "batch" / "img_2.jpg").exists()
+    assert d_move["project"]["image_count"] == 3
+
+    # Mode 3: point_only — switches to empty root_d without moving root_c files
+    r_point = client.patch(
+        f"/api/v1/v3/projects/{pid}/root",
+        json={"root_dir": str(root_d), "mode": "point_only"},
+    )
+    assert r_point.status_code == 200
+    d_point = r_point.json()
+    assert d_point["mode"] == "point_only"
+    assert d_point["files_migrated"] == 0
+    assert (root_c / "output" / "batch" / "img_2.jpg").exists()  # Untouched!
+    assert d_point["project"]["image_count"] == 0
+
+
+def test_reveal_path_endpoint_and_first_pass_background_prune(tmp_path: Path) -> None:
+    """Verify Reveal in Root Directory root-scoping and 1-pass deletion pruning in both sync and background scans."""
+    settings = Settings(
+        input_root=tmp_path / "default_in",
+        output_root=tmp_path / "default_out",
+        state_dir=tmp_path / "state",
+        models_dir=tmp_path / "models",
+    )
+    settings.ensure_local_dirs()
+    app = create_app(settings)
+    client = TestClient(app)
+
+    proj_root = tmp_path / "catalog_qa"
+    pid = client.post(
+        "/api/v1/v3/projects",
+        json={"name": "Catalog QA", "root_dir": str(proj_root)},
+    ).json()["project"]["id"]
+
+    files = [proj_root / "output" / "frames" / f"f_{i:02d}.jpg" for i in range(5)]
+    for fp in files:
+        _make_image(fp)
+
+    # Initial sync scan indexes all 5
+    r1 = client.post("/api/v1/v3/catalog/scan", json={"project_id": pid, "root_alias": "output", "background": False})
+    assert r1.status_code == 200
+    assert r1.json()["scan"]["files_scanned"] == 5
+
+    # Reveal valid image inside project root succeeds (safe non-GUI response under pytest)
+    rev_ok = client.post(
+        "/api/v1/system/reveal-path",
+        json={"project_id": pid, "root_alias": "output", "relative_path": "frames/f_00.jpg"},
+    )
+    assert rev_ok.status_code == 200
+    assert rev_ok.json()["absolute_path"] == str(files[0].resolve())
+
+    # Path traversal is blocked cleanly
+    rev_bad = client.post(
+        "/api/v1/system/reveal-path",
+        json={"project_id": pid, "root_alias": "output", "relative_path": "../../etc/passwd"},
+    )
+    assert rev_bad.status_code == 400
+
+    # Delete 1 image on disk and run 1 background scan job -> count decrements on FIRST pass
+    files[4].unlink()
+    bg = client.post("/api/v1/v3/catalog/scan", json={"project_id": pid, "root_alias": "output", "background": True})
+    assert bg.status_code == 200
+    job_id = bg.json()["job"]["id"]
+
+    store = JobStore(settings.db_path)
+    assert process_one_job(settings, store, worker_id="test-catalog-prune") is True
+
+    j = client.get(f"/api/v1/jobs/{job_id}").json()["job"]
+    assert j["status"] == "completed"
+    assert j["result"]["files_scanned"] == 4
+    assert j["result"]["files_removed"] == 1
+
+    st = client.get(f"/api/v1/v3/catalog/stats?project_id={pid}").json()
+    assert st["catalog"]["total_images"] == 4

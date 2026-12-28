@@ -442,8 +442,13 @@ def verify_candidates_with_vlm_judge(
     )
 
     raw_text = ""
+    from visionops.core.security.guards import validate_outbound_url
+
     if judge_provider == "ollama":
-        url = (judge_endpoint.strip().rstrip("/") or "http://127.0.0.1:11434") + "/api/chat"
+        url = validate_outbound_url(
+            (judge_endpoint.strip().rstrip("/") or "http://127.0.0.1:11434") + "/api/chat",
+            allow_private_lan=True,
+        )
         payload = {
             "model": judge_model or "qwen2.5vl:7b",
             "stream": False,
@@ -455,7 +460,10 @@ def verify_candidates_with_vlm_judge(
         raw_text = str(resp.json().get("message", {}).get("content", ""))
     elif judge_provider == "openai_compat":
         base = judge_endpoint.strip().rstrip("/") or "http://127.0.0.1:8000/v1"
-        url = base if base.endswith("/chat/completions") else f"{base}/chat/completions"
+        url = validate_outbound_url(
+            base if base.endswith("/chat/completions") else f"{base}/chat/completions",
+            allow_private_lan=True,
+        )
         content_parts: list[dict[str, Any]] = [{"type": "text", "text": prompt}]
         for b64 in b64_images:
             content_parts.append({"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b64}"}})

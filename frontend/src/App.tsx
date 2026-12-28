@@ -38,14 +38,16 @@ import { api, getApiActiveProject, JobRecord, MediaEntry, setApiActiveProject, V
 import { FrontierLabV3 } from './components/FrontierLabV3';
 import { InfoTooltip } from './components/InfoTooltip';
 import { OcuCycleLogo } from './components/OcuCycleLogo';
-import { PostTrainingAuditsPanel } from './components/PostTrainingAuditsPanel';
+import { CatalogDrilldownSlice, PostTrainingAuditsPanel } from './components/PostTrainingAuditsPanel';
 import { ScaleExplorerV3 } from './components/ScaleExplorerV3';
 import { ServerBrowseModal } from './components/ServerBrowseModal';
 import { SimilarityAndOneShotV3 } from './components/SimilarityAndOneShotV3';
+import { Spatial3DLab } from './components/Spatial3DLab';
 import { AuthUser, TeamLoginScreen, TeamWorkspaceModal } from './components/TeamAuthModals';
+import { TeamReviewAndTrainingHub } from './components/TeamReviewAndTrainingHub';
 import { VersioningHubV3 } from './components/VersioningHubV3';
 
-type Tab = 'dashboard' | 'scale_explorer' | 'versioning_v3' | 'similarity_oneshot_v3' | 'frontier_lab_v3' | 'extract' | 'image' | 'dataset' | 'pipelines' | 'segmentation' | 'auto_depth' | 'auto_detect' | 'live_inference' | 'tide_eval' | 'conversion' | 'copilot' | 'integrations' | 'jobs';
+type Tab = 'dashboard' | 'scale_explorer' | 'versioning_v3' | 'similarity_oneshot_v3' | 'frontier_lab_v3' | 'review_train_hub' | 'spatial_3d_lab' | 'extract' | 'image' | 'dataset' | 'pipelines' | 'segmentation' | 'auto_depth' | 'auto_detect' | 'live_inference' | 'tide_eval' | 'conversion' | 'copilot' | 'integrations' | 'jobs';
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -247,6 +249,13 @@ export default function App() {
   const [newProjectDesc, setNewProjectDesc] = useState<string>('');
   const [newProjectRootDir, setNewProjectRootDir] = useState<string>('');
   const [creatingProject, setCreatingProject] = useState<boolean>(false);
+  const [relocateProject, setRelocateProject] = useState<V3Project | null>(null);
+  const [relocateRootDir, setRelocateRootDir] = useState<string>('');
+  const [relocateMode, setRelocateMode] = useState<'point_only' | 'move' | 'copy_and_switch'>('point_only');
+  const [relocatingProject, setRelocatingProject] = useState<boolean>(false);
+  const [relocateNotice, setRelocateNotice] = useState<string | null>(null);
+  const [projectRelocateTick, setProjectRelocateTick] = useState<number>(0);
+  const [catalogDrilldown, setCatalogDrilldown] = useState<CatalogDrilldownSlice | null>(null);
   const [ready, setReady] = useState<boolean | null>(null);
   const [deviceNote, setDeviceNote] = useState<string>('Checking compute devices...');
   const [sources, setSources] = useState<MediaEntry[]>([]);
@@ -442,7 +451,7 @@ export default function App() {
 
   // Integrations Hub (MinIO/S3, Label Studio, MLflow, SQL)
   const [s3Endpoint, setS3Endpoint] = useState<string>('http://localhost:9000');
-  const [s3Bucket, setS3Bucket] = useState<string>('visionops');
+  const [s3Bucket, setS3Bucket] = useState<string>('ocucycle');
   const [s3AccessKey, setS3AccessKey] = useState<string>('minioadmin');
   const [s3SecretKey, setS3SecretKey] = useState<string>('minioadmin');
   const [s3Prefix, setS3Prefix] = useState<string>('');
@@ -453,7 +462,7 @@ export default function App() {
   const [lsProjectId, setLsProjectId] = useState<number>(1);
   const [lsPredFile, setLsPredFile] = useState<string>('sam2_polygons/label_studio_predictions.json');
   const [mlfUri, setMlfUri] = useState<string>('http://localhost:5000');
-  const [mlfExp, setMlfExp] = useState<string>('VisionOps-Studio');
+  const [mlfExp, setMlfExp] = useState<string>('OcuCycle');
   const [mlfRunId, setMlfRunId] = useState<string>('');
   const [intSqlUrl, setIntSqlUrl] = useState<string>('');
   const [intSqlRun, setIntSqlRun] = useState<string>('workspace_sync_01');
@@ -835,7 +844,7 @@ export default function App() {
         setTimeout(() => setSyncBadge(null), 3000);
       }
     } catch (e) {
-      const msg = e instanceof Error ? e.message : 'Failed to connect to VisionOps API';
+      const msg = e instanceof Error ? e.message : 'Failed to connect to OcuCycle API';
       if (activeProjectId !== 'default' && msg.toLowerCase().includes('unknown project')) {
         switchProject('default');
         return;
@@ -1143,9 +1152,16 @@ export default function App() {
     {
       label: 'Operations',
       items: [
+        { id: 'review_train_hub', title: 'Review, Train & Plugins', icon: ShieldCheck, badge: 'Team' },
         { id: 'copilot', title: 'Agent & MCP', icon: Code2 },
         { id: 'integrations', title: 'Integrations Hub', icon: HardDrive },
         { id: 'jobs', title: 'Jobs & Gallery', icon: Activity, badge: String(jobs.length) },
+      ],
+    },
+    {
+      label: 'Experimental',
+      items: [
+        { id: 'spatial_3d_lab', title: '3D Spatial & Ray Cluster', icon: Layers, badge: '3D · Exp' },
       ],
     },
   ];
@@ -1167,6 +1183,8 @@ export default function App() {
     tide_eval: { title: 'Multi-Task Model Evaluation & Safe RSI', subtitle: 'Evaluate Object Detection (TIDE + Safe RSI), Segmentation (mIoU/Dice), Depth (AbsRel/RMSE/δ), and Classification (Top-1/5 & F1).' },
     conversion: { title: 'Conversion Studio', subtitle: 'PyTorch → ONNX / TorchScript / CoreML conversion with compatibility validation and ONNX Runtime verification.' },
     copilot: { title: 'OcuCycle Agent & MCP', subtitle: 'Connect open-weight local LLMs (Ollama/vLLM) or OpenAI/Gemini APIs to plan and execute MCP workflows.' },
+    review_train_hub: { title: 'Team Review, External Training & Plugins', subtitle: 'Maker-Checker review queues with Cohen’s κ consensus, closed-loop external training dispatchers, and sandboxed @ocucycle_operator Python plugins.' },
+    spatial_3d_lab: { title: 'Experimental 3D Spatial, MCAP & Ray Cluster', subtitle: 'Hardware-accelerated WebGL2 LiDAR/cuboid viewer (.pcd/.ply/.las), bounded MCAP/ROS2/nuScenes/Waymo ring-buffer streaming, BEV projections & Ray multi-node compute.' },
     integrations: { title: 'Integrations Hub', subtitle: 'Connect MinIO/S3 buckets, push polygons directly to Label Studio, sync runs to MLflow, and export to SQL databases.' },
     jobs: { title: 'Jobs & Artifact Gallery', subtitle: 'Durable background job queue with live status, cancel/retry, and visual output inspection.' },
   };
@@ -1188,6 +1206,8 @@ export default function App() {
     tide_eval: 'model-evaluation',
     conversion: 'conversion-studio',
     copilot: 'agent-mcp',
+    review_train_hub: 'curation-post-training',
+    spatial_3d_lab: 'dataset-catalog',
     integrations: 'integrations-jobs',
     jobs: 'integrations-jobs',
   };
@@ -1217,7 +1237,7 @@ export default function App() {
               <span className="text-sm font-bold tracking-tight text-white">OcuCycle</span>
               <span className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-cyan-300">v3.5</span>
             </div>
-            <div className="truncate text-[11px] font-medium text-slate-400">End-to-End VisionOps</div>
+            <div className="truncate text-[11px] font-medium text-slate-400">End-to-End CV Studio</div>
           </div>
         </div>
 
@@ -1378,7 +1398,7 @@ export default function App() {
                   const url = URL.createObjectURL(blob);
                   const a = document.createElement('a');
                   a.href = url;
-                  a.download = 'visionops_diagnostics.log';
+                  a.download = 'ocucycle_diagnostics.log';
                   document.body.appendChild(a);
                   a.click();
                   a.remove();
@@ -1404,21 +1424,30 @@ export default function App() {
           </div>
         </header>
 
-        {/* Scrollable Workspace Body */}
-        <main className="flex-1 overflow-y-auto px-6 py-6 lg:px-8">
-          <div className="mx-auto max-w-7xl space-y-6">
+        {/* Scrollable Workspace Body — full-width responsive canvas with zero wasted margins */}
+        <main className="flex-1 overflow-y-auto px-4 py-5 sm:px-6">
+          <div className="mx-auto w-full max-w-[2200px] space-y-5">
             {error && (
               <div className="flex items-center justify-between rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
                 <span>{error}</span>
                 <button onClick={() => setError(null)} className="text-xs font-semibold underline">Dismiss</button>
               </div>
             )}
+            {relocateNotice && (
+              <div className="flex items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-medium text-emerald-800">
+                <span>{relocateNotice}</span>
+                <button onClick={() => setRelocateNotice(null)} className="text-xs font-semibold underline">Dismiss</button>
+              </div>
+            )}
 
             {/* V3 SCALE EXPLORER */}
             {tab === 'scale_explorer' && (
               <ScaleExplorerV3
+                key={`${activeProjectId}-${projectRelocateTick}`}
                 projectId={activeProjectId}
                 projectName={projects.find((p) => p.id === activeProjectId)?.name || 'Default Workspace'}
+                drilldownFilter={catalogDrilldown}
+                onClearDrilldown={() => setCatalogDrilldown(null)}
                 onJobSubmitted={() => {
                   api.jobs().then((j) => setJobs(j.items)).catch(() => {});
                   api.v3Projects().then((pr) => setProjects(pr.items)).catch(() => {});
@@ -1441,6 +1470,10 @@ export default function App() {
               <SimilarityAndOneShotV3
                 projectId={activeProjectId}
                 projectName={projects.find((p) => p.id === activeProjectId)?.name || 'Default Workspace'}
+                onInspectSlice={(slice) => {
+                  setCatalogDrilldown(slice);
+                  setTab('scale_explorer');
+                }}
                 onJobSubmitted={() => api.jobs().then((j) => setJobs(j.items)).catch(() => {})}
                 onError={(msg) => setError(msg)}
               />
@@ -1453,6 +1486,29 @@ export default function App() {
                 projectName={activeProjectName}
                 videos={sources}
                 images={imageEntries}
+                onError={(msg) => setError(msg)}
+              />
+            )}
+
+            {/* STAGE 3: MAKER-CHECKER TEAM REVIEW, EXTERNAL TRAINING LOOP & SANDBOXED PLUGINS */}
+            {tab === 'review_train_hub' && (
+              <TeamReviewAndTrainingHub
+                projectId={activeProjectId}
+                projectName={activeProjectName}
+                onInspectSlice={(slice) => {
+                  setCatalogDrilldown(slice);
+                  setTab('scale_explorer');
+                }}
+                onJobSubmitted={() => api.jobs().then((j) => setJobs(j.items)).catch(() => {})}
+                onError={(msg) => setError(msg)}
+              />
+            )}
+
+            {/* STAGE 4 (EXPERIMENTAL): WEBGL2 3D SPATIAL, MCAP RING BUFFER & MULTI-NODE RAY CLUSTER */}
+            {tab === 'spatial_3d_lab' && (
+              <Spatial3DLab
+                projectId={activeProjectId}
+                projectName={activeProjectName}
                 onError={(msg) => setError(msg)}
               />
             )}
@@ -1497,7 +1553,20 @@ export default function App() {
                             </p>
                           </div>
                         </div>
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          {activeProject && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setRelocateProject(activeProject);
+                                setRelocateRootDir(activeProject.root_dir || '');
+                                setRelocateMode('point_only');
+                              }}
+                              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
+                            >
+                              <FolderOpen className="h-3.5 w-3.5 text-indigo-600" /> Change Path
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => setOverviewProjectOpened(false)}
@@ -1733,16 +1802,31 @@ export default function App() {
                             >
                               Open Project <ArrowRight className="h-3.5 w-3.5" />
                             </button>
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                switchProject(proj.id, 'scale_explorer');
-                              }}
-                              className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-medium text-slate-600 transition hover:bg-slate-50 hover:text-slate-900"
-                            >
-                              Catalog
-                            </button>
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                title="Change project root folder (switch, move, or keep a copy)"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setRelocateProject(proj);
+                                  setRelocateRootDir(proj.root_dir || '');
+                                  setRelocateMode('point_only');
+                                }}
+                                className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-medium text-slate-600 transition hover:bg-slate-50 hover:text-indigo-700"
+                              >
+                                Change Path
+                              </button>
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  switchProject(proj.id, 'scale_explorer');
+                                }}
+                                className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-medium text-slate-600 transition hover:bg-slate-50 hover:text-slate-900"
+                              >
+                                Catalog
+                              </button>
+                            </div>
                           </div>
                         </div>
                       );
@@ -2092,7 +2176,7 @@ export default function App() {
                         <button
                           type="button"
                           onClick={() => {
-                            const snippet = `from visionops.sdk.client import VisionOps\n\nwith VisionOps.from_env() as client:\n    job = client.video.extract_frames(\n        source_paths=${JSON.stringify(selected)},\n        output_relative_dir=${JSON.stringify(outputDir || 'dataset_run_01')},\n        mode=${JSON.stringify(mode)},\n        every_nth=${everyNth},\n        target_fps=${targetFps},\n        prefix=${JSON.stringify(prefix)},\n        image_format=${JSON.stringify(imageFormat)},\n    )\n    print(job.wait())`;
+                            const snippet = `from ocucycle import OcuCycle\n\nwith OcuCycle.from_env() as client:\n    job = client.video.extract_frames(\n        source_paths=${JSON.stringify(selected)},\n        output_relative_dir=${JSON.stringify(outputDir || 'dataset_run_01')},\n        mode=${JSON.stringify(mode)},\n        every_nth=${everyNth},\n        target_fps=${targetFps},\n        prefix=${JSON.stringify(prefix)},\n        image_format=${JSON.stringify(imageFormat)},\n    )\n    print(job.wait())`;
                             navigator.clipboard?.writeText(snippet).catch(() => {});
                             setCopiedSdk(true);
                             setTimeout(() => setCopiedSdk(false), 2000);
@@ -5664,7 +5748,14 @@ export default function App() {
 
                 {/* Modality 5: Post-Training Audits & Parity (Moved cleanly under Model Evaluation!) */}
                 {evalSubTab === 'audits' && (
-                  <PostTrainingAuditsPanel onError={(msg) => setError(msg)} />
+                  <PostTrainingAuditsPanel
+                    projectId={activeProjectId}
+                    onInspectSlice={(slice) => {
+                      setCatalogDrilldown(slice);
+                      setTab('scale_explorer');
+                    }}
+                    onError={(msg) => setError(msg)}
+                  />
                 )}
               </div>
             )}
@@ -6011,7 +6102,7 @@ export default function App() {
                   <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
                     <h2 className="mb-1 text-sm font-semibold text-slate-900">MCP Tool Registry</h2>
                     <p className="mb-4 text-xs text-slate-500">
-                      Server: <code className="font-mono">{mcpInfo?.server_name ?? 'visionops-studio'}</code> ({mcpInfo?.transport ?? 'streamable-http'})
+                      Server: <code className="font-mono">{mcpInfo?.server_name ?? 'ocucycle'}</code> ({mcpInfo?.transport ?? 'streamable-http'})
                     </p>
                     <div className="max-h-96 space-y-2.5 overflow-y-auto pr-1">
                       {(mcpInfo?.tools ?? []).map((t) => (
@@ -6754,6 +6845,179 @@ export default function App() {
                 className="rounded-lg bg-indigo-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
               >
                 {creatingProject ? 'Creating...' : 'Create Project'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Change Project Root Folder Modal (Switch Only / Move Everything / Keep Copy & Switch) */}
+      {relocateProject && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-xs"
+          onClick={() => !relocatingProject && setRelocateProject(null)}
+        >
+          <div
+            className="w-full max-w-xl rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 className="text-base font-bold text-slate-900">Change Root Folder — {relocateProject.name}</h3>
+                <p className="mt-1 text-xs text-slate-500">
+                  Update where this project stores its <code className="font-mono">input/</code>, <code className="font-mono">output/</code>, and <code className="font-mono">artifacts/</code> folders.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={relocatingProject}
+                onClick={() => setRelocateProject(null)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="mt-4 space-y-4">
+              <div className="rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5">
+                <div className="text-[10px] font-semibold tracking-wider text-slate-400 uppercase">Current Root Folder</div>
+                <div className="mt-0.5 truncate font-mono text-xs text-slate-700" title={relocateProject.root_dir || relocateProject.output_root_path}>
+                  {relocateProject.root_dir || relocateProject.output_root_path}
+                </div>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-700">
+                  New Root Folder <span className="text-rose-500">*</span>
+                </label>
+                <FolderPickerInput
+                  value={relocateRootDir}
+                  onChange={setRelocateRootDir}
+                  placeholder="Click Browse to choose a new local root folder"
+                  title={`Select New Root Folder for ${relocateProject.name}`}
+                />
+              </div>
+
+              <div className="space-y-2">
+                <div className="text-xs font-semibold text-slate-700">What should happen to existing files in the current folder?</div>
+
+                <label
+                  className={`flex cursor-pointer items-start gap-3 rounded-xl border p-3 transition ${
+                    relocateMode === 'point_only'
+                      ? 'border-indigo-400 bg-indigo-50/60'
+                      : 'border-slate-200 bg-white hover:border-slate-300'
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name="relocate_mode"
+                    checked={relocateMode === 'point_only'}
+                    onChange={() => setRelocateMode('point_only')}
+                    className="mt-0.5 accent-indigo-600"
+                  />
+                  <div>
+                    <div className="text-xs font-semibold text-slate-900">Start fresh in the new folder (do not move existing files)</div>
+                    <div className="mt-0.5 text-[11px] text-slate-500">
+                      Points this project to the new folder without moving anything. Existing files stay untouched in the old path, and the new folder starts empty (or indexes any media already there).
+                    </div>
+                  </div>
+                </label>
+
+                <label
+                  className={`flex cursor-pointer items-start gap-3 rounded-xl border p-3 transition ${
+                    relocateMode === 'move'
+                      ? 'border-indigo-400 bg-indigo-50/60'
+                      : 'border-slate-200 bg-white hover:border-slate-300'
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name="relocate_mode"
+                    checked={relocateMode === 'move'}
+                    onChange={() => setRelocateMode('move')}
+                    className="mt-0.5 accent-indigo-600"
+                  />
+                  <div>
+                    <div className="text-xs font-semibold text-slate-900">Move everything to the new root folder</div>
+                    <div className="mt-0.5 text-[11px] text-slate-500">
+                      Moves all <code className="font-mono">input/</code>, <code className="font-mono">output/</code>, and <code className="font-mono">artifacts/</code> files into the new root folder and re-indexes the catalog automatically.
+                    </div>
+                  </div>
+                </label>
+
+                <label
+                  className={`flex cursor-pointer items-start gap-3 rounded-xl border p-3 transition ${
+                    relocateMode === 'copy_and_switch'
+                      ? 'border-indigo-400 bg-indigo-50/60'
+                      : 'border-slate-200 bg-white hover:border-slate-300'
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name="relocate_mode"
+                    checked={relocateMode === 'copy_and_switch'}
+                    onChange={() => setRelocateMode('copy_and_switch')}
+                    className="mt-0.5 accent-indigo-600"
+                  />
+                  <div>
+                    <div className="text-xs font-semibold text-slate-900">Keep a copy here &amp; move new work to the new folder</div>
+                    <div className="mt-0.5 text-[11px] text-slate-500">
+                      Preserves a complete backup copy in the current folder, copies existing data into the new folder, and routes all future runs &amp; datasets to the new root folder.
+                    </div>
+                  </div>
+                </label>
+              </div>
+            </div>
+
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                disabled={relocatingProject}
+                onClick={() => setRelocateProject(null)}
+                className="rounded-lg border border-slate-200 px-3.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={relocatingProject || !relocateRootDir.trim()}
+                onClick={async () => {
+                  setRelocatingProject(true);
+                  setError(null);
+                  try {
+                    const res = await api.v3RelocateProjectRoot(relocateProject.id, {
+                      root_dir: relocateRootDir.trim(),
+                      mode: relocateMode,
+                    });
+                    const pr = await api.v3Projects();
+                    setProjects(pr.items);
+                    setProjectRelocateTick((t) => t + 1);
+                    if (relocateProject.id === activeProjectId) {
+                      loadAll(true);
+                    }
+                    const modeMsg =
+                      res.mode === 'move'
+                        ? `Moved ${res.files_migrated.toLocaleString()} file(s) to ${res.new_root_dir}.`
+                        : res.mode === 'copy_and_switch'
+                        ? `Kept backup at ${res.old_root_dir} and copied ${res.files_migrated.toLocaleString()} file(s) to ${res.new_root_dir}.`
+                        : `Switched ${relocateProject.name} to new root folder ${res.new_root_dir} (old folder left untouched).`;
+                    setRelocateNotice(modeMsg);
+                    setRelocateProject(null);
+                  } catch (err) {
+                    setError(err instanceof Error ? err.message : 'Failed to change project root folder');
+                  } finally {
+                    setRelocatingProject(false);
+                  }
+                }}
+                className="rounded-lg bg-indigo-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
+              >
+                {relocatingProject
+                  ? relocateMode === 'point_only'
+                    ? 'Switching folder...'
+                    : relocateMode === 'move'
+                    ? 'Moving files...'
+                    : 'Copying files...'
+                  : 'Apply New Root Folder'}
               </button>
             </div>
           </div>

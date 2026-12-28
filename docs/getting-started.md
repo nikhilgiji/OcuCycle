@@ -1,110 +1,141 @@
-# Getting Started & Configuration (`OcuCycle V3.5`)
+# Getting Started & Configuration (`v4.1.0`)
 
-**OcuCycle** is a pure **Apache-2.0**, self-hosted, inference-only computer vision engineering workspace for data engineering, million-scale cataloging, Git-style VisionVCS, automatic labeling, live video evaluation, edge conversion, and multimodal SFT / RLHF / GRPO post-training.
+**OcuCycle** is a pure **Apache-2.0**, self-hosted, inference-only computer vision data engineering, dataset versioning, evaluation, and multimodal post-training workspace.
 
-!!! note "Hard Scope Boundary"
-    OcuCycle **never trains or fine-tunes models** and ships with **zero AGPL-3.0 dependencies**. Train externally (PyTorch, RF-DETR, Hugging Face, TRL) and bring your saved weights (`.onnx`, `.torchscript`, `.pt`, or Hugging Face Transformers directories) into OcuCycle for data prep, auto-labeling, live video inference, multi-task evaluation, and conversion.
+!!! note "Hard Scope & License Boundary"
+    OcuCycle **never runs in-process neural network training** and ships with **zero AGPL-3.0 / GPL / SSPL dependencies**. Curate, version, auto-label, review, evaluate, and export deterministic snapshots in OcuCycle — then dispatch or hand off cleanly to external trainers (PyTorch, RF-DETR, Hugging Face, TRL, Qwen-VL, LLaMA-Factory) and ingest resulting predictions back for evaluated run-vs-run comparison.
 
 ---
 
-## Option 1: Docker & Docker Compose (Recommended for Teams & NVIDIA GPUs)
+## Option 1: Install from PyPI + 60-Second Instant Demo
 
-OcuCycle V3.5 ships four official Docker Compose profiles in `docker/docker-compose.yml` — **no desktop `.exe` or `.dmg` installers required**.
-
-### Solo Workstation (CPU or NVIDIA CUDA 12.4 GPU)
 ```bash
-git clone https://github.com/nikhilgiji/VisionOps-Studio.git
-cd VisionOps-Studio
+# Core install (FastAPI, SQLite WAL, DuckDB, PyArrow, Alembic, Bundled React UI & Docs Portal)
+pip install ocucycle
 
-# CPU Profile (any Linux, macOS, or Windows Docker Desktop host)
+# Full local workstation with PyTorch, Transformers, ONNX Runtime, Polars, FAISS & Ray Data
+pip install "ocucycle[ai,scale]"
+
+# Linux workstation with NVIDIA CUDA ONNX Runtime GPU acceleration
+pip install "ocucycle[gpu,scale]"
+```
+
+### Launch the 60-Second Instant Demo
+Populate an isolated project with 24 synthetic labeled street scenes, 1 sample MP4 clip, 2 diverged **VisionVCS** branches (`main` and `fix/night-pedestrians`), pre-computed DuckDB quality scores, and 2 evaluated model runs (**Model A** vs. **Model B**):
+
+```bash
+ocucycle demo
+# Optional flags:
+#   ocucycle demo --slug my-sandbox --num-images 48 --overwrite
+
+# Start the Studio UI + API + Durable Worker
+OCUCYCLE_OPEN_IN_BROWSER=1 python -m visionops.desktop
+```
+
+### 1-Command Dataset Migrators (`ocucycle import-from`)
+Migrate an existing project directly into an isolated OcuCycle workspace (streaming catalog scan + initial atomic VisionVCS commit + Zip-Slip/Tar-Slip archive protection):
+
+```bash
+# Supported formats: fiftyone | roboflow | label_studio | cvat
+ocucycle import-from roboflow ./exports/ppe_dataset.zip --project-name "PPE Detection"
+ocucycle import-from fiftyone ./exports/bdd100k_fo/ --project-name "BDD100K"
+ocucycle import-from label_studio ./exports/ls_tasks.json --project-name "QA Labels"
+ocucycle import-from cvat ./exports/cvat_annotations.xml --project-name "CVAT Migration"
+```
+
+---
+
+## Option 2: Docker & Docker Compose (Teams & NVIDIA CUDA 12.4 GPUs)
+
+OcuCycle publishes identical multi-arch (`linux/amd64`, `linux/arm64`) CPU and NVIDIA CUDA 12.4 GPU container digests to both **GHCR** (`ghcr.io/nikhilgiji/ocucycle`) and **Docker Hub**, hardened with digest-pinned base images, non-root `UID 10001`, `read_only: true`, `cap_drop: [ALL]`, `no-new-privileges:true`, and isolated internal database networks.
+
+### A. Solo Workstation (CPU or NVIDIA CUDA 12.4 GPU)
+```bash
+git clone https://github.com/nikhilgiji/OcuCycle.git && cd OcuCycle
+
+# CPU Profile (macOS, Linux, Windows Docker Desktop)
 docker compose -f docker/docker-compose.yml --profile cpu up --build
 
-# NVIDIA CUDA 12.4 GPU Profile (requires NVIDIA Container Toolkit on host)
+# NVIDIA CUDA 12.4 GPU Profile (Linux / WSL2 with NVIDIA Container Toolkit)
 docker compose -f docker/docker-compose.yml --profile gpu up --build
 ```
 
-### Multi-Engineer Team Server (PostgreSQL 16 + Built-In Accounts & RBAC)
-Run a single shared OcuCycle server so multiple CV engineers collaborate from their browsers on shared projects, NAS storage, VisionVCS branches, and RLHF arenas:
+Mount custom host or NAS volumes directly:
+```bash
+OCUCYCLE_INPUT_HOST=/mnt/nas/videos \
+OCUCYCLE_OUTPUT_HOST=/mnt/nas/ocucycle_out \
+OCUCYCLE_MODELS_HOST=/mnt/fast_ssd/models \
+docker compose -f docker/docker-compose.yml --profile gpu up --build
+```
 
+### B. Multi-Engineer Team Server (PostgreSQL 16 + Built-In Accounts & Project RBAC)
 ```bash
 cp .env.example .env
-# Edit .env to set a strong POSTGRES_PASSWORD and VISIONOPS_JWT_SECRET
+# REQUIRED in Team mode: set strong POSTGRES_PASSWORD and OCUCYCLE_JWT_SECRET in .env
 
-# Shared Team Server with NVIDIA GPU + PostgreSQL 16 + Built-In Accounts & Project RBAC
+# Team Server with NVIDIA CUDA 12.4 GPU + PostgreSQL 16 + RBAC
 docker compose -f docker/docker-compose.yml --profile team-gpu up --build
 
-# Or CPU-only Shared Team Server
+# Or CPU-only Team Server
 docker compose -f docker/docker-compose.yml --profile team-cpu up --build
 ```
 
-Open `http://<server-host>:8080` to bootstrap the first Global Admin account, invite teammates in the **Team** modal, and assign per-project `Admin` / `Editor` / `Viewer` roles.
+Production reverse-proxy templates (auto-HTTPS **Caddy**, **Nginx**, and **Cloudflare Access / Authentik** SSO header pass-through) are included under `docker/deploy/`.
 
 ---
 
-## Option 2: Build & Run from Source (macOS Apple Silicon, Linux, WSL2)
+## Option 3: Build & Run from Source (macOS Apple Silicon, Linux, WSL2)
 
-### Prerequisites
-- **Python 3.12+**
-- **Node.js 20+** (for building the React/TypeScript frontend)
-- **FFmpeg & FFprobe** (`brew install ffmpeg` on macOS, `apt install ffmpeg` on Ubuntu)
+**Prerequisites:** Python `3.12+`, Node.js `20+`, and `ffmpeg`/`ffprobe` (`brew install ffmpeg` or `apt install ffmpeg`).
 
-### Install & Launch
 ```bash
-git clone https://github.com/nikhilgiji/VisionOps-Studio.git
-cd VisionOps-Studio
+git clone https://github.com/nikhilgiji/OcuCycle.git && cd OcuCycle
+python3 -m venv .venv && source .venv/bin/activate
+pip install -e ".[ai,scale]"              # Use ".[gpu,scale]" for Linux CUDA
+npm --prefix frontend ci && npm --prefix frontend run build
 
-# 1. Create virtualenv & install dependencies
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -e ".[ai,scale]"    # Use ".[gpu,scale]" on Linux with NVIDIA CUDA
-
-# 2. Build the React frontend
-npm --prefix frontend ci
-npm --prefix frontend run build
-
-# 3. Download open-source foundation weights into ./models/ (optional)
-visionops-download-models --only all
-
-# 4. Launch OcuCycle Studio (opens in browser on http://127.0.0.1:8080)
-VISIONOPS_OPEN_IN_BROWSER=1 python -m visionops.desktop
+# All-in-one local launch (API + Durable Worker + React UI + Built-In Docs Portal)
+OCUCYCLE_OPEN_IN_BROWSER=1 python -m visionops.desktop
 ```
 
-Or run the FastAPI server and worker as separate processes:
+Or run the API server and worker separately (recommended during development):
 ```bash
-# Terminal 1: FastAPI + Built React UI + Built-In Docs Portal
+# Terminal 1: FastAPI + Built React UI + /docs-portal
 uvicorn visionops.api.app:create_app --factory --host 127.0.0.1 --port 8080
 
-# Terminal 2: Durable Background Worker
-visionops worker
+# Terminal 2: Durable Lease-Based Worker
+ocucycle-server worker
 ```
-
-Open **http://127.0.0.1:8080** in your browser (or the built-in Docs Portal at **http://127.0.0.1:8080/docs-portal/docs.html**).
 
 ---
 
-## Downloading Open-Source Foundation Weights
+## Foundation Weights & Supply-Chain Verification
 
-Model weights are never packaged into git or Docker images. Download all public defaults or specific models into `./models/`:
+No model weights are bundled in git or container images. Download public checkpoints into `./models/` with optional SHA-256 verification:
 
 ```bash
-# Download all public default models (SAM 2, Depth Anything V2, Grounding DINO, RT-DETR)
-visionops-download-models --only all
+# Public Apache-2.0 / permissive defaults (SAM 2, Depth Anything V2, Grounding DINO, RT-DETR)
+ocucycle-download-models --only all
+ocucycle-download-models --only sam2 --checksums ./SHA256SUMS
 
-# Or download individual models
-visionops-download-models --only sam2
-visionops-download-models --only depth
-visionops-download-models --only depth-metric
-visionops-download-models --only grounding-dino
-visionops-download-models --only rtdetr
+# Gated Meta checkpoints (requires HF access approval & token)
+export HF_TOKEN=hf_your_token_here
+ocucycle-download-models --only sam3
+ocucycle-download-models --only dinov3
 ```
 
-### Gated Meta Models (`SAM 3` & `DINOv3`)
-After accepting Meta's license on Hugging Face, export `HF_TOKEN`:
-
+### Verify Signed Container Digests & SBOM / Provenance
 ```bash
-export HF_TOKEN=hf_your_token_here
-visionops-download-models --only sam3
-visionops-download-models --only dinov3
+# 1. Verify Sigstore Cosign keyless OIDC signature on GHCR
+cosign verify ghcr.io/nikhilgiji/ocucycle:v4.1.0-cpu \
+  --certificate-identity-regexp="^https://github.com/nikhilgiji/OcuCycle/.github/workflows/docker-release.yml@" \
+  --certificate-oidc-issuer="https://token.actions.githubusercontent.com"
+
+# 2. Inspect SLSA Build Provenance & CycloneDX/SPDX SBOM
+docker buildx imagetools inspect ghcr.io/nikhilgiji/ocucycle:v4.1.0-cpu --format "{{json .Provenance}}"
+
+# 3. Verify local cryptographic Security Audit Log chain
+ocucycle security verify-audit
 ```
 
 ---
@@ -112,17 +143,20 @@ visionops-download-models --only dinov3
 ## Environment Variables Reference (`.env`)
 
 | Variable | Default | Description |
-|---|---|---|
-| `VISIONOPS_HOST` | `127.0.0.1` | Bind host (`0.0.0.0` in Docker / LAN Team servers) |
-| `VISIONOPS_PORT` | `8080` | Bind port for FastAPI, React UI, and Built-In Docs Portal |
-| `VISIONOPS_SERVER_MODE` | `local` | `local`, `docker`, or `team` (switches Browse buttons to server-scoped in-browser picker) |
-| `VISIONOPS_AUTH_MODE` | `off` | `off` (single-user), `local` (built-in accounts + JWT/API keys + RBAC), or `proxy` (SSO headers) |
-| `VISIONOPS_JWT_SECRET` | *(auto-generated)* | HS256 secret for team session tokens |
-| `VISIONOPS_SESSION_TTL_HOURS` | `72` | Session cookie/JWT lifetime in hours |
-| `VISIONOPS_PROXY_USER_HEADER` | `X-Forwarded-User` | Reverse-proxy identity header used when `VISIONOPS_AUTH_MODE=proxy` |
-| `VISIONOPS_DATABASE_URL` | *(SQLite WAL)* | PostgreSQL URL (`postgresql+psycopg://...`) for concurrent multi-engineer teams |
-| `VISIONOPS_INPUT_ROOT` | `./data/input` | Approved input media directory (or mounted NAS volume) |
-| `VISIONOPS_OUTPUT_ROOT` | `./data/output` | Approved writable output directory |
-| `VISIONOPS_STATE_DIR` | `./var/state` | Durable SQLite DB, logs, caches, and run metadata |
-| `VISIONOPS_MODELS_DIR` | `./models` | Local foundation & custom model weights directory |
-| `HF_TOKEN` | *(unset)* | Hugging Face token for gated checkpoints (`SAM 3`, `DINOv3`) |
+| :--- | :--- | :--- |
+| `OCUCYCLE_HOST` / `OCUCYCLE_PORT` | `127.0.0.1` / `8080` | Bind interface and HTTP port (`0.0.0.0` inside containers; compose binds `127.0.0.1:8080:8080` by default) |
+| `OCUCYCLE_SERVER_MODE` | `local` | `local`, `docker`, or `team` (enables server-scoped in-browser directory picker instead of native OS dialogs) |
+| `OCUCYCLE_AUTH_MODE` | `off` | `off` (single-user), `local` (accounts, HS256 JWT cookies, `ocu_live_...` API keys, Project RBAC), or `proxy` (SSO headers) |
+| `OCUCYCLE_JWT_SECRET` | *(ephemeral random)* | Explicit HS256 signing secret — **required** for persistent sessions in `local` Team deployments |
+| `OCUCYCLE_SESSION_TTL_HOURS` | `72` | Browser session JWT lifetime in hours |
+| `OCUCYCLE_COOKIE_SECURE` | `auto` | Sets `Secure` attribute on session cookies when behind HTTPS or explicitly `true` |
+| `OCUCYCLE_PROXY_USER_HEADER` | `X-Forwarded-User` | Trusted reverse-proxy identity header when `OCUCYCLE_AUTH_MODE=proxy` |
+| `OCUCYCLE_DATABASE_URL` | *(SQLite WAL)* | Optional PostgreSQL 16 DSN (`postgresql+psycopg://user:pass@postgres:5432/ocucycle`) |
+| `OCUCYCLE_INPUT_ROOT` | `./data/input` | Approved read/upload root for source videos and raw assets |
+| `OCUCYCLE_OUTPUT_ROOT` | `./data/output` | Approved writable root for extracted frames, datasets, and exports |
+| `OCUCYCLE_STATE_DIR` | `./var/state` | Durable SQLite databases, Alembic metadata, security audit log, and thumbnail/proxy caches |
+| `OCUCYCLE_MODELS_DIR` | `./models` | Directory for downloaded foundation weights and uploaded checkpoints |
+| `OCUCYCLE_CACHE_MAX_GB` | `5.0` | Disk quota in GB for sharded WebP thumbnails & 720p video proxies with automatic LRU eviction (`VISIONOPS_CACHE_MAX_GB` alias supported) |
+| `OCUCYCLE_ALLOW_UNSAFE_PICKLE` | `false` | Keeps `torch.load(..., weights_only=True)` enforced by default; set `true` only for explicitly trusted legacy checkpoints |
+| `OCUCYCLE_MAX_IMAGE_PIXELS` | `178956970` | Pillow decompression-bomb guard ceiling (`PIL.Image.MAX_IMAGE_PIXELS`) |
+| `HF_TOKEN` | *(unset)* | Optional Hugging Face token for gated models (`SAM 3`, `DINOv3`) and Hub push/pull |

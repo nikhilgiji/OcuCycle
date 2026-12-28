@@ -11,6 +11,7 @@ from pathlib import Path
 
 from visionops.config import Settings
 from visionops.core.image.transform import ImageTransformConfig, transform_image_batch
+from visionops.core.security.guards import configure_pil_decompression_guard
 from visionops.core.video.extract import ExtractionConfig, extract_frames
 from visionops.core.video.naming import NamingConfig, sanitize_filename_component
 from visionops.jobs.store import JobStore
@@ -21,6 +22,7 @@ logger = logging.getLogger("visionops.worker")
 
 
 def process_one_job(settings: Settings, store: JobStore, worker_id: str) -> bool:
+    configure_pil_decompression_guard()
     store.reconcile_expired_leases()
     job = store.claim_next_job(worker_id=worker_id, lease_seconds=settings.lease_seconds)
     if not job:
@@ -87,7 +89,37 @@ def process_one_job(settings: Settings, store: JobStore, worker_id: str) -> bool
             if res.get("status") == "cancelled":
                 store.mark_cancelled(job_id)
             else:
+                if bool(cfg.get("auto_score", False)):
+                    try:
+                        from visionops.core.analytics.duckdb_engine import CatalogAnalyticsEngine
+                        from visionops.core.similarity.engine import SimilarityEngine
+                        from visionops.storage.versioning import VersioningStore
+
+                        sim_eng = SimilarityEngine(settings, catalog, VersioningStore(settings, catalog))
+                        an_eng = CatalogAnalyticsEngine(settings, catalog, sim_eng)
+                        res["auto_quality"] = an_eng.score_project_quality(
+                            project_id=project_id,
+                            root_alias=str(cfg.get("root_alias") or "output"),
+                        )
+                    except Exception as exc:
+                        res["auto_quality_error"] = str(exc)
                 store.mark_completed(job_id, res)
+            return True
+
+        if op == "catalog.auto_score":
+            from visionops.core.analytics.duckdb_engine import CatalogAnalyticsEngine
+            from visionops.core.similarity.engine import SimilarityEngine
+            from visionops.storage.versioning import VersioningStore
+
+            sim_eng = SimilarityEngine(settings, catalog, VersioningStore(settings, catalog))
+            an_eng = CatalogAnalyticsEngine(settings, catalog, sim_eng)
+            res = an_eng.score_project_quality(
+                project_id=project_id,
+                root_alias=str(cfg.get("root_alias") or "output"),
+                max_samples=int(cfg.get("max_samples") or 50_000),
+                run_id=cfg.get("run_id"),
+            )
+            store.mark_completed(job_id, res)
             return True
 
         # ------------------------------------------------------------------
@@ -279,6 +311,34 @@ def process_one_job(settings: Settings, store: JobStore, worker_id: str) -> bool
             )
             return True
 
+        if op == "plugin.run":
+            from visionops.core.plugins.registry import PluginRegistry
+
+            operator_name = str(cfg.get("operator_name") or "").strip()
+            params = dict(cfg.get("params") or {})
+            timeout_sec = int(cfg.get("timeout_seconds", 60))
+            in_root = Path(roots.get_root("input").path).resolve()
+            out_root = Path(roots.get_root("output").path).resolve()
+            if project_id == DEFAULT_PROJECT_ID:
+                art_root = settings.state_dir.resolve()
+            else:
+                proj = catalog.get_project(project_id)
+                art_root = Path(str((proj or {}).get("artifacts_root_path") or settings.state_dir)).resolve()
+            store.update_progress(job_id, 0, 1, lease_seconds=max(settings.lease_seconds, timeout_sec + 10))
+            reg = PluginRegistry(timeout_seconds=timeout_sec)
+            res = reg.run_operator(
+                operator_name=operator_name,
+                params=params,
+                project_id=project_id,
+                input_root=in_root,
+                output_root=out_root,
+                artifacts_root=art_root,
+                timeout_seconds=timeout_sec,
+            )
+            store.update_progress(job_id, 1, 1, lease_seconds=settings.lease_seconds)
+            store.mark_completed(job_id, res)
+            return True
+
         if op != "video.extract":
             raise ValueError(f"Unsupported operation: {op!r}")
 
@@ -354,6 +414,7 @@ def process_one_job(settings: Settings, store: JobStore, worker_id: str) -> bool
 
 
 def run_worker_loop(settings: Settings, stop_event: threading.Event | None = None) -> None:
+    configure_pil_decompression_guard()
     settings.ensure_local_dirs()
     store = JobStore(database_url=settings.effective_database_url)
     worker_id = f"{socket.gethostname()}-{int(time.time())}"

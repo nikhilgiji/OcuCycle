@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 
 from visionops.config import Settings
 from visionops.storage.annotations import export_coco_annotations, import_coco_annotations
+from visionops.storage.audit_log import SecurityAuditLog
 from visionops.storage.auth import get_current_actor, get_current_user
 from visionops.storage.catalog import DEFAULT_PROJECT_ID, MediaCatalog
 from visionops.storage.episodes import EpisodeStore
@@ -148,7 +149,11 @@ class EpisodeStageVcsPayload(BaseModel):
     only_complete_sync: bool = True
 
 
-def create_v3_vcs_router(cfg: Settings, catalog: MediaCatalog) -> APIRouter:
+def create_v3_vcs_router(
+    cfg: Settings,
+    catalog: MediaCatalog,
+    audit_log: SecurityAuditLog | None = None,
+) -> APIRouter:
     router = APIRouter()
 
     def _project_artifacts_dir(project_id: str) -> Path:
@@ -366,18 +371,43 @@ def create_v3_vcs_router(cfg: Settings, catalog: MediaCatalog) -> APIRouter:
     @router.post("/api/v1/v3/vcs/reset")
     def vcs_reset(payload: VcsResetPayload) -> dict[str, Any]:
         try:
-            return _vcs_for(payload.project_id).reset(
+            res = _vcs_for(payload.project_id).reset(
                 payload.target_ref, mode=payload.mode, reason=payload.reason, author=payload.author
             )
+            if audit_log is not None:
+                audit_log.append(
+                    "vcs.reset",
+                    actor=get_current_actor(payload.author or "local"),
+                    project_id=payload.project_id,
+                    details={
+                        "target_ref": payload.target_ref,
+                        "mode": payload.mode,
+                        "reason": payload.reason,
+                    },
+                )
+            return res
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     @router.post("/api/v1/v3/vcs/merge")
     def vcs_merge(payload: VcsMergePayload) -> dict[str, Any]:
         try:
-            return _vcs_for(payload.project_id).merge(
+            res = _vcs_for(payload.project_id).merge(
                 payload.source_ref, author=payload.author, message=payload.message
             )
+            if audit_log is not None:
+                audit_log.append(
+                    "vcs.merge",
+                    actor=get_current_actor(payload.author or "local"),
+                    project_id=payload.project_id,
+                    details={
+                        "source_ref": payload.source_ref,
+                        "status": res.get("status", "merged"),
+                        "commit_id": res.get("commit_id") or "",
+                        "conflicts_count": len(res.get("conflicts") or []),
+                    },
+                )
+            return res
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 

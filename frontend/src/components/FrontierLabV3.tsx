@@ -1066,7 +1066,7 @@ export function FrontierLabV3({ projectId, projectName, videos, images, onError 
                   <option value="trl_dpo">TRL Chat-DPO</option>
                   <option value="kto">TRL KTO</option>
                   <option value="reward_model">Reward Model</option>
-                  <option value="visionops_dpo">VisionOps DPO</option>
+                  <option value="visionops_dpo">OcuCycle DPO</option>
                 </select>
                 <button
                   type="button"

@@ -461,11 +461,9 @@ def run_local_vlm_recaption_and_ocr(
     use_local_vlm = bool(vlm_endpoint_url and vlm_endpoint_url.strip())
     if use_local_vlm:
         import httpx
+        from visionops.core.security.guards import validate_outbound_url
 
-        endpoint = vlm_endpoint_url.strip().rstrip("/")  # type: ignore[union-attr]
-        parsed = urlparse(endpoint)
-        if parsed.scheme not in {"http", "https"}:
-            raise ValueError("vlm_endpoint_url must be http:// or https://")
+        endpoint = validate_outbound_url(vlm_endpoint_url.strip().rstrip("/"), allow_private_lan=True)  # type: ignore[union-attr]
 
         with httpx.Client(timeout=timeout_s) as client:
             for abs_p, rel in image_items:

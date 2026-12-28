@@ -8,12 +8,15 @@ import {
   Zap,
 } from 'lucide-react';
 import { api, MediaEntry } from '../api';
+import { CanvasEmbeddingMap, EmbeddingPoint } from './CanvasEmbeddingMap';
 import { InfoTooltip } from './InfoTooltip';
 import { DrawnExemplar, ExemplarBoxPicker, VisualLabelReviewer } from './InteractiveBoxStudio';
+import { CatalogDrilldownSlice } from './PostTrainingAuditsPanel';
 
 interface SimilarityAndOneShotV3Props {
   projectId: string;
   projectName: string;
+  onInspectSlice?: (slice: CatalogDrilldownSlice) => void;
   onJobSubmitted?: () => void;
   onError?: (msg: string) => void;
 }
@@ -21,18 +24,25 @@ interface SimilarityAndOneShotV3Props {
 export function SimilarityAndOneShotV3({
   projectId,
   projectName,
+  onInspectSlice,
   onJobSubmitted,
   onError,
 }: SimilarityAndOneShotV3Props) {
   const [subTab, setSubTab] = useState<'similarity' | 'oneshot'>('similarity');
 
-  // Similarity & Leakage state
+  // Similarity, Canvas 1M Explorer & Persistent Disk Vector Index state
   const [embedders, setEmbedders] = useState<any[]>([]);
   const [embedderId, setEmbedderId] = useState('visionops-spatial-v1');
   const [indexing, setIndexing] = useState(false);
   const [indexNotice, setIndexNotice] = useState<string | null>(null);
-  const [scatterPts, setScatterPts] = useState<{ id: number; root_alias: string; relative_path: string; folder: string; x: number; y: number }[]>([]);
+  const [scatterMethod, setScatterMethod] = useState<'pca' | 'umap' | 'tsne'>('pca');
+  const [scatterColorBy, setScatterColorBy] = useState<'folder' | 'split' | 'class' | 'uniqueness' | 'hardness'>('folder');
+  const [scatterMeta, setScatterMeta] = useState<{ backend_used?: string; elapsed_ms?: number; unique_groups?: number }>({});
+  const [scatterPts, setScatterPts] = useState<EmbeddingPoint[]>([]);
+  const [vecIndexStatus, setVecIndexStatus] = useState<{ backend: string; vector_count: number; dim: number; disk_bytes: number; warm_hit: boolean } | null>(null);
+  const [searchMode, setSearchMode] = useState<'image' | 'text'>('image');
   const [queryPath, setQueryPath] = useState('');
+  const [textQuery, setTextQuery] = useState('');
   const [searchResults, setSearchResults] = useState<any | null>(null);
   const [nearThreshold, setNearThreshold] = useState(0.95);
   const [dupReport, setDupReport] = useState<any | null>(null);
@@ -61,15 +71,22 @@ export function SimilarityAndOneShotV3({
 
   const loadMeta = useCallback(async () => {
     try {
-      const [embRes, scatRes, dsRes, capRes, imgRes] = await Promise.all([
+      const [embRes, scatRes, idxStat, dsRes, capRes, imgRes] = await Promise.all([
         api.v3SimilarityBackends(),
-        api.v3SimilarityScatter(projectId, embedderId, 400),
+        api.v3SimilarityScatter(projectId, embedderId, 20000, scatterMethod, scatterColorBy),
+        api.v3SimilarityIndexStatus(projectId, embedderId).catch(() => null),
         api.v3Datasets(projectId),
         api.v3OneShotCapabilities(),
         api.images('output').catch(() => ({ count: 0, items: [] as MediaEntry[] })),
       ]);
       setEmbedders(embRes.embedders);
       setScatterPts(scatRes.points);
+      setScatterMeta({
+        backend_used: scatRes.backend_used,
+        elapsed_ms: scatRes.elapsed_ms,
+        unique_groups: scatRes.unique_groups,
+      });
+      if (idxStat) setVecIndexStatus(idxStat);
       setCaps(capRes);
       setProjectImages(imgRes.items);
       if (scatRes.points.length > 0 && !queryPath) {
@@ -90,7 +107,7 @@ export function SimilarityAndOneShotV3({
     } catch {
       // ignore initial empty catalog
     }
-  }, [projectId, embedderId, queryPath, selectedSnapshotId]);
+  }, [projectId, embedderId, scatterMethod, scatterColorBy, queryPath, selectedSnapshotId]);
 
   useEffect(() => {
     setDrawnExemplars([]);
@@ -131,12 +148,29 @@ export function SimilarityAndOneShotV3({
   const runVisualSearch = async (pathOverride?: string) => {
     const q = (pathOverride ?? queryPath).trim();
     if (!q) return;
+    setSearchMode('image');
     setQueryPath(q);
     try {
       const res = await api.v3SimilaritySearch({
         project_id: projectId,
         query_root_alias: 'output',
         query_relative_path: q,
+        embedder_id: embedderId,
+        top_k: 12,
+      });
+      setSearchResults(res);
+    } catch (e) {
+      onError?.(String(e));
+    }
+  };
+
+  const runTextSearch = async () => {
+    const q = textQuery.trim();
+    if (!q) return;
+    try {
+      const res = await api.v3SimilarityTextSearch({
+        project_id: projectId,
+        query_text: q,
         embedder_id: embedderId,
         top_k: 12,
       });
@@ -222,7 +256,14 @@ export function SimilarityAndOneShotV3({
                   <Zap className="h-3.5 w-3.5" /> Bg Worker Index (1M+)
                 </button>
               </div>
-              <span className="font-mono text-xs text-slate-500">{scatterPts.length} vectors in 2D view</span>
+              <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] text-slate-500">
+                <span>{scatterPts.length.toLocaleString()} pts in 2D Canvas</span>
+                {vecIndexStatus && vecIndexStatus.vector_count > 0 && (
+                  <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-[10px] font-semibold text-emerald-700">
+                    Disk Index: {vecIndexStatus.backend} · {vecIndexStatus.vector_count.toLocaleString()}×{vecIndexStatus.dim}d ({(vecIndexStatus.disk_bytes / 1024).toFixed(1)} KB)
+                  </span>
+                )}
+              </div>
             </div>
             {indexNotice && (
               <div className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800">
@@ -232,70 +273,116 @@ export function SimilarityAndOneShotV3({
           </section>
 
           <div className="grid gap-5 lg:grid-cols-12">
-            {/* Interactive 2D Embedding Scatter Explorer */}
-            <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs lg:col-span-6">
-              <div className="mb-2 flex items-center justify-between">
-                <h3 className="text-sm font-semibold text-slate-900">2D Embedding Cluster Map (PCA)</h3>
-                <span className="text-[11px] text-slate-400">Click any point to search similar</span>
+            {/* GPU/Canvas 1M-Point Embeddings Explorer + UMAP/t-SNE + Freehand Lasso-to-Action */}
+            <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs lg:col-span-7">
+              <div className="mb-2.5 flex items-center justify-between">
+                <h3 className="text-sm font-semibold text-slate-900">
+                  Interactive Canvas Embeddings Explorer (PCA · UMAP · t-SNE · Freehand Lasso)
+                </h3>
+                <span className="text-[11px] text-slate-400">Hover for preview · Wheel to zoom · Lasso to act</span>
               </div>
-              {scatterPts.length === 0 ? (
-                <div className="flex h-64 items-center justify-center rounded-xl bg-slate-50 text-xs text-slate-400">
-                  Index catalog embeddings above to explore clusters.
-                </div>
-              ) : (
-                <svg viewBox="-1.15 -1.15 2.3 2.3" className="h-72 w-full rounded-xl bg-slate-950">
-                  <line x1="-1.1" y1="0" x2="1.1" y2="0" stroke="rgba(255,255,255,0.08)" strokeWidth="0.01" />
-                  <line x1="0" y1="-1.1" x2="0" y2="1.1" stroke="rgba(255,255,255,0.08)" strokeWidth="0.01" />
-                  {scatterPts.map((pt) => {
-                    const isSel = pt.relative_path === queryPath;
-                    return (
-                      <circle
-                        key={pt.id}
-                        cx={pt.x}
-                        cy={-pt.y}
-                        r={isSel ? 0.055 : 0.032}
-                        fill={isSel ? '#22d3ee' : '#818cf8'}
-                        fillOpacity={isSel ? 1 : 0.78}
-                        stroke={isSel ? '#ffffff' : 'none'}
-                        strokeWidth={0.015}
-                        className="cursor-pointer transition hover:opacity-100"
-                        onClick={() => runVisualSearch(pt.relative_path)}
-                      >
-                        <title>{pt.relative_path}</title>
-                      </circle>
-                    );
-                  })}
-                </svg>
-              )}
+              <CanvasEmbeddingMap
+                projectId={projectId}
+                points={scatterPts}
+                selectedPath={queryPath}
+                method={scatterMethod}
+                colorBy={scatterColorBy}
+                backendUsed={scatterMeta.backend_used}
+                elapsedMs={scatterMeta.elapsed_ms}
+                uniqueGroups={scatterMeta.unique_groups}
+                onMethodChange={setScatterMethod}
+                onColorByChange={setScatterColorBy}
+                onPointClick={(pt) => runVisualSearch(pt.relative_path)}
+                onInspectLassoInCatalog={
+                  onInspectSlice
+                    ? (paths, label) => onInspectSlice({ label, paths })
+                    : undefined
+                }
+                onLassoActionComplete={(msg) => setIndexNotice(msg)}
+                onError={onError}
+              />
             </section>
 
-            {/* Visual Similarity Search Results */}
-            <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs lg:col-span-6">
-              <h3 className="mb-2.5 text-sm font-semibold text-slate-900">Cosine Visual Search</h3>
-              <div className="mb-3 flex gap-2">
-                <input
-                  type="text"
-                  value={queryPath}
-                  onChange={(e) => setQueryPath(e.target.value)}
-                  placeholder="Query image relative path in output/"
-                  className="flex-1 rounded-lg border border-slate-300 px-2.5 py-1.5 font-mono text-xs"
-                />
-                <button
-                  type="button"
-                  onClick={() => runVisualSearch()}
-                  className="rounded-lg bg-slate-900 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-slate-800"
-                >
-                  Search
-                </button>
+            {/* Visual Image-to-Image & Zero-Shot CLIP/SigLIP Text-to-Image Search */}
+            <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs lg:col-span-5">
+              <div className="mb-2.5 flex items-center justify-between gap-2">
+                <h3 className="text-sm font-semibold text-slate-900">Vector Similarity Search</h3>
+                <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-[11px]">
+                  <button
+                    type="button"
+                    onClick={() => setSearchMode('image')}
+                    className={`rounded-md px-2 py-0.5 font-semibold ${
+                      searchMode === 'image' ? 'bg-white text-indigo-700 shadow-2xs' : 'text-slate-600'
+                    }`}
+                  >
+                    Image-to-Image
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSearchMode('text')}
+                    className={`rounded-md px-2 py-0.5 font-semibold ${
+                      searchMode === 'text' ? 'bg-indigo-600 text-white shadow-2xs' : 'text-slate-600'
+                    }`}
+                  >
+                    Text-to-Image
+                  </button>
+                </div>
               </div>
+              {searchMode === 'image' ? (
+                <div className="mb-3 flex gap-2">
+                  <input
+                    type="text"
+                    value={queryPath}
+                    onChange={(e) => setQueryPath(e.target.value)}
+                    placeholder="Query image relative path in output/"
+                    className="flex-1 rounded-lg border border-slate-300 px-2.5 py-1.5 font-mono text-xs"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => runVisualSearch()}
+                    className="rounded-lg bg-slate-900 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-slate-800"
+                  >
+                    Search
+                  </button>
+                </div>
+              ) : (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    runTextSearch();
+                  }}
+                  className="mb-3 flex gap-2"
+                >
+                  <input
+                    type="text"
+                    value={textQuery}
+                    onChange={(e) => setTextQuery(e.target.value)}
+                    placeholder='e.g. "dark night road", "red car", "blurry pedestrian"'
+                    className="flex-1 rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
+                  />
+                  <button
+                    type="submit"
+                    className="rounded-lg bg-indigo-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700"
+                  >
+                    Find
+                  </button>
+                </form>
+              )}
               {searchResults ? (
                 <div>
-                  <div className="mb-2 font-mono text-[11px] text-slate-500">
-                    Searched {searchResults.vectors_searched.toLocaleString()} vectors in {searchResults.search_ms} ms
+                  <div className="mb-2 flex flex-wrap items-center justify-between gap-1 font-mono text-[11px] text-slate-500">
+                    <span>
+                      Searched {searchResults.vectors_searched?.toLocaleString?.() ?? 0} vectors in {searchResults.search_ms} ms
+                    </span>
+                    {(searchResults.backend_used || searchResults.index_backend) && (
+                      <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] text-slate-600">
+                        {searchResults.backend_used || searchResults.index_backend}
+                      </span>
+                    )}
                   </div>
-                  <div className="grid max-h-60 grid-cols-3 gap-2 overflow-y-auto">
+                  <div className="grid max-h-[340px] grid-cols-3 gap-2 overflow-y-auto">
                     {searchResults.results.map((r: any) => (
-                      <div key={r.id} className="overflow-hidden rounded-lg border border-slate-200">
+                      <div key={`${r.id}-${r.relative_path}`} className="overflow-hidden rounded-lg border border-slate-200">
                         <img
                           src={api.v3ThumbnailUrl(r.root_alias, r.relative_path, projectId, 200)}
                           alt={r.relative_path}
@@ -306,13 +393,18 @@ export function SimilarityAndOneShotV3({
                           <span className="truncate text-slate-700" title={r.relative_path}>{r.relative_path.split('/').pop()}</span>
                           <span className="font-semibold text-emerald-600">{(r.cosine_similarity * 100).toFixed(1)}%</span>
                         </div>
+                        {r.match_reason && (
+                          <div className="truncate border-t border-slate-100 bg-slate-50 px-1.5 py-0.5 font-mono text-[9px] text-slate-500">
+                            {r.match_reason}
+                          </div>
+                        )}
                       </div>
                     ))}
                   </div>
                 </div>
               ) : (
-                <div className="flex h-52 items-center justify-center rounded-xl bg-slate-50 text-xs text-slate-400">
-                  Click a point in the 2D cluster map or enter an image path to search.
+                <div className="flex h-64 items-center justify-center rounded-xl bg-slate-50 text-center text-xs text-slate-400">
+                  Click any point in the Canvas Explorer, enter an image path, or switch to Text-to-Image zero-shot search.
                 </div>
               )}
             </section>

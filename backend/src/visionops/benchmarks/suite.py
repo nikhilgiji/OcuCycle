@@ -300,7 +300,7 @@ def render_markdown_report(report: dict[str, Any]) -> str:
     ev = b["post_training_audits"]
 
     lines = [
-        f"### VisionOps Studio V3.5 — Measured Hardware Benchmark (`{report['profile']}` profile)",
+        f"### OcuCycle V4.1 — Measured Hardware Benchmark (`{report['profile']}` profile)",
         "",
         f"- **Host:** `{hw['os']} {hw['os_release']}` ({hw['arch']}) · **{hw['cpu_cores']} CPU cores** · Python `{hw['python_version']}` · CUDA=`{hw['cuda_available']}` · MPS=`{hw['mps_available']}` · Peak RSS=`{hw.get('peak_rss_mb_after_run', hw['process_rss_mb'])} MB`",
         f"- **Measured At (UTC):** `{hw['measured_at_utc']}`",

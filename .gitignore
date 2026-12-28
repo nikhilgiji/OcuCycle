@@ -13,10 +13,18 @@ build/
 frontend/node_modules/
 frontend/dist/
 
-# Local runtime state, data, models, caches, fixtures
+# Local runtime state, data, models, caches, fixtures & credentials
 .env
 .env.*
 !.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa*
+id_ed25519*
+.ssh/
+credentials.json
 var/
 data/
 models/

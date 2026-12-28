@@ -106,6 +106,11 @@ def verify_jwt(token: str, secret: str) -> dict[str, Any] | None:
         if len(parts) != 3:
             return None
         header_b64, payload_b64, sig_b64 = parts
+        header = json.loads(_b64url_decode(header_b64).decode("utf-8"))
+        if not isinstance(header, dict) or header.get("alg") != "HS256":
+            return None
+        if header.get("typ") not in (None, "JWT"):
+            return None
         signing_input = f"{header_b64}.{payload_b64}".encode("ascii")
         expected_sig = hmac.new(secret.encode("utf-8"), signing_input, hashlib.sha256).digest()
         actual_sig = _b64url_decode(sig_b64)

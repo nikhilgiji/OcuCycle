@@ -109,19 +109,23 @@ class DeterministicShardStreamer:
 
     @staticmethod
     def _iter_tar_samples(tar_path: Path) -> Iterator[dict[str, Any]]:
-        """Group paired media + `.json` sidecar entries inside a WebDataset `.tar` shard."""
+        """Group paired media + `.json` sidecar entries inside a WebDataset `.tar` shard (Tar-Slip guarded)."""
+        from visionops.core.security.guards import ArchiveSafetyError, validate_archive_member_path
+
         pending: dict[str, dict[str, Any]] = {}
         with tarfile.open(tar_path, "r") as tf:
             for member in tf.getmembers():
+                if member.issym() or member.islnk() or member.isdev() or member.isfifo():
+                    raise ArchiveSafetyError(f"Unsafe link/device member blocked in WebDataset shard: {member.name!r}")
                 if not member.isfile():
                     continue
+                safe_rel = validate_archive_member_path(member.name)
                 fh = tf.extractfile(member)
                 if fh is None:
                     continue
                 raw = fh.read()
-                p = Path(member.name)
-                key = p.stem
-                ext = p.suffix.lower()
+                key = safe_rel.stem
+                ext = safe_rel.suffix.lower()
                 bucket = pending.setdefault(key, {"key": key, "shard": tar_path.name, "media_bytes": b"", "media_ext": "", "metadata": {}})
                 if ext == ".json":
                     try:

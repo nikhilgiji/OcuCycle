@@ -8,9 +8,11 @@ from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
 from visionops.config import Settings
+from visionops.storage.audit_log import SecurityAuditLog
 from visionops.storage.auth import (
     SESSION_COOKIE_NAME,
     TeamAuthStore,
+    get_current_actor,
     get_current_user,
 )
 from visionops.storage.catalog import MediaCatalog
@@ -52,19 +54,38 @@ class ProjectMemberPayload(BaseModel):
     role: Literal["admin", "editor", "viewer"] = "editor"
 
 
-def _set_session_cookie(response: Response, token: str, ttl_hours: int) -> None:
+def _set_session_cookie(response: Response, token: str, ttl_hours: int, request: Request | None = None) -> None:
+    is_https = False
+    if request is not None:
+        fwd_proto = (request.headers.get("x-forwarded-proto") or "").split(",")[0].strip().lower()
+        is_https = request.url.scheme == "https" or fwd_proto == "https"
     response.set_cookie(
         key=SESSION_COOKIE_NAME,
         value=token,
         httponly=True,
+        secure=is_https,
         samesite="lax",
         max_age=max(300, int(ttl_hours) * 3600),
         path="/",
     )
 
 
-def create_auth_router(cfg: Settings, auth_store: TeamAuthStore, catalog: MediaCatalog) -> APIRouter:
+def create_auth_router(
+    cfg: Settings,
+    auth_store: TeamAuthStore,
+    catalog: MediaCatalog,
+    audit_log: SecurityAuditLog | None = None,
+) -> APIRouter:
     router = APIRouter(tags=["Team Auth & RBAC"])
+
+    def _audit(event_type: str, *, project_id: str = "default", actor: str | None = None, details: dict | None = None) -> None:
+        if audit_log is not None:
+            audit_log.append(
+                event_type,
+                actor=actor or get_current_actor("local"),
+                project_id=project_id,
+                details=details or {},
+            )
 
     @router.get("/api/v1/auth/status")
     def auth_status(request: Request) -> dict:
@@ -86,7 +107,7 @@ def create_auth_router(cfg: Settings, auth_store: TeamAuthStore, catalog: MediaC
         }
 
     @router.post("/api/v1/auth/bootstrap", status_code=201)
-    def bootstrap_first_admin(payload: BootstrapAdminPayload, response: Response) -> dict:
+    def bootstrap_first_admin(payload: BootstrapAdminPayload, request: Request, response: Response) -> dict:
         if auth_store.user_count() > 0:
             raise HTTPException(
                 status_code=409,
@@ -103,16 +124,26 @@ def create_auth_router(cfg: Settings, auth_store: TeamAuthStore, catalog: MediaC
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         token = auth_store.issue_session_token(user)
-        _set_session_cookie(response, token, cfg.session_ttl_hours)
+        _set_session_cookie(response, token, cfg.session_ttl_hours, request=request)
+        _audit(
+            "auth.bootstrap",
+            actor=user["email"],
+            details={"user_id": user["id"], "username": user["username"], "global_role": user["global_role"]},
+        )
         return {"user": user, "token": token, "project_roles": auth_store.user_project_roles(user["id"])}
 
     @router.post("/api/v1/auth/login")
-    def login_user(payload: LoginPayload, response: Response) -> dict:
+    def login_user(payload: LoginPayload, request: Request, response: Response) -> dict:
         user = auth_store.authenticate_password(payload.identifier, payload.password)
         if user is None:
             raise HTTPException(status_code=401, detail="Invalid username/email or password.")
         token = auth_store.issue_session_token(user)
-        _set_session_cookie(response, token, cfg.session_ttl_hours)
+        _set_session_cookie(response, token, cfg.session_ttl_hours, request=request)
+        _audit(
+            "auth.login",
+            actor=user["email"],
+            details={"user_id": user["id"], "username": user["username"], "global_role": user["global_role"]},
+        )
         return {"user": user, "token": token, "project_roles": auth_store.user_project_roles(user["id"])}
 
     @router.post("/api/v1/auth/logout")
@@ -159,6 +190,10 @@ def create_auth_router(cfg: Settings, auth_store: TeamAuthStore, catalog: MediaC
             )
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
+        _audit(
+            "auth.user.create",
+            details={"target_user_id": created["id"], "username": created["username"], "global_role": created["global_role"]},
+        )
         return {"user": created}
 
     @router.patch("/api/v1/auth/users/{user_id}")
@@ -180,6 +215,14 @@ def create_auth_router(cfg: Settings, auth_store: TeamAuthStore, catalog: MediaC
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
+        _audit(
+            "auth.user.update",
+            details={
+                "target_user_id": user_id,
+                "global_role": updated.get("global_role"),
+                "is_active": updated.get("is_active"),
+            },
+        )
         return {"user": updated}
 
     @router.get("/api/v1/auth/api-keys")
@@ -196,6 +239,10 @@ def create_auth_router(cfg: Settings, auth_store: TeamAuthStore, catalog: MediaC
         if user is None:
             raise HTTPException(status_code=401, detail="Sign in to create a Personal API Key.")
         created = auth_store.create_api_key(user["id"], payload.name, payload.scopes)
+        _audit(
+            "auth.api_key.create",
+            details={"key_id": created.get("id"), "key_name": payload.name, "scopes": payload.scopes},
+        )
         return {"api_key": created}
 
     @router.delete("/api/v1/auth/api-keys/{key_id}")
@@ -209,6 +256,7 @@ def create_auth_router(cfg: Settings, auth_store: TeamAuthStore, catalog: MediaC
             raise HTTPException(status_code=403, detail=str(exc)) from exc
         if not ok:
             raise HTTPException(status_code=404, detail=f"API key not found: {key_id}")
+        _audit("auth.api_key.revoke", details={"key_id": key_id})
         return {"revoked": True, "id": key_id}
 
     @router.get("/api/v1/v3/projects/{project_id}/members")
@@ -247,6 +295,12 @@ def create_auth_router(cfg: Settings, auth_store: TeamAuthStore, catalog: MediaC
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
+        _audit(
+            "rbac.member.assign",
+            project_id=project_id,
+            actor=actor,
+            details={"target_user_id": payload.user_id, "role": payload.role},
+        )
         return {"member": member}
 
     @router.delete("/api/v1/v3/projects/{project_id}/members/{user_id}")
@@ -260,6 +314,11 @@ def create_auth_router(cfg: Settings, auth_store: TeamAuthStore, catalog: MediaC
         ok = auth_store.remove_project_member(project_id, user_id)
         if not ok:
             raise HTTPException(status_code=404, detail="Project membership not found.")
+        _audit(
+            "rbac.member.remove",
+            project_id=project_id,
+            details={"target_user_id": user_id},
+        )
         return {"removed": True, "project_id": project_id, "user_id": user_id}
 
     return router

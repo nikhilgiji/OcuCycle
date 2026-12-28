@@ -1,25 +1,59 @@
 # OcuCycle
-### End-to-End VisionOps Studio
+### Pure Apache-2.0 End-to-End Computer Vision Data, Post-Training & Spatial Studio
 
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
-[![Documentation](https://img.shields.io/badge/Docs-Built--In_%2B_ReadTheDocs-indigo.svg)](https://visionops-studio.readthedocs.io/en/latest/)
+[![Product Docs](https://img.shields.io/badge/Product_Docs-Interactive_Portal_(32_Guides)-6366f1.svg)](website/docs.html)
+[![API & SDK Ref](https://img.shields.io/badge/SDK_%26_API_Ref-ReadTheDocs-indigo.svg)](https://ocucycle.readthedocs.io/en/latest/)
 [![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-3776AB.svg)](https://www.python.org/)
-[![Docker](https://img.shields.io/badge/Deploy-Docker_%2B_Source-2496ED.svg)](docker/docker-compose.yml)
-[![Release](https://img.shields.io/badge/version-v3.5-emerald.svg)](CHANGELOG.md)
-[![Medium](https://img.shields.io/badge/Medium-Architecture_Deep_Dive-000000?logo=medium&logoColor=white)](https://medium.com/@nikhilfrancisgiji/inside-visionops-studio-building-a-self-hosted-mcp-native-computer-vision-workspace-with-safe-c1abae9925bb)
+[![Docker](https://img.shields.io/badge/Deploy-PyPI_%7C_Docker_%7C_Source-2496ED.svg)](docker/docker-compose.yml)
+[![Release](https://img.shields.io/badge/version-v4.1.0-emerald.svg)](CHANGELOG.md)
+[![Tests](https://img.shields.io/badge/tests-111%2F111_passing-10b981.svg)](backend/tests)
+[![Medium](https://img.shields.io/badge/Medium-Architecture_Deep_Dive-000000?logo=medium&logoColor=white)](https://medium.com/@nikhilfrancisgiji/inside-ocucycle-building-a-self-hosted-mcp-native-computer-vision-workspace-with-safe-c1abae9925bb)
 
-**OcuCycle** is a pure **Apache-2.0**, self-hosted, inference-only **End-to-End VisionOps Studio** for solo vision engineers and multi-engineer AI teams. It closes the complete computer vision data loop — from raw video ingestion, million-scale dataset cataloging, Git-style dataset versioning (**VisionVCS**), and foundation auto-labeling to live video telemetry, multi-task evaluation, Safe Deterministic RSI, edge conversion, and multimodal **SFT / RLHF / GRPO** post-training.
+**OcuCycle** is a pure **Apache-2.0**, self-hosted, inference-only **End-to-End Computer Vision Studio** for solo vision engineers and multi-engineer AI teams. It closes the complete computer vision data loop — from raw video ingestion, 1M+ SQLite WAL + embedded DuckDB cataloging, Git-style dataset versioning (**VisionVCS**), 8-format interop & multimodal Lance, WebGL 1M embeddings, and foundation auto-labeling to Maker-Checker team review queues, WebGL2 3D LiDAR inspection, live video telemetry, multi-task evaluation, Safe Deterministic RSI, edge conversion, and multimodal **SFT / RLHF / GRPO** post-training.
 
 > **Scope Boundary:** OcuCycle is strictly **data-centric and inference-only** with **zero AGPL-3.0 dependencies**. It prepares, versions, curates, auto-labels, evaluates, and exports pristine training datasets — then hands off cleanly to your external training framework (PyTorch, RF-DETR, Hugging Face, TRL, Qwen-VL, LLaMA-Factory).
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/ocucycle-overview-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/dashboard-ui.png">
+  <img alt="OcuCycle V3.5 — Isolated Projects Workspace Overview" src="docs/assets/dashboard-ui.png">
+</picture>
+
+<details>
+<summary><strong>Preview V3.5 Studios (Dataset Catalog, Git VisionVCS Diff, One-Shot Canvas & Team RBAC)</strong></summary>
+
+| Dataset Catalog (1M+ · Light / Dark) | Git-Style VisionVCS Semantic Diff |
+|---|---|
+| ![Dataset Catalog](docs/assets/ocucycle-catalog-dark.png) | ![Git VisionVCS Semantic Diff](docs/assets/ocucycle-visionvcs-diff.png) |
+| **Interactive One-Shot Exemplar Canvas** | **Self-Hosted Team Collaboration & RBAC** |
+| ![One-Shot Exemplar Canvas](docs/assets/ocucycle-oneshot-canvas.png) | ![Team RBAC Modal](docs/assets/ocucycle-team-rbac.png) |
+
+</details>
+
 ---
 
-## Official Deployment Options (V3.5)
+## Official Deployment Options (`V4.1.0`)
 
-OcuCycle V3.5 is distributed exclusively through **two clean, reliable paths** — no monolithic `.exe` or `.dmg` binaries:
+OcuCycle V4.1 ships via **three clean, reliable paths** — zero monolithic `.exe` or `.dmg` installers:
 
-1. **Docker & Docker Compose** *(Recommended for Teams & NVIDIA CUDA GPUs)* — Solo CPU, Solo NVIDIA CUDA 12.4 GPU, or **Self-Hosted Team Server** (PostgreSQL 16 + Built-In Accounts + Project RBAC).
-2. **Build & Run from Source** *(Recommended for macOS Apple Silicon MPS & Developers)* — Native Python 3.12 + React/Vite local workstation.
+1. **PyPI (`pip install ocucycle`) + 60-Second Instant Demo** *(Fastest local start)* — Includes the bundled React UI, Built-In Docs Portal, embedded DuckDB/PyArrow engine, `ocucycle demo`, 4 dataset migrators, and `OcuCycleDataset` Jupyter/PyTorch SDK.
+2. **Docker & Docker Compose** *(Recommended for Teams & NVIDIA CUDA GPUs)* — Hardened multi-arch CPU, NVIDIA CUDA 12.4 GPU, or **Self-Hosted Team Server** (PostgreSQL 16 + Built-In Accounts + Project RBAC + Cosign signatures on GHCR & Docker Hub).
+3. **Build & Run from Source** *(Recommended for macOS Apple Silicon MPS & Contributors)* — Native Python 3.12 + React/Vite local workstation.
+
+### Instant 60-Second Quickstart (PyPI)
+```bash
+pip install ocucycle                    # Or: pip install "ocucycle[ai,scale]"
+
+# Generate a self-contained demo (Catalog, 2 VisionVCS branches, Model A vs. B evals)
+ocucycle demo
+
+# Or migrate an existing FiftyOne / Roboflow / Label Studio / CVAT export in 1 command:
+ocucycle import-from roboflow ./exports/dataset.zip --project-name "My Vision Project"
+
+# Launch OcuCycle Studio UI + Built-In Docs Portal on http://127.0.0.1:8080
+OCUCYCLE_OPEN_IN_BROWSER=1 python -m visionops.desktop
+```
 
 ---
 
@@ -51,14 +85,14 @@ docker compose -f docker/docker-compose.yml --profile gpu up --build
 
 # (Optional) Pre-download open-source foundation weights into host ./models/
 docker compose -f docker/docker-compose.yml exec ocucycle-gpu \
-  visionops-download-models --models-dir /app/models --only all
+  ocucycle-download-models --models-dir /app/models --only all
 ```
 
 **Mount custom host/NAS storage paths:**
 ```bash
-VISIONOPS_INPUT_HOST=/mnt/nas/videos \
-VISIONOPS_OUTPUT_HOST=/mnt/nas/ocucycle_out \
-VISIONOPS_MODELS_HOST=/mnt/fast_ssd/models \
+OCUCYCLE_INPUT_HOST=/mnt/nas/videos \
+OCUCYCLE_OUTPUT_HOST=/mnt/nas/ocucycle_out \
+OCUCYCLE_MODELS_HOST=/mnt/fast_ssd/models \
 docker compose -f docker/docker-compose.yml --profile gpu up --build
 ```
 
@@ -70,7 +104,7 @@ When multiple computer vision engineers need to collaborate on the same projects
 
 ```bash
 cp .env.example .env
-# Set strong POSTGRES_PASSWORD and VISIONOPS_JWT_SECRET in .env
+# Set strong POSTGRES_PASSWORD and OCUCYCLE_JWT_SECRET in .env
 
 # Team Server with NVIDIA CUDA 12.4 GPU + PostgreSQL 16 + Built-In Accounts & RBAC
 docker compose -f docker/docker-compose.yml --profile team-gpu up --build
@@ -87,7 +121,7 @@ docker compose -f docker/docker-compose.yml --profile team-cpu up --build
    - **`Viewer`:** Read-only access to Dataset Catalog, Plotly telemetry dashboards, evaluation reports, and exports.
 3. **Git-Style Async Dataset Collaboration (VisionVCS):** Engineers work concurrently on isolated branches (`data/night-batch`, `labels/sam3-v2`) without overwriting each other's files, inspect **Semantic IoU Diffs**, resolve 3-way annotation conflicts in the UI, and merge cleanly to `main`.
 4. **Automatic Author & Annotator Attribution:** Every VisionVCS commit and RLHF-V Preference Arena vote automatically stamps the signed-in engineer's email — unlocking true multi-annotator **Cohen's κ** inter-annotator agreement out of the box.
-5. **Personal API Keys & Enterprise SSO:** Generate `ocu_live_...` API keys in the **Team** modal for headless `vision` CLI / Python SDK automation, or set `VISIONOPS_AUTH_MODE=proxy` behind Cloudflare Access, Authelia, Authentik, or corporate OIDC proxies.
+5. **Personal API Keys & Enterprise SSO:** Generate `ocu_live_...` API keys in the **Team** modal for headless `vision` CLI / Python SDK automation, or set `OCUCYCLE_AUTH_MODE=proxy` behind Cloudflare Access, Authelia, Authentik, or corporate OIDC proxies.
 6. **Docker-Safe Server Folder Browser:** Every **Browse** button inside Docker automatically opens a secure, server-scoped in-browser directory picker so remote teammates can browse mounted NAS/project folders without needing local OS dialogs.
 
 ---
@@ -110,10 +144,10 @@ npm --prefix frontend ci
 npm --prefix frontend run build
 
 # 3. (Optional) Download open-source foundation model weights into ./models/
-visionops-download-models --only all
+ocucycle-download-models --only all
 
 # 4. Launch OcuCycle Studio (API + Durable Worker + React UI + Docs Portal)
-VISIONOPS_OPEN_IN_BROWSER=1 python -m visionops.desktop
+OCUCYCLE_OPEN_IN_BROWSER=1 python -m visionops.desktop
 ```
 
 Or run the API server and worker separately in two terminals (ideal for development or Team mode from source):
@@ -129,22 +163,38 @@ Open **http://127.0.0.1:8080** (built-in unified Documentation Portal at **http:
 
 ---
 
-## Key Capabilities (`V3.5`)
+## Key Capabilities (`V4.1.0`)
 
 | Module | What It Does |
-|---|---|
-| **Isolated Projects & Team RBAC** | Dedicated root folder per project, strict media/job/run isolation, opt-in local Accounts/JWT/API-Keys or Proxy SSO, and `Admin` / `Editor` / `Viewer` project permissions. |
-| **Dataset Catalog (1M+)** | SQLite WAL / PostgreSQL streaming media indexer with O(1) keyset pagination (`0.34 ms` @ 1M rows), lazy thumbnails, 720p video proxies, Zero-Copy S3/MinIO Virtual Mounts, and chunked batch transforms. |
-| **Dataset & Pipeline Versioning (VCS)** | Independent Train/Val/Test split versioning, composite snapshots, immutable Pipeline DAG versioning with 1-click rollback, **Git-Style VisionVCS** (CAS commits, branches, tags, COCO round-trip, Semantic IoU Diff, 3-way conflict resolution), and **Multi-Camera Synchronized Episodes**. |
-| **Embeddings & One-Shot Labeling (VLM)** | 2D PCA semantic cluster map, cosine similarity search, cross-split leakage matrix, and 3-stage **SAM Visual Exemplar Proposer → BYOM VLM Judge → RF-DETR/YOLO Student** pipeline. |
-| **Curation, Shards & Post-Training** | Content-addressed blob store (`ingest`/`fsck`/`gc`), sequential **WebDataset `.tar`** + Parquet/SQLite sharding (`1,745 MB/s`), motion-gated keyframes, SemDeDup coresets, deterministic **PII face/plate redaction** with SHA-256 receipts, weighted mixtures, **Multimodal SFT Packager & Hygiene Gate** (Qwen-VL/ShareGPT/LLaVA), **Blind Elo RLHF-V Arena** (TRL DPO/KTO/RM), **Verifiable RLVR / GRPO** builder, and Polars/FAISS/Ray scale accelerators. |
-| **Video & Image Studios** | Multi-video batch extraction (Every Nth or Target FPS, single-folder merge, fast JPG/PNG/WebP), synchronized **Side-by-Side Video Compare & Hard-Frame Extractor** with customizable failure classes, unbounded scrollable Image Grid with Prev/Next preview, and inverse-coordinate provenance transforms. |
-| **Dataset & QC** | Anti-leakage source-grouped splits, Laplacian Blur QC, **Dataset Doctor** (CSV/JSON/XML export), Visual Similarity Search (CSV/JSON/Folder export), and SQL Metadata Export. |
-| **Auto Segment, Depth & Detect** | **SAM 2 / SAM 3 / DINOv3+SAM 2** polygon segmentation, **Depth Anything V2 (Relative & Metric)** 16-bit depth + 5 colormaps, and **Grounding DINO / RT-DETR-Large** bounding-box detection across Images or Videos with Save-Frames toggle and COCO/YOLO/Label Studio exports. |
-| **Live Inference & Metrics** | Run custom checkpoints (`.pt`, `.onnx`, `.torchscript`, `.tflite`, `.mlpackage`, HF Depth) + YAML class maps across 7 vision tasks with visual overlays, run history, interactive **Plotly** latency/FPS/confidence dashboards, and zero silent fallback. |
-| **Model Evaluation & Safe RSI** | Multi-task evaluation across **Object Detection (TIDE + Safe Deterministic RSI)**, **Segmentation (mIoU/Dice)**, **Depth (AbsRel/RMSE/SILog/δ1–3)**, **Classification (Top-1/5, Macro-F1, Confusion Matrix)**, and **Post-Training Audits** (Label Noise, Slice Regression Matrix, Temporal Video Flicker, FP32 vs. INT8 Quantization Parity). |
-| **Conversion Studio** | Upfront conversion compatibility matrix for PyTorch / ONNX → ONNX / TorchScript / CoreML / TFLite / TensorRT plans with FP32/FP16/INT8 precision and automatic **ONNX Runtime** parity verification. |
-| **Agent, MCP & Integrations** | Native MCP tool server (`/api/v1/mcp/manifest`), 5 LLM providers (Ollama, vLLM, OpenAI, Gemini, Anthropic) with mandatory human dry-run approval gate, plus S3/MinIO, Label Studio push, MLflow sync, and SQL exports. |
+| :--- | :--- |
+| **Isolated Projects, Team RBAC & Audit Log** | Dedicated root folder per project (with move/copy/switch relocation), opt-in local Accounts/HS256 JWT/API-Keys or Proxy SSO (`Admin` / `Editor` / `Viewer`), and cryptographic SHA-256 hash-chained `SecurityAuditLog`. |
+| **Dataset Catalog (1M+) & Embedded DuckDB** | SQLite WAL / PostgreSQL streaming media indexer (`77,641 rows/s` 1M ingest, `0.45 ms` keyset paging @ 1M rows, `187.3 MB` peak RSS), live `< 10 ms` DuckDB cross-filtering histograms, Natural-Language-to-SQL slice bar, GT vs. Model A/B box overlays + clickable TP/FP/FN drill-down, automated Brain quality scoring (Uniqueness, Hardness, Mistakenness), bounded LRU thumbnail/720p proxy cache, and Zero-Copy S3/MinIO/NAS Virtual Mounts. |
+| **Dataset & Pipeline Versioning (VisionVCS)** | Independent Train/Val/Test split versioning, composite snapshots, immutable Pipeline DAG versioning with 1-click rollback, **Git-Style VisionVCS** (`3.62 ms` CAS commit, `0.94 ms` Hungarian IoU Semantic Diff, 3-way conflict resolution), and **Multi-Camera Synchronized Episodes** with interactive synchronized multi-cam scrubber. |
+| **8-Format Interop, Lance & Cloud `httpfs`** | Round-trip tested importers/exporters for **Pascal VOC, CVAT XML, Cityscapes, TFRecords, OBB (Rotated Boxes), 2D Keypoints/Pose, Semantic Masks, & HF Parquet**, unified multimodal **Lance** export, zero-copy **DuckDB `httpfs`** querying over remote S3/R2/GCS/HTTPS Parquet, and Hugging Face Hub push/pull. |
+| **WebGL 1M Embeddings, Text/Patch Search & One-Shot** | GPU-accelerated Canvas/WebGL UMAP/t-SNE/PCA explorer (zero 100-class cap) with freehand lasso → tag/branch/export, zero-shot CLIP/SigLIP text-to-image & object-crop similarity, cross-split leakage matrix, and 3-stage **SAM Exemplar Proposer → BYOM VLM Judge → RF-DETR/YOLO** pipeline. |
+| **Team Review Queues, External Training & Plugins** | Native Maker-Checker QA (`needs_review → approved / changes_requested`), threaded box comments, undo/redo, multi-reviewer **Cohen's κ** consensus, 8 external training dispatchers (CLI, Docker, Slurm, Modal, RunPod, SkyPilot, K8s, GH Actions) with auto prediction ingestion, and sandboxed `@ocucycle_operator` Python-only plugins (zero React required). |
+| **Curation, Shards & Post-Training (SFT/RLHF/GRPO)** | Content-addressed blob store (`415.5 MB/s` SHA-256), sequential **WebDataset `.tar`** sharding (`1,659 MB/s` crash-resumable stream), motion-gated keyframes, SemDeDup coresets, deterministic **PII face/plate redaction** + SHA-256 receipts, weighted mixtures, **Multimodal SFT Packager & Hygiene Gate** (Qwen-VL/ShareGPT/LLaVA), **Blind Elo RLHF-V Arena** (TRL DPO/KTO/RM), **Verifiable RLVR / GRPO**, and Polars/FAISS/Ray scale accelerators. |
+| **Experimental 3D Spatial & Ray Compute** | Instanced **WebGL2 3D Viewer** for LiDAR point clouds (`.pcd`, `.ply`, `.las`), 3D oriented cuboids, camera frustums, and BEV projections; bounded-RAM **MCAP / ROS2 / nuScenes** ring-buffer streaming; and multi-node **Ray Cluster** distributed job pools. |
+| **AI Studios, Live Telemetry, Eval & Conversion** | **SAM 2 / SAM 3 / DINOv3+SAM 2**, **Depth Anything V2 (Relative & Metric)**, **Grounding DINO / RT-DETR**, 7-task Live Inference with Plotly telemetry, Multi-Task Evaluation (**TIDE + Safe RSI**, mIoU/Dice, Depth AbsRel/RMSE/δ1–3, Classification F1, Label Noise, Slice Regression, Flicker, Quantization Parity), ONNX/TorchScript/CoreML/TFLite conversion + ORT parity, and approval-gated **MCP Agent** + S3/Label Studio/MLflow/SQL integrations. |
+
+---
+
+## Verified Real-Hardware Benchmarks (Apple M5 Pro · `2026-12-28`)
+
+Measured directly on **Apple M5 Pro** (`Darwin 25.5.0 arm64` · 15 CPU cores · Python `3.12.13`) via `ocucycle benchmark --profile standard` and `scripts/soak_1m_benchmark.py`:
+
+| Suite | Workload | Scale | Measured Result | Gate |
+| :--- | :--- | :--- | :--- | :--- |
+| **1M Soak** | Catalog Bulk Ingest (`SQLite WAL`, 25k chunks) | 1,000,000 rows | **77,641.1 rows/s** (`12.88 s`) | PASS |
+| **1M Soak** | O(1) Keyset Cursor Pagination @ 1M Rows | 25 deep pages | **p50 `0.449 ms`** · **p95 `0.833 ms`** | PASS |
+| **1M Soak** | Concurrent Multi-Thread Writers & `SIGKILL` Recovery | 4 threads / child kill | `0.023 s` (`0` lock errs) · reclaimed & completed (`1.441 s`) | PASS |
+| **1M Soak** | Peak Process Memory (RSS) @ 1M Rows | Full 1M-row soak | **`187.3 MB`** (`< 1,024 MB`) | PASS |
+| **Standard** | Crash-Resumable WebDataset `.tar` Stream (`F051`) | 250 samples / 28 shards | **`1,658.67 MB/s`** (`15,545.7 samples/s`) | PASS |
+| **Standard** | CAS Blob Ingestion (`sha256` / `blake2b`) | 250 imgs (`26.67 MB`) | **`415.48 MB/s`** / **`352.37 MB/s`** | PASS |
+| **Standard** | Git VisionVCS Atomic Commit & Semantic IoU Diff | 250 samples | Commit **`3.62 ms`** · Diff **`0.94 ms`** | PASS |
+| **Standard** | Polars Metadata Pre-Filter (`F010`) | 100,000 rows (`71,083` kept) | **`28,047.3 rows/s`** (`35.7 MB` py peak) | PASS |
+| **Standard** | ANN Cosine Deduplication (`numpy_chunked_blas`) | 2,000 × 128-d vectors | **`204,081.6 vecs/s`** (`9.8 ms`, 200 clusters) | PASS |
+| **Standard** | Peak Process Memory (Full 8-Engine Standard Suite) | All stages (`8.375 s`) | **`393.45 MB`** (`< 1,024 MB`) | PASS |
 
 ---
 
@@ -168,10 +218,10 @@ vision eval parity --fp32 fp32.json --quant int8.json --gt gt.json --max-f1-drop
 ```
 
 ```python
-from visionops.sdk import VisionOps
+from ocucycle import OcuCycle
 
 # Works locally or against a Team Server using a Personal API Key (ocu_live_...)
-with VisionOps("http://127.0.0.1:8080", api_key="ocu_live_...") as client:
+with OcuCycle("http://127.0.0.1:8080", api_key="ocu_live_...") as client:
     videos = client.video.list_sources()
     job = client.video.extract_frames([videos[0]["relative_path"]], "frames_01", mode="fps", target_fps=2.0)
     print(job.wait())
@@ -185,23 +235,48 @@ Copy `.env.example` to `.env` to configure storage, database, or Team mode:
 
 | Variable | Default | Description |
 |---|---|---|
-| `VISIONOPS_HOST` / `VISIONOPS_PORT` | `127.0.0.1` / `8080` | Server bind interface and port (`0.0.0.0` inside Docker) |
-| `VISIONOPS_SERVER_MODE` | `local` | `local`, `docker`, or `team` (auto-switches Browse to Docker-safe in-browser picker) |
-| `VISIONOPS_AUTH_MODE` | `off` | `off` (single-user), `local` (built-in accounts + JWT + API keys + RBAC), or `proxy` (SSO headers) |
-| `VISIONOPS_JWT_SECRET` | *(auto-generated)* | Secret for HS256 session tokens (set explicitly in production Team Docker deployments) |
-| `VISIONOPS_DATABASE_URL` | *(SQLite WAL)* | Optional PostgreSQL URL (`postgresql+psycopg://...`) — enabled automatically in `team-*` Docker profiles |
-| `VISIONOPS_INPUT_ROOT` / `OUTPUT_ROOT` | `./data/input` / `./data/output` | Approved media storage roots (or mounted NAS/NFS host volumes) |
-| `VISIONOPS_MODELS_DIR` | `./models` | Directory for downloaded foundation weights and uploaded checkpoints |
+| `OCUCYCLE_HOST` / `OCUCYCLE_PORT` | `127.0.0.1` / `8080` | Server bind interface and port (`0.0.0.0` inside Docker) |
+| `OCUCYCLE_SERVER_MODE` | `local` | `local`, `docker`, or `team` (auto-switches Browse to Docker-safe in-browser picker) |
+| `OCUCYCLE_AUTH_MODE` | `off` | `off` (single-user), `local` (built-in accounts + JWT + API keys + RBAC), or `proxy` (SSO headers) |
+| `OCUCYCLE_JWT_SECRET` | *(auto-generated)* | Secret for HS256 session tokens (set explicitly in production Team Docker deployments) |
+| `OCUCYCLE_DATABASE_URL` | *(SQLite WAL)* | Optional PostgreSQL URL (`postgresql+psycopg://...`) — enabled automatically in `team-*` Docker profiles |
+| `OCUCYCLE_INPUT_ROOT` / `OUTPUT_ROOT` | `./data/input` / `./data/output` | Approved media storage roots (or mounted NAS/NFS host volumes) |
+| `OCUCYCLE_MODELS_DIR` | `./models` | Directory for downloaded foundation weights and uploaded checkpoints |
 | `HF_TOKEN` | *(unset)* | Optional Hugging Face token for gated models (`SAM 3`, `DINOv3`) |
 
 ---
 
-## Documentation & Deep Dives
+## Verify Container Signatures, Provenance & Checksums
 
-- **Built-In Unified Docs Portal:** Open [website/docs.html](website/docs.html) locally or visit `/docs-portal/docs.html` on any running OcuCycle server (22 complete product + API/SDK/CLI guides with `⌘K` search).
-- **Medium Architecture Deep Dive:** [Inside VisionOps Studio: Building a Self-Hosted, MCP-Native Computer Vision Workspace with Safe Recursive Self-Improvement](https://medium.com/@nikhilfrancisgiji/inside-visionops-studio-building-a-self-hosted-mcp-native-computer-vision-workspace-with-safe-c1abae9925bb)
-- **Markdown Guides:** [Getting Started](docs/getting-started.md) · [Workflows Guide](docs/workflows.md) · [Python SDK](docs/sdk.md) · [REST API & CLI](docs/api-and-cli.md) · [Architecture Deep Dive](docs/ARCHITECTURE_AND_DEEP_DIVE.md)
-- **Governance & Specs:** [SECURITY.md](SECURITY.md) · [THREAT_MODEL.md](THREAT_MODEL.md) · [CONTRIBUTING.md](CONTRIBUTING.md) · [CHANGELOG.md](CHANGELOG.md)
+Published OcuCycle container images on **GHCR** (`ghcr.io/nikhilgiji/ocucycle`) and **Docker Hub** (`docker.io/<user>/ocucycle`) are built once from digest-pinned base images, attach CycloneDX/SPDX SBOM + SLSA build provenance attestations, and are signed keyless via **Sigstore Cosign (OIDC)**:
+
+```bash
+# 1. Verify immutable Cosign OIDC signature (GHCR)
+cosign verify ghcr.io/nikhilgiji/ocucycle:v4.1.0-cpu \
+  --certificate-identity-regexp="^https://github.com/nikhilgiji/OcuCycle/.github/workflows/docker-release.yml@" \
+  --certificate-oidc-issuer="https://token.actions.githubusercontent.com"
+
+# 2. Verify SLSA provenance / SBOM attestations via Docker Buildx
+docker buildx imagetools inspect ghcr.io/nikhilgiji/ocucycle:v4.1.0-cpu --format "{{json .Provenance}}"
+
+# 3. Verify downloaded foundation model SHA-256 checksums & tamper-evident security audit log
+ocucycle-download-models --models-dir ./models --checksums ./SHA256SUMS
+ocucycle security verify-audit
+```
+
+---
+
+## Two Complementary Documentation Portals
+
+OcuCycle ships **two purpose-built documentation portals** so both hands-on visual learners and API/SDK integrators get exactly what they need:
+
+1. **Interactive Product, Architecture & Examples Guide ([website/docs.html](website/docs.html) · `/docs-portal/docs.html`):**
+   - **32 deeply explained guides** with `⌘K` instant search — every Studio and V4.1 feature explained in plain language (*what it is & why it exists*), *backend architecture under the hood*, *step-by-step UI/CLI instructions*, and *complete worked real-world examples*.
+2. **Technical Developer Reference ([Read the Docs](https://ocucycle.readthedocs.io/en/latest/) · `docs/`):**
+   - Rigorous developer specifications for the **Python SDK** ([`docs/sdk.md`](docs/sdk.md): `OcuCycle`, `AsyncOcuCycle`, `OcuCycleDataset`, `OcuCycleView`, `@ocucycle_operator`), all **248 REST API endpoints & 45+ CLI commands** ([`docs/api-and-cli.md`](docs/api-and-cli.md)), **Security, RBAC & Operations** ([`docs/security-and-ops.md`](docs/security-and-ops.md)), and live **OpenAPI / Swagger** at `/docs`.
+
+- **Medium Architecture Deep Dive:** [Inside OcuCycle: Building a Self-Hosted, MCP-Native Computer Vision Workspace with Safe Recursive Self-Improvement](https://medium.com/@nikhilfrancisgiji/inside-ocucycle-building-a-self-hosted-mcp-native-computer-vision-workspace-with-safe-c1abae9925bb)
+- **Governance & Specs:** [SECURITY.md](SECURITY.md) · [THREAT_MODEL.md](THREAT_MODEL.md) · [CONTRIBUTING.md](CONTRIBUTING.md) · [CHANGELOG.md](CHANGELOG.md) · [NOTICE](NOTICE)
 
 ---
 
@@ -221,4 +296,4 @@ OcuCycle integrates open-source foundation models for inference-only auto-labeli
 
 ## License
 
-Licensed under the [Apache License 2.0](LICENSE).
+Licensed under the [Apache License 2.0](LICENSE). See [NOTICE](NOTICE) for third-party permissive runtime attributions and upstream optional model weight licenses.

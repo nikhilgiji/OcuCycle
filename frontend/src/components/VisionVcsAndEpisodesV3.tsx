@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Camera,
@@ -13,6 +13,7 @@ import {
   Tag,
 } from 'lucide-react';
 import { api } from '../api';
+import { MultiCamScrubber } from './MultiCamScrubber';
 
 interface VisionVcsAndEpisodesProps {
   mode: 'vcs' | 'episodes';
@@ -86,6 +87,9 @@ export function VisionVcsAndEpisodesV3({ mode, projectId, onError }: VisionVcsAn
   const [epCamerasJson, setEpCamerasJson] = useState(SAMPLE_EPISODE_CAMERAS);
   const [epSplitRes, setEpSplitRes] = useState<any | null>(null);
 
+  const onErrorRef = useRef(onError);
+  onErrorRef.current = onError;
+
   const loadVcs = useCallback(async () => {
     try {
       const [st, lg, tg] = await Promise.all([
@@ -97,18 +101,18 @@ export function VisionVcsAndEpisodesV3({ mode, projectId, onError }: VisionVcsAn
       setCommits(lg.items);
       setTags(tg.items);
     } catch (e) {
-      onError?.(`VisionVCS refresh failed: ${String(e)}`);
+      onErrorRef.current?.(`VisionVCS refresh failed: ${String(e)}`);
     }
-  }, [projectId, onError]);
+  }, [projectId]);
 
   const loadEpisodes = useCallback(async () => {
     try {
       const res = await api.v3EpisodesList(projectId);
       setEpisodes(res.items);
     } catch (e) {
-      onError?.(`Episodes refresh failed: ${String(e)}`);
+      onErrorRef.current?.(`Episodes refresh failed: ${String(e)}`);
     }
-  }, [projectId, onError]);
+  }, [projectId]);
 
   useEffect(() => {
     setNotice(null);
@@ -124,7 +128,8 @@ export function VisionVcsAndEpisodesV3({ mode, projectId, onError }: VisionVcsAn
 
   if (mode === 'episodes') {
     return (
-      <div className="space-y-4">
+      <div className="space-y-5">
+        <MultiCamScrubber projectId={projectId} onError={onError} />
         {notice && (
           <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-medium text-emerald-800">
             <CheckCircle2 className="h-4 w-4 shrink-0" />
@@ -628,9 +633,35 @@ export function VisionVcsAndEpisodesV3({ mode, projectId, onError }: VisionVcsAn
                 Compute Semantic Diff
               </button>
               {diffRes && (
-                <pre className="max-h-36 overflow-auto rounded-lg bg-slate-950 p-2.5 font-mono text-[10px] text-emerald-200">
-                  {JSON.stringify(diffRes.summary, null, 2)}
-                </pre>
+                <div className="space-y-2 pt-1">
+                  <div className="flex flex-wrap gap-1.5 text-[10px] font-semibold">
+                    <span className="rounded bg-emerald-50 px-2 py-0.5 text-emerald-700 ring-1 ring-emerald-200">
+                      +{diffRes.summary?.added ?? 0} added
+                    </span>
+                    <span className="rounded bg-indigo-50 px-2 py-0.5 text-indigo-700 ring-1 ring-indigo-200">
+                      Δ {diffRes.summary?.annotation_changed ?? 0} annotations
+                    </span>
+                    <span className="rounded bg-amber-50 px-2 py-0.5 text-amber-700 ring-1 ring-amber-200">
+                      Ontology +{diffRes.summary?.ontology_changed ?? 0}
+                    </span>
+                  </div>
+                  <pre className="max-h-36 overflow-auto rounded-lg bg-slate-950 p-2.5 font-mono text-[10px] text-emerald-200">
+                    {JSON.stringify(
+                      {
+                        summary: diffRes.summary,
+                        annotation_iou_matches: (diffRes.annotation_changed ?? []).slice(0, 2).map((a: any) => ({
+                          sample: a.sample_id,
+                          modified: (a.modified ?? []).map((m: any) => ({
+                            class: m.new_class,
+                            iou: Number(m.iou).toFixed(3),
+                          })),
+                        })),
+                      },
+                      null,
+                      2
+                    )}
+                  </pre>
+                </div>
               )}
             </section>
 

@@ -1,4 +1,10 @@
-# OcuCycle V3.5 — Official Docker Compose (Solo CPU, Solo NVIDIA GPU, & Shared Team Server)
+# OcuCycle V4.1 — Hardened Official Docker Compose (Solo CPU, Solo NVIDIA GPU, & Shared Team Server)
+#
+# Security Defaults:
+#   - Localhost-only port binding by default (127.0.0.1:8080:8080)
+#   - Non-root user, cap_drop: [ALL], no-new-privileges, read_only rootfs + tmpfs /tmp
+#   - Memory & PID limits to prevent ML OOM/fork-bomb exhaustion
+#   - Isolated internal backend network (ocucycle_backend, internal: true) for PostgreSQL 16
 #
 # Single-User Local Docker:
 #   CPU:        docker compose -f docker/docker-compose.yml --profile cpu up --build
@@ -17,21 +23,32 @@ services:
     build:
       context: ..
       dockerfile: docker/Dockerfile.cpu
-    image: ocucycle:v3.5-cpu
+    image: ocucycle:v4.1-cpu
     container_name: ocucycle-cpu
     ports:
-      - "${VISIONOPS_PORT:-8080}:8080"
+      - "${OCUCYCLE_BIND_IP:-127.0.0.1}:${OCUCYCLE_PORT:-8080}:8080"
     environment:
-      VISIONOPS_HOST: "0.0.0.0"
-      VISIONOPS_PORT: "8080"
-      VISIONOPS_SERVER_MODE: "docker"
-      VISIONOPS_AUTH_MODE: "${VISIONOPS_AUTH_MODE:-off}"
+      OCUCYCLE_HOST: "0.0.0.0"
+      OCUCYCLE_PORT: "8080"
+      OCUCYCLE_SERVER_MODE: "docker"
+      OCUCYCLE_AUTH_MODE: "${OCUCYCLE_AUTH_MODE:-off}"
       HF_TOKEN: "${HF_TOKEN:-}"
     volumes:
-      - ${VISIONOPS_INPUT_HOST:-../data/input}:/app/data/input
-      - ${VISIONOPS_OUTPUT_HOST:-../data/output}:/app/data/output
-      - ${VISIONOPS_MODELS_HOST:-../models}:/app/models
-      - ${VISIONOPS_STATE_HOST:-../var/state}:/app/var/state
+      - ${OCUCYCLE_INPUT_HOST:-../data/input}:/app/data/input
+      - ${OCUCYCLE_OUTPUT_HOST:-../data/output}:/app/data/output
+      - ${OCUCYCLE_MODELS_HOST:-../models}:/app/models
+      - ${OCUCYCLE_STATE_HOST:-../var/state}:/app/var/state
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=512m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: "${OCUCYCLE_MEM_LIMIT:-8g}"
+    pids_limit: 256
+    networks:
+      - ocucycle_edge
     restart: unless-stopped
 
   ocucycle-gpu:
@@ -39,23 +56,34 @@ services:
     build:
       context: ..
       dockerfile: docker/Dockerfile.gpu
-    image: ocucycle:v3.5-gpu
+    image: ocucycle:v4.1-gpu
     container_name: ocucycle-gpu
     ports:
-      - "${VISIONOPS_PORT:-8080}:8080"
+      - "${OCUCYCLE_BIND_IP:-127.0.0.1}:${OCUCYCLE_PORT:-8080}:8080"
     environment:
-      VISIONOPS_HOST: "0.0.0.0"
-      VISIONOPS_PORT: "8080"
-      VISIONOPS_SERVER_MODE: "docker"
-      VISIONOPS_AUTH_MODE: "${VISIONOPS_AUTH_MODE:-off}"
+      OCUCYCLE_HOST: "0.0.0.0"
+      OCUCYCLE_PORT: "8080"
+      OCUCYCLE_SERVER_MODE: "docker"
+      OCUCYCLE_AUTH_MODE: "${OCUCYCLE_AUTH_MODE:-off}"
       NVIDIA_VISIBLE_DEVICES: "all"
       NVIDIA_DRIVER_CAPABILITIES: "compute,utility,video"
       HF_TOKEN: "${HF_TOKEN:-}"
     volumes:
-      - ${VISIONOPS_INPUT_HOST:-../data/input}:/app/data/input
-      - ${VISIONOPS_OUTPUT_HOST:-../data/output}:/app/data/output
-      - ${VISIONOPS_MODELS_HOST:-../models}:/app/models
-      - ${VISIONOPS_STATE_HOST:-../var/state}:/app/var/state
+      - ${OCUCYCLE_INPUT_HOST:-../data/input}:/app/data/input
+      - ${OCUCYCLE_OUTPUT_HOST:-../data/output}:/app/data/output
+      - ${OCUCYCLE_MODELS_HOST:-../models}:/app/models
+      - ${OCUCYCLE_STATE_HOST:-../var/state}:/app/var/state
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=1g
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: "${OCUCYCLE_GPU_MEM_LIMIT:-16g}"
+    pids_limit: 512
+    networks:
+      - ocucycle_edge
     deploy:
       resources:
         reservations:
@@ -70,14 +98,32 @@ services:
   # ---------------------------------------------------------------------------
   postgres:
     profiles: ["team-cpu", "team-gpu"]
-    image: postgres:16-alpine
+    image: postgres:16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
     container_name: ocucycle-postgres
     environment:
       POSTGRES_DB: "${POSTGRES_DB:-ocucycle}"
       POSTGRES_USER: "${POSTGRES_USER:-ocucycle}"
-      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:-ocucycle_change_me}"
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?Set a strong POSTGRES_PASSWORD in .env}"
     volumes:
       - ocucycle_pgdata:/var/lib/postgresql/data
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=256m
+      - /var/run/postgresql:rw,noexec,nosuid,size=64m
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - FOWNER
+      - SETGID
+      - SETUID
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: "${POSTGRES_MEM_LIMIT:-2g}"
+    pids_limit: 128
+    networks:
+      - ocucycle_backend
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-ocucycle} -d ${POSTGRES_DB:-ocucycle}"]
       interval: 5s
@@ -93,23 +139,35 @@ services:
     build:
       context: ..
       dockerfile: docker/Dockerfile.cpu
-    image: ocucycle:v3.5-cpu
+    image: ocucycle:v4.1-cpu
     container_name: ocucycle-team-cpu
     ports:
-      - "${VISIONOPS_PORT:-8080}:8080"
+      - "${OCUCYCLE_BIND_IP:-127.0.0.1}:${OCUCYCLE_PORT:-8080}:8080"
     environment:
-      VISIONOPS_HOST: "0.0.0.0"
-      VISIONOPS_PORT: "8080"
-      VISIONOPS_SERVER_MODE: "team"
-      VISIONOPS_AUTH_MODE: "${VISIONOPS_AUTH_MODE:-local}"
-      VISIONOPS_JWT_SECRET: "${VISIONOPS_JWT_SECRET:-}"
-      VISIONOPS_DATABASE_URL: "postgresql+psycopg://${POSTGRES_USER:-ocucycle}:${POSTGRES_PASSWORD:-ocucycle_change_me}@postgres:5432/${POSTGRES_DB:-ocucycle}"
+      OCUCYCLE_HOST: "0.0.0.0"
+      OCUCYCLE_PORT: "8080"
+      OCUCYCLE_SERVER_MODE: "team"
+      OCUCYCLE_AUTH_MODE: "${OCUCYCLE_AUTH_MODE:-local}"
+      OCUCYCLE_JWT_SECRET: "${OCUCYCLE_JWT_SECRET:-}"
+      OCUCYCLE_DATABASE_URL: "postgresql+psycopg://${POSTGRES_USER:-ocucycle}:${POSTGRES_PASSWORD:?Set a strong POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-ocucycle}"
       HF_TOKEN: "${HF_TOKEN:-}"
     volumes:
-      - ${VISIONOPS_INPUT_HOST:-../data/input}:/app/data/input
-      - ${VISIONOPS_OUTPUT_HOST:-../data/output}:/app/data/output
-      - ${VISIONOPS_MODELS_HOST:-../models}:/app/models
-      - ${VISIONOPS_STATE_HOST:-../var/state}:/app/var/state
+      - ${OCUCYCLE_INPUT_HOST:-../data/input}:/app/data/input
+      - ${OCUCYCLE_OUTPUT_HOST:-../data/output}:/app/data/output
+      - ${OCUCYCLE_MODELS_HOST:-../models}:/app/models
+      - ${OCUCYCLE_STATE_HOST:-../var/state}:/app/var/state
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=512m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: "${OCUCYCLE_MEM_LIMIT:-8g}"
+    pids_limit: 256
+    networks:
+      - ocucycle_edge
+      - ocucycle_backend
     restart: unless-stopped
 
   ocucycle-team-gpu:
@@ -120,25 +178,37 @@ services:
     build:
       context: ..
       dockerfile: docker/Dockerfile.gpu
-    image: ocucycle:v3.5-gpu
+    image: ocucycle:v4.1-gpu
     container_name: ocucycle-team-gpu
     ports:
-      - "${VISIONOPS_PORT:-8080}:8080"
+      - "${OCUCYCLE_BIND_IP:-127.0.0.1}:${OCUCYCLE_PORT:-8080}:8080"
     environment:
-      VISIONOPS_HOST: "0.0.0.0"
-      VISIONOPS_PORT: "8080"
-      VISIONOPS_SERVER_MODE: "team"
-      VISIONOPS_AUTH_MODE: "${VISIONOPS_AUTH_MODE:-local}"
-      VISIONOPS_JWT_SECRET: "${VISIONOPS_JWT_SECRET:-}"
-      VISIONOPS_DATABASE_URL: "postgresql+psycopg://${POSTGRES_USER:-ocucycle}:${POSTGRES_PASSWORD:-ocucycle_change_me}@postgres:5432/${POSTGRES_DB:-ocucycle}"
+      OCUCYCLE_HOST: "0.0.0.0"
+      OCUCYCLE_PORT: "8080"
+      OCUCYCLE_SERVER_MODE: "team"
+      OCUCYCLE_AUTH_MODE: "${OCUCYCLE_AUTH_MODE:-local}"
+      OCUCYCLE_JWT_SECRET: "${OCUCYCLE_JWT_SECRET:-}"
+      OCUCYCLE_DATABASE_URL: "postgresql+psycopg://${POSTGRES_USER:-ocucycle}:${POSTGRES_PASSWORD:?Set a strong POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-ocucycle}"
       NVIDIA_VISIBLE_DEVICES: "all"
       NVIDIA_DRIVER_CAPABILITIES: "compute,utility,video"
       HF_TOKEN: "${HF_TOKEN:-}"
     volumes:
-      - ${VISIONOPS_INPUT_HOST:-../data/input}:/app/data/input
-      - ${VISIONOPS_OUTPUT_HOST:-../data/output}:/app/data/output
-      - ${VISIONOPS_MODELS_HOST:-../models}:/app/models
-      - ${VISIONOPS_STATE_HOST:-../var/state}:/app/var/state
+      - ${OCUCYCLE_INPUT_HOST:-../data/input}:/app/data/input
+      - ${OCUCYCLE_OUTPUT_HOST:-../data/output}:/app/data/output
+      - ${OCUCYCLE_MODELS_HOST:-../models}:/app/models
+      - ${OCUCYCLE_STATE_HOST:-../var/state}:/app/var/state
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=1g
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: "${OCUCYCLE_GPU_MEM_LIMIT:-16g}"
+    pids_limit: 512
+    networks:
+      - ocucycle_edge
+      - ocucycle_backend
     deploy:
       resources:
         reservations:
@@ -147,6 +217,13 @@ services:
               count: all
               capabilities: [gpu]
     restart: unless-stopped
+
+networks:
+  ocucycle_edge:
+    driver: bridge
+  ocucycle_backend:
+    driver: bridge
+    internal: true
 
 volumes:
   ocucycle_pgdata:
