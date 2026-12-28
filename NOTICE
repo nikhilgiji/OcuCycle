@@ -1,0 +1,52 @@
+OcuCycle
+Copyright 2024–2026 Nikhil Giji and OcuCycle Contributors
+
+This product includes software developed as part of the OcuCycle project
+(https://github.com/nikhilgiji/OcuCycle), licensed under the Apache License,
+Version 2.0 (see the LICENSE file in the root directory).
+
+===============================================================================
+1. Pure Apache-2.0 Source Code & Permissive Runtime Dependencies
+===============================================================================
+OcuCycle's source code, React UI, FastAPI control plane, Git-style VisionVCS,
+million-scale media catalog, curation engines, evaluation suites, and Docker
+images are distributed strictly under the Apache License 2.0 with ZERO AGPL-3.0
+or restrictive copyleft runtime dependencies.
+
+Core & optional runtime dependencies are permissively licensed:
+- FastAPI, Uvicorn, Starlette, Pydantic, SQLAlchemy, httpx, Pillow, PyYAML
+  (MIT / BSD)
+- React, TypeScript, Vite, Tailwind CSS, Lucide Icons (MIT / ISC)
+- PyTorch & TorchVision (BSD-3-Clause)
+- Hugging Face Transformers, Safetensors & Hugging Face Hub (Apache-2.0)
+- ONNX (Apache-2.0) & ONNX Runtime (MIT)
+- OpenCV (Apache-2.0)
+- Polars (MIT), DuckDB (MIT), FAISS (MIT), BLAKE3 (Apache-2.0 / CC0),
+  OpenCLIP (MIT), aiohttp (Apache-2.0), Ray Data (Apache-2.0)
+- FFmpeg / FFprobe invoked as external CLI binaries via subprocess (not linked)
+
+===============================================================================
+2. Optional Upstream Model Weights (Not Bundled in Git or Docker Images)
+===============================================================================
+NO model weights are distributed in this Git repository or in OcuCycle Docker
+images. Users who run `ocucycle-download-models` or manually place checkpoints
+into `./models/` download them directly from upstream repositories subject to
+each model's respective upstream license:
+
+- SAM 2 (Hiera Large) — facebook/sam2-hiera-large
+  License: Apache-2.0 (Meta AI)
+- Grounding DINO (Tiny) — IDEA-Research/grounding-dino-tiny
+  License: Apache-2.0 (IDEA Research)
+- RT-DETR (R50VD) — PekingU/rtdetr_r50vd
+  License: Apache-2.0 (Baidu / Peking University)
+- Depth Anything V2 (Small Relative) — depth-anything/Depth-Anything-V2-Small-hf
+  License: Apache-2.0
+- Depth Anything V2 (Metric Large — Optional) —
+  depth-anything/Depth-Anything-V2-Metric-Outdoor-Large-hf
+  License: CC-BY-NC-4.0 (research / non-commercial; check upstream model card
+  before commercial use, or substitute an Apache-2.0 ONNX depth checkpoint)
+- SAM 3 & DINOv3 (Optional · Gated) — facebook/sam3,
+  facebook/dinov3-vitl16-pretrain-lvd1689m
+  License: Upstream Meta License (requires explicit Hugging Face approval and
+  user-supplied HF_TOKEN)
+- TIDE Evaluation Methodology — Bolya et al., ECCV 2020 (MIT)

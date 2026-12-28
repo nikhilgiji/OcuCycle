@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OcuCycle Documentation — Interactive Product &amp; Architecture Guide</title>
+  <meta
+    name="description"
+    content="Detailed product, architecture, and worked-example documentation for OcuCycle V4.1: 1M+ Dataset Catalog, DuckDB NL-to-SQL & overlays, Git VisionVCS, 8-Format Interop & Lance, WebGL2 3D Spatial Viewer, SFT/RLHF/GRPO, Team Review Queues, Plugins & Security."
+  />
+  <meta name="theme-color" content="#fafafa" id="meta-theme-color" />
+  <link rel="icon" type="image/svg+xml" href="assets/logo-mark.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+    rel="stylesheet"
+  />
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('ocucycle-theme');
+        var theme = saved || 'light';
+        document.documentElement.setAttribute('data-theme', theme);
+        var meta = document.getElementById('meta-theme-color');
+        if (meta) meta.setAttribute('content', theme === 'dark' ? '#0a0a0b' : '#fafafa');
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body class="docs-page">
+  <div class="ambient-wash" aria-hidden="true"></div>
+  <canvas id="bg-3d-canvas" aria-hidden="true"></canvas>
+
+  <header class="site-header">
+    <div class="container nav-inner" style="max-width:1440px;">
+      <a href="index.html" class="brand" aria-label="OcuCycle Home">
+        <img src="assets/logo-mark.svg" alt="OcuCycle emblem" class="brand-mark" width="26" height="26" />
+        <span>OcuCycle</span>
+        <span class="brand-version">Docs · V4.1</span>
+      </a>
+
+      <nav class="nav-links" aria-label="Primary Navigation">
+        <a href="index.html">Platform</a>
+        <a href="research.html">Research</a>
+        <a href="self-improving-vision.html">Self-Improving Vision</a>
+        <a href="docs.html" class="active">Docs</a>
+        <a href="index.html#sandbox">Model Lab</a>
+      </nav>
+
+      <div class="nav-actions">
+        <button class="theme-toggle" id="theme-toggle" type="button" aria-label="Toggle Light / Dark theme" title="Toggle theme">
+          <span class="icon-sun" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+              <circle cx="12" cy="12" r="4.5"/>
+              <path d="M12 2.5v2.2M12 19.3v2.2M4.9 4.9l1.6 1.6M17.5 17.5l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.9 19.1l1.6-1.6M17.5 6.5l1.6-1.6"/>
+            </svg>
+          </span>
+          <span class="icon-moon" aria-hidden="true">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/>
+            </svg>
+          </span>
+        </button>
+        <a href="https://github.com/nikhilgiji/OcuCycle" target="_blank" rel="noopener noreferrer" class="nav-ghost">GitHub</a>
+        <a href="index.html#deploy" class="btn btn-primary btn-sm">Get Started <span class="btn-dot" aria-hidden="true"></span></a>
+      </div>
+
+      <div class="mobile-controls">
+        <button class="theme-toggle" id="theme-toggle-mobile" type="button" aria-label="Toggle Light / Dark theme">
+          <span class="icon-sun" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+              <circle cx="12" cy="12" r="4.5"/>
+              <path d="M12 2.5v2.2M12 19.3v2.2M4.9 4.9l1.6 1.6M17.5 17.5l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.9 19.1l1.6-1.6M17.5 6.5l1.6-1.6"/>
+            </svg>
+          </span>
+          <span class="icon-moon" aria-hidden="true">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/>
+            </svg>
+          </span>
+        </button>
+        <button class="mobile-toggle" id="mobile-toggle" type="button" aria-label="Toggle navigation" aria-expanded="false">
+          <span></span><span></span>
+        </button>
+      </div>
+    </div>
+
+    <div class="scroll-progress" id="scroll-progress" aria-hidden="true"></div>
+
+    <div class="mobile-drawer" id="mobile-drawer">
+      <a href="index.html">Platform</a>
+      <a href="research.html">Research</a>
+      <a href="self-improving-vision.html">Self-Improving Vision</a>
+      <a href="docs.html" class="active">Documentation</a>
+      <a href="index.html#sandbox">Interactive Model Lab</a>
+    </div>
+  </header>
+
+  <!-- Starlight-Style 3-Column Documentation Shell -->
+  <div class="docs-shell">
+    <!-- Left Categorized Sidebar -->
+    <aside class="docs-sidebar" aria-label="Documentation Sidebar">
+      <div class="docs-search-box">
+        <input
+          type="search"
+          id="docs-search-input"
+          class="docs-search-input"
+          placeholder="Search docs..."
+          aria-label="Filter documentation topics"
+        />
+        <span class="docs-search-kbd">⌘K</span>
+      </div>
+      <nav id="docs-sidebar-nav" aria-label="Docs Sections"></nav>
+    </aside>
+
+    <!-- Center Reading Column -->
+    <main class="docs-main">
+      <div class="docs-mobile-select">
+        <select id="docs-mobile-picker" aria-label="Jump to documentation topic"></select>
+      </div>
+
+      <div class="docs-breadcrumb" id="docs-breadcrumb">Introduction / Overview</div>
+      <h1 id="docs-title">OcuCycle Documentation</h1>
+      <p class="docs-lead" id="docs-lead"></p>
+
+      <article class="docs-article" id="docs-article"></article>
+
+      <nav class="docs-pager" id="docs-pager" aria-label="Page navigation"></nav>
+    </main>
+
+    <!-- Right On-This-Page Sticky TOC -->
+    <aside class="docs-toc" aria-label="On this page">
+      <div class="docs-toc-title">On this page</div>
+      <div class="docs-toc-list" id="docs-toc-list"></div>
+      <div style="margin-top:28px; padding-top:20px; border-top:1px solid var(--hairline);">
+        <div class="docs-toc-title">Quick Links</div>
+        <div class="docs-toc-list">
+          <a href="/" title="Return to OcuCycle Studio UI">Open OcuCycle Studio ↗</a>
+          <a href="https://ocucycle.readthedocs.io/en/latest/" target="_blank" rel="noopener noreferrer" title="Technical Python SDK, 248 REST API &amp; CLI specification">Technical SDK &amp; API Ref (RTD) ↗</a>
+          <a href="/docs" title="Live FastAPI OpenAPI / Swagger UI">Live OpenAPI / Swagger ↗</a>
+          <a href="https://github.com/nikhilgiji/OcuCycle" target="_blank" rel="noopener noreferrer">GitHub Source ↗</a>
+          <a href="https://medium.com/@nikhilfrancisgiji/inside-ocucycle-building-a-self-hosted-mcp-native-computer-vision-workspace-with-safe-c1abae9925bb" target="_blank" rel="noopener noreferrer">Medium Deep Dive ↗</a>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite">Copied to clipboard</div>
+
+  <script src="docs-data.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

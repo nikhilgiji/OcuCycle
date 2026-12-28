@@ -1,106 +1,162 @@
-# Getting Started & Configuration (`V2.0`)
+# Getting Started & Configuration (`v4.1.0`)
 
-VisionOps Studio is a **self-hosted, open-source (Apache-2.0)** computer vision engineering workspace for data engineering, automatic labeling, inference evaluation, and model conversion.
+**OcuCycle** is a pure **Apache-2.0**, self-hosted, inference-only computer vision data engineering, dataset versioning, evaluation, and multimodal post-training workspace.
 
-!!! note "Hard Scope Boundary"
-    VisionOps Studio **never trains or fine-tunes models**. Train your models externally (PyTorch, Ultralytics, Hugging Face, etc.) and bring your saved weights (`.pt`, `.onnx`, `.safetensors`, `.jit`, `.gguf`, etc.) into VisionOps Studio for data prep, auto-labeling, live video inference, TIDE evaluation, and conversion.
-
----
-
-## 1. Quickstart: Desktop Executable (macOS / Windows / Linux)
-
-1. Download the latest executable from [GitHub Releases](https://github.com/nikhilgiji/visionops-studio/releases).
-2. Double-click or run the executable. It starts the FastAPI backend, durable background worker, and opens `http://127.0.0.1:8080` in your browser.
-3. **Automatic First-Run Model Bootstrap:**
-   - Model weights are **never packaged** inside the executable or git repository.
-   - On first launch, VisionOps Studio automatically downloads the default open-source models into `./models/` in a background thread while the UI opens immediately:
-     - **Auto Segment:** `sam2.1_hiera_large.pt`
-     - **Auto Depth:** `depth_anything_v2_vits.pth` & `depth_anything_v2_metric_vkitti_vitl.pth`
-     - **Auto Detect:** `grounding-dino-tiny/` & `rtdetr-l.pt`
-   - To **opt out** of automatic model downloads on startup, set:
-     ```bash
-     export VISIONOPS_SKIP_DEFAULT_MODEL_DOWNLOAD=true
-     ```
+!!! note "Hard Scope & License Boundary"
+    OcuCycle **never runs in-process neural network training** and ships with **zero AGPL-3.0 / GPL / SSPL dependencies**. Curate, version, auto-label, review, evaluate, and export deterministic snapshots in OcuCycle — then dispatch or hand off cleanly to external trainers (PyTorch, RF-DETR, Hugging Face, TRL, Qwen-VL, LLaMA-Factory) and ingest resulting predictions back for evaluated run-vs-run comparison.
 
 ---
 
-## 2. Quickstart: Running from Source (Developers)
+## Option 1: Install from PyPI + 60-Second Instant Demo
 
-### Prerequisites
-- **Python 3.12+** (with `uv` or `venv`)
-- **Node.js 20+** (for building the React/TypeScript frontend)
-- **FFmpeg** (`brew install ffmpeg` on macOS, `apt install ffmpeg` on Ubuntu)
-
-### Install & Launch
 ```bash
-git clone https://github.com/nikhilgiji/visionops-studio.git
-cd visionops-studio
+# Core install (FastAPI, SQLite WAL, DuckDB, PyArrow, Alembic, Bundled React UI & Docs Portal)
+pip install ocucycle
 
-# 1. Create virtualenv & install dependencies
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -e ".[dev]"
+# Full local workstation with PyTorch, Transformers, ONNX Runtime, Polars, FAISS & Ray Data
+pip install "ocucycle[ai,scale]"
 
-# 2. Download default open-source models into ./models/ (optional)
-python -m visionops.download_models --all
-
-# 3. Build the React frontend
-npm --prefix frontend install
-npm --prefix frontend run build
-
-# 4. Start the API + UI server (terminal 1)
-uvicorn visionops.api.app:create_app --factory --host 127.0.0.1 --port 8080 --reload
-
-# 5. Start the durable background worker (terminal 2)
-python -m visionops.jobs.worker
+# Linux workstation with NVIDIA CUDA ONNX Runtime GPU acceleration
+pip install "ocucycle[gpu,scale]"
 ```
 
-Open `http://127.0.0.1:8080` in your browser.
+### Launch the 60-Second Instant Demo
+Populate an isolated project with 24 synthetic labeled street scenes, 1 sample MP4 clip, 2 diverged **VisionVCS** branches (`main` and `fix/night-pedestrians`), pre-computed DuckDB quality scores, and 2 evaluated model runs (**Model A** vs. **Model B**):
+
+```bash
+ocucycle demo
+# Optional flags:
+#   ocucycle demo --slug my-sandbox --num-images 48 --overwrite
+
+# Start the Studio UI + API + Durable Worker
+OCUCYCLE_OPEN_IN_BROWSER=1 python -m visionops.desktop
+```
+
+### 1-Command Dataset Migrators (`ocucycle import-from`)
+Migrate an existing project directly into an isolated OcuCycle workspace (streaming catalog scan + initial atomic VisionVCS commit + Zip-Slip/Tar-Slip archive protection):
+
+```bash
+# Supported formats: fiftyone | roboflow | label_studio | cvat
+ocucycle import-from roboflow ./exports/ppe_dataset.zip --project-name "PPE Detection"
+ocucycle import-from fiftyone ./exports/bdd100k_fo/ --project-name "BDD100K"
+ocucycle import-from label_studio ./exports/ls_tasks.json --project-name "QA Labels"
+ocucycle import-from cvat ./exports/cvat_annotations.xml --project-name "CVAT Migration"
+```
 
 ---
 
-## 3. Downloading Default Models Manually
+## Option 2: Docker & Docker Compose (Teams & NVIDIA CUDA 12.4 GPUs)
 
-You can download all default models or a single model family at any time:
+OcuCycle publishes identical multi-arch (`linux/amd64`, `linux/arm64`) CPU and NVIDIA CUDA 12.4 GPU container digests to both **GHCR** (`ghcr.io/nikhilgiji/ocucycle`) and **Docker Hub**, hardened with digest-pinned base images, non-root `UID 10001`, `read_only: true`, `cap_drop: [ALL]`, `no-new-privileges:true`, and isolated internal database networks.
 
+### A. Solo Workstation (CPU or NVIDIA CUDA 12.4 GPU)
 ```bash
-# Download all public default models
-python -m visionops.download_models --all
+git clone https://github.com/nikhilgiji/OcuCycle.git && cd OcuCycle
 
-# Download only a specific model
-python -m visionops.download_models --only sam2
-python -m visionops.download_models --only depth
-python -m visionops.download_models --only depth-metric
-python -m visionops.download_models --only grounding-dino
-python -m visionops.download_models --only rtdetr
+# CPU Profile (macOS, Linux, Windows Docker Desktop)
+docker compose -f docker/docker-compose.yml --profile cpu up --build
+
+# NVIDIA CUDA 12.4 GPU Profile (Linux / WSL2 with NVIDIA Container Toolkit)
+docker compose -f docker/docker-compose.yml --profile gpu up --build
 ```
 
-### Gated Meta Models (`SAM 3` & `DINOv3`)
-`facebook/sam3` and `facebook/dinov3-vitl16-pretrain-lvd1689m` are gated on Hugging Face. After accepting Meta's license on Hugging Face, set `HF_TOKEN` before running the downloader:
+Mount custom host or NAS volumes directly:
+```bash
+OCUCYCLE_INPUT_HOST=/mnt/nas/videos \
+OCUCYCLE_OUTPUT_HOST=/mnt/nas/ocucycle_out \
+OCUCYCLE_MODELS_HOST=/mnt/fast_ssd/models \
+docker compose -f docker/docker-compose.yml --profile gpu up --build
+```
+
+### B. Multi-Engineer Team Server (PostgreSQL 16 + Built-In Accounts & Project RBAC)
+```bash
+cp .env.example .env
+# REQUIRED in Team mode: set strong POSTGRES_PASSWORD and OCUCYCLE_JWT_SECRET in .env
+
+# Team Server with NVIDIA CUDA 12.4 GPU + PostgreSQL 16 + RBAC
+docker compose -f docker/docker-compose.yml --profile team-gpu up --build
+
+# Or CPU-only Team Server
+docker compose -f docker/docker-compose.yml --profile team-cpu up --build
+```
+
+Production reverse-proxy templates (auto-HTTPS **Caddy**, **Nginx**, and **Cloudflare Access / Authentik** SSO header pass-through) are included under `docker/deploy/`.
+
+---
+
+## Option 3: Build & Run from Source (macOS Apple Silicon, Linux, WSL2)
+
+**Prerequisites:** Python `3.12+`, Node.js `20+`, and `ffmpeg`/`ffprobe` (`brew install ffmpeg` or `apt install ffmpeg`).
 
 ```bash
+git clone https://github.com/nikhilgiji/OcuCycle.git && cd OcuCycle
+python3 -m venv .venv && source .venv/bin/activate
+pip install -e ".[ai,scale]"              # Use ".[gpu,scale]" for Linux CUDA
+npm --prefix frontend ci && npm --prefix frontend run build
+
+# All-in-one local launch (API + Durable Worker + React UI + Built-In Docs Portal)
+OCUCYCLE_OPEN_IN_BROWSER=1 python -m visionops.desktop
+```
+
+Or run the API server and worker separately (recommended during development):
+```bash
+# Terminal 1: FastAPI + Built React UI + /docs-portal
+uvicorn visionops.api.app:create_app --factory --host 127.0.0.1 --port 8080
+
+# Terminal 2: Durable Lease-Based Worker
+ocucycle-server worker
+```
+
+---
+
+## Foundation Weights & Supply-Chain Verification
+
+No model weights are bundled in git or container images. Download public checkpoints into `./models/` with optional SHA-256 verification:
+
+```bash
+# Public Apache-2.0 / permissive defaults (SAM 2, Depth Anything V2, Grounding DINO, RT-DETR)
+ocucycle-download-models --only all
+ocucycle-download-models --only sam2 --checksums ./SHA256SUMS
+
+# Gated Meta checkpoints (requires HF access approval & token)
 export HF_TOKEN=hf_your_token_here
-python -m visionops.download_models --only sam3
-python -m visionops.download_models --only dinov3
+ocucycle-download-models --only sam3
+ocucycle-download-models --only dinov3
+```
+
+### Verify Signed Container Digests & SBOM / Provenance
+```bash
+# 1. Verify Sigstore Cosign keyless OIDC signature on GHCR
+cosign verify ghcr.io/nikhilgiji/ocucycle:v4.1.0-cpu \
+  --certificate-identity-regexp="^https://github.com/nikhilgiji/OcuCycle/.github/workflows/docker-release.yml@" \
+  --certificate-oidc-issuer="https://token.actions.githubusercontent.com"
+
+# 2. Inspect SLSA Build Provenance & CycloneDX/SPDX SBOM
+docker buildx imagetools inspect ghcr.io/nikhilgiji/ocucycle:v4.1.0-cpu --format "{{json .Provenance}}"
+
+# 3. Verify local cryptographic Security Audit Log chain
+ocucycle security verify-audit
 ```
 
 ---
 
-## 4. Environment Variables Reference (`.env`)
-
-Create a `.env` file in the project root (gitignored) to customize paths, security boundaries, and model defaults:
+## Environment Variables Reference (`.env`)
 
 | Variable | Default | Description |
-|---|---|---|
-| `VISIONOPS_HOST` | `127.0.0.1` | Bind host for FastAPI server |
-| `VISIONOPS_PORT` | `8080` | Bind port for FastAPI server |
-| `VISIONOPS_INPUT_ROOT` | `./data/input` | Approved read-only input root for videos & images |
-| `VISIONOPS_OUTPUT_ROOT` | `./data/output` | Approved writable output root for extracted frames, overlays, & exports |
-| `VISIONOPS_STATE_DIR` | `./var/state` | Durable SQLite job queue & MLflow-style run store directory |
-| `VISIONOPS_ALLOW_LOCAL_ABSOLUTE_PATHS` | `false` | Set `true` on your local desktop to allow pasting full output paths like `/Users/you/Downloads/out` in any Output Folder box. Keep `false` on multi-user servers. |
-| `VISIONOPS_MAX_UPLOAD_BYTES` | `524288000` (500 MB) | Maximum streaming video upload size |
-| `VISIONOPS_SAM2_CHECKPOINT` | `./models/sam2.1_hiera_large.pt` | Override default SAM 2 checkpoint path |
-| `VISIONOPS_SAM2_CONFIG` | `sam2_hiera_l.yaml` | Override SAM 2 Hydra config name |
-| `VISIONOPS_SKIP_DEFAULT_MODEL_DOWNLOAD` | `false` | Set `true` to disable automatic first-run model download in desktop executable |
-| `HF_TOKEN` | *(unset)* | Hugging Face token for downloading gated models (`SAM 3`, `DINOv3`) |
-| `POSTGRES_PASSWORD` | *(required in compose)* | Password for PostgreSQL when using `compose.yaml` |
+| :--- | :--- | :--- |
+| `OCUCYCLE_HOST` / `OCUCYCLE_PORT` | `127.0.0.1` / `8080` | Bind interface and HTTP port (`0.0.0.0` inside containers; compose binds `127.0.0.1:8080:8080` by default) |
+| `OCUCYCLE_SERVER_MODE` | `local` | `local`, `docker`, or `team` (enables server-scoped in-browser directory picker instead of native OS dialogs) |
+| `OCUCYCLE_AUTH_MODE` | `off` | `off` (single-user), `local` (accounts, HS256 JWT cookies, `ocu_live_...` API keys, Project RBAC), or `proxy` (SSO headers) |
+| `OCUCYCLE_JWT_SECRET` | *(ephemeral random)* | Explicit HS256 signing secret — **required** for persistent sessions in `local` Team deployments |
+| `OCUCYCLE_SESSION_TTL_HOURS` | `72` | Browser session JWT lifetime in hours |
+| `OCUCYCLE_COOKIE_SECURE` | `auto` | Sets `Secure` attribute on session cookies when behind HTTPS or explicitly `true` |
+| `OCUCYCLE_PROXY_USER_HEADER` | `X-Forwarded-User` | Trusted reverse-proxy identity header when `OCUCYCLE_AUTH_MODE=proxy` |
+| `OCUCYCLE_DATABASE_URL` | *(SQLite WAL)* | Optional PostgreSQL 16 DSN (`postgresql+psycopg://user:pass@postgres:5432/ocucycle`) |
+| `OCUCYCLE_INPUT_ROOT` | `./data/input` | Approved read/upload root for source videos and raw assets |
+| `OCUCYCLE_OUTPUT_ROOT` | `./data/output` | Approved writable root for extracted frames, datasets, and exports |
+| `OCUCYCLE_STATE_DIR` | `./var/state` | Durable SQLite databases, Alembic metadata, security audit log, and thumbnail/proxy caches |
+| `OCUCYCLE_MODELS_DIR` | `./models` | Directory for downloaded foundation weights and uploaded checkpoints |
+| `OCUCYCLE_CACHE_MAX_GB` | `5.0` | Disk quota in GB for sharded WebP thumbnails & 720p video proxies with automatic LRU eviction (`VISIONOPS_CACHE_MAX_GB` alias supported) |
+| `OCUCYCLE_ALLOW_UNSAFE_PICKLE` | `false` | Keeps `torch.load(..., weights_only=True)` enforced by default; set `true` only for explicitly trusted legacy checkpoints |
+| `OCUCYCLE_MAX_IMAGE_PIXELS` | `178956970` | Pillow decompression-bomb guard ceiling (`PIL.Image.MAX_IMAGE_PIXELS`) |
+| `HF_TOKEN` | *(unset)* | Optional Hugging Face token for gated models (`SAM 3`, `DINOv3`) and Hub push/pull |

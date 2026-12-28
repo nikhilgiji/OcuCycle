@@ -1,62 +1,125 @@
-name: Build & Publish Multi-OS Executables
+name: Qualify & Release OcuCycle V4 (Docker + Source)
 
 on:
+  workflow_dispatch:
   push:
+    branches:
+      - "main"
+      - "development"
+      - "experiment"
     tags:
       - "v*"
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  build-executables:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-latest
-            artifact_name: visionops-studio-linux
-            sep: ":"
-            ext: ""
-          - os: macos-latest
-            artifact_name: visionops-studio-macos
-            sep: ":"
-            ext: ""
-          - os: windows-latest
-            artifact_name: visionops-studio-windows
-            sep: ";"
-            ext: ".exe"
-
-    runs-on: ${{ matrix.os }}
+  verify-source-build:
+    name: Build Frontend & Run Backend Test Suite
+    runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.12"
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "22"
 
-      - name: Build React frontend
+      - name: Install system FFmpeg
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+
+      - name: Build React Frontend (TypeScript + Vite)
         run: |
           npm --prefix frontend ci
           npm --prefix frontend run build
 
-      - name: Install Python package & PyInstaller
+      - name: Validate Website & Built-In Docs Scripts
+        run: |
+          node --check website/docs-data.js
+          node --check website/app.js
+
+      - name: Install Package & Run Full Pytest Suite
         run: |
           python -m pip install --upgrade pip
-          pip install . pyinstaller
+          pip install -e ".[dev]"
+          pytest -q backend/tests
 
-      - name: Build standalone executable
-        shell: bash
+  verify-docker-build:
+    name: Build & Smoke-Test Hardened Docker Image (Non-Root, Read-Only, Cap-Drop)
+    runs-on: ubuntu-latest
+    needs: verify-source-build
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Build OcuCycle CPU Docker Image
+        run: docker build -f docker/Dockerfile.cpu -t ocucycle:ci-cpu .
+
+      - name: Smoke-Test Hardened Container (Non-Root, Read-Only RootFS, Cap-Drop, UI & Team Auth)
         run: |
-          pyinstaller --onefile --name "${{ matrix.artifact_name }}" \
-            --add-data "frontend/dist${{ matrix.sep }}frontend/dist" \
-            backend/src/visionops/desktop.py
+          mkdir -p /tmp/ocu_smoke/input /tmp/ocu_smoke/output /tmp/ocu_smoke/models /tmp/ocu_smoke/state
+          chmod -R 777 /tmp/ocu_smoke
+          docker run -d --name ocucycle-smoke \
+            --read-only \
+            --cap-drop=ALL \
+            --security-opt=no-new-privileges:true \
+            --tmpfs /tmp:rw,noexec,nosuid,size=256m \
+            -v /tmp/ocu_smoke/input:/app/data/input \
+            -v /tmp/ocu_smoke/output:/app/data/output \
+            -v /tmp/ocu_smoke/models:/app/models \
+            -v /tmp/ocu_smoke/state:/app/var/state \
+            -p 127.0.0.1:18080:8080 \
+            -e OCUCYCLE_AUTH_MODE=local \
+            -e OCUCYCLE_SERVER_MODE=team \
+            ocucycle:ci-cpu
 
-      - name: Upload Release Asset
-        uses: softprops/action-gh-release@v2
+          docker exec ocucycle-smoke id | grep "uid=10001"
+
+          for i in $(seq 1 40); do
+            if curl -fsS http://127.0.0.1:18080/api/v1/health/live; then
+              echo ""
+              break
+            fi
+            sleep 1
+          done
+
+          curl -fsS http://127.0.0.1:18080/api/v1/health/ready
+          curl -fsS http://127.0.0.1:18080/api/v1/auth/status | grep '"auth_mode":"local"'
+          curl -fsS http://127.0.0.1:18080/docs-portal/docs.html | grep "OcuCycle Documentation"
+          curl -fsS http://127.0.0.1:18080/ | grep -i "OcuCycle"
+          docker rm -f ocucycle-smoke
+
+  publish-github-release:
+    name: Publish GitHub Release (Source + Docker Instructions)
+    runs-on: ubuntu-latest
+    needs: [verify-source-build, verify-docker-build]
+    if: startsWith(github.ref, 'refs/tags/v')
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
-          files: dist/${{ matrix.artifact_name }}${{ matrix.ext }}
+          generate_release_notes: true
+          body: |
+            ## OcuCycle ${{ github.ref_name }} — Official Deployment Options
+
+            OcuCycle is 100% pure **Apache-2.0** and officially distributed via **Docker (GHCR + Docker Hub)**, **Build from Source**, and **PyPI (`pip install ocucycle`)**:
+
+            ### Option 1: Docker & Docker Compose (CPU, NVIDIA CUDA 12.4 GPU, or Team Server)
+            ```bash
+            docker compose -f docker/docker-compose.yml --profile gpu up --build
+            # Multi-engineer Team Server (PostgreSQL 16 + Accounts + Project RBAC):
+            docker compose -f docker/docker-compose.yml --profile team-gpu up --build
+            ```
+
+            ### Option 2: Build & Run from Source
+            ```bash
+            python3 -m venv .venv && source .venv/bin/activate
+            pip install -e ".[ai,scale]"
+            npm --prefix frontend ci && npm --prefix frontend run build
+            OCUCYCLE_OPEN_IN_BROWSER=1 ocucycle-server serve
+            ```

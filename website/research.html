@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Research | Building Vision Infrastructure That Evolves | OcuCycle</title>
+  <meta
+    name="description"
+    content="OcuCycle research tenets and engineering systems: data-centric vision curation, Git-style VisionVCS, safe deterministic TIDE optimization, verifiable RLVR/GRPO, and open foundation models."
+  />
+  <meta name="theme-color" content="#fafafa" id="meta-theme-color" />
+  <link rel="icon" type="image/svg+xml" href="assets/logo-mark.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+    rel="stylesheet"
+  />
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('ocucycle-theme');
+        var theme = saved || 'light';
+        document.documentElement.setAttribute('data-theme', theme);
+        var meta = document.getElementById('meta-theme-color');
+        if (meta) meta.setAttribute('content', theme === 'dark' ? '#0a0a0b' : '#fafafa');
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="ambient-wash" aria-hidden="true"></div>
+  <canvas id="bg-3d-canvas" aria-hidden="true"></canvas>
+
+  <header class="site-header">
+    <div class="container nav-inner">
+      <a href="index.html" class="brand" aria-label="OcuCycle Home">
+        <img src="assets/logo-mark.svg" alt="OcuCycle emblem" class="brand-mark" width="26" height="26" />
+        <span>OcuCycle</span>
+        <span class="brand-version">V3.5</span>
+      </a>
+
+      <nav class="nav-links" aria-label="Primary Navigation">
+        <a href="index.html">Platform</a>
+        <a href="research.html" class="active">Research</a>
+        <a href="self-improving-vision.html">Self-Improving Vision</a>
+        <a href="docs.html">Docs</a>
+        <a href="index.html#sandbox">Model Lab</a>
+      </nav>
+
+      <div class="nav-actions">
+        <button class="theme-toggle" id="theme-toggle" type="button" aria-label="Toggle Light / Dark theme" title="Toggle theme">
+          <span class="icon-sun" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+              <circle cx="12" cy="12" r="4.5"/>
+              <path d="M12 2.5v2.2M12 19.3v2.2M4.9 4.9l1.6 1.6M17.5 17.5l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.9 19.1l1.6-1.6M17.5 6.5l1.6-1.6"/>
+            </svg>
+          </span>
+          <span class="icon-moon" aria-hidden="true">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/>
+            </svg>
+          </span>
+        </button>
+        <a href="https://github.com/nikhilgiji/OcuCycle" target="_blank" rel="noopener noreferrer" class="nav-ghost">GitHub</a>
+        <a href="index.html#deploy" class="btn btn-primary btn-sm">Get Started <span class="btn-dot" aria-hidden="true"></span></a>
+      </div>
+
+      <div class="mobile-controls">
+        <button class="theme-toggle" id="theme-toggle-mobile" type="button" aria-label="Toggle Light / Dark theme">
+          <span class="icon-sun" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+              <circle cx="12" cy="12" r="4.5"/>
+              <path d="M12 2.5v2.2M12 19.3v2.2M4.9 4.9l1.6 1.6M17.5 17.5l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.9 19.1l1.6-1.6M17.5 6.5l1.6-1.6"/>
+            </svg>
+          </span>
+          <span class="icon-moon" aria-hidden="true">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/>
+            </svg>
+          </span>
+        </button>
+        <button class="mobile-toggle" id="mobile-toggle" type="button" aria-label="Toggle navigation" aria-expanded="false">
+          <span></span><span></span>
+        </button>
+      </div>
+    </div>
+
+    <div class="scroll-progress" id="scroll-progress" aria-hidden="true"></div>
+
+    <div class="mobile-drawer" id="mobile-drawer">
+      <a href="index.html">Platform</a>
+      <a href="research.html" class="active">Research</a>
+      <a href="self-improving-vision.html">Self-Improving Vision</a>
+      <a href="docs.html">Documentation</a>
+      <a href="index.html#sandbox">Interactive Model Lab</a>
+    </div>
+  </header>
+
+  <main>
+    <!-- Open-Air Research Hero -->
+    <section class="hero-open">
+      <div class="container">
+        <div class="hero-open-centered reveal" data-parallax="0.14">
+          <div class="eyebrow-tag">
+            <span class="eyebrow-dot"></span>
+            <span>OcuCycle Research &amp; Systems Engineering</span>
+          </div>
+          <h1 class="hero-headline">
+            Building vision infrastructure that <span class="serif-italic">evolves</span> with the real world.
+          </h1>
+          <p class="hero-lead">
+            Better vision models rarely come from blindly scaling raw frames. They come from disciplined
+            data lineage, deterministic error auditing, verifiable post-training signals, and hardware-efficient local tooling.
+          </p>
+          <div class="hero-actions">
+            <a href="docs.html" class="btn btn-primary btn-lg">Read Architecture Docs <span class="btn-dot"></span></a>
+            <a href="self-improving-vision.html" class="btn btn-secondary btn-lg">Self-Improving Loop</a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Rethinking How OcuCycle Works -->
+    <section class="layer-section">
+      <div class="container container-narrow">
+        <div class="section-head reveal">
+          <p class="section-kicker">Core Thesis</p>
+          <h2 class="section-title">Rethinking how OcuCycle works.</h2>
+        </div>
+
+        <div class="tenet-list">
+          <article class="tenet-row reveal">
+            <span class="tenet-idx">01</span>
+            <h3>Data-centric precision over brute scale</h3>
+            <p>
+              Pre-filtering 100k+ Parquet manifests in Polars, dropping static dashcam/robotics frames via
+              motion-gated sharpness sampling, and deduplicating semantic clusters removes up to 70% of wasted
+              GPU compute before training ever begins.
+            </p>
+          </article>
+
+          <article class="tenet-row reveal">
+            <span class="tenet-idx">02</span>
+            <h3>Git-native provenance for pixels &amp; labels</h3>
+            <p>
+              Static folders silently corrupt evaluation benchmarks. OcuCycle treats media blobs and canonical
+              annotations as immutable content-addressed commits — supporting 0.80 ms Hungarian IoU semantic
+              diffs, structured 3-way merges, and zero-leak multi-camera episode splits.
+            </p>
+          </article>
+
+          <article class="tenet-row reveal">
+            <span class="tenet-idx">03</span>
+            <h3>Safe, deterministic self-optimization</h3>
+            <p>
+              Autonomous code rewriting breaks production systems. OcuCycle constrains its TIDE self-optimization
+              loop strictly to auditable prompts, confidence thresholds, and versioned presets — delivering
+              reproducible precision/recall improvements with one-click rollback.
+            </p>
+          </article>
+
+          <article class="tenet-row reveal">
+            <span class="tenet-idx">04</span>
+            <h3>Verifiable post-training for vision-language</h3>
+            <p>
+              Frontier vision labs rely on Multimodal SFT, verifiable RLVR / GRPO rollout groups, and calibrated
+              RLHF preference arenas. OcuCycle builds these pipelines natively on local commits with automated
+              <code>&lt;image&gt;</code> hygiene, Blind A/B Elo ratings, and Cohen’s κ agreement audits.
+            </p>
+          </article>
+
+          <article class="tenet-row reveal">
+            <span class="tenet-idx">05</span>
+            <h3>Hardware-aware local efficiency</h3>
+            <p>
+              Serious data engineering should not require a cloud SaaS contract. Streaming WebDataset shards at
+              1,745 MB/s under 392 MB peak RSS on an Apple M5 Pro proves that clean systems engineering outperforms
+              bloated remote platforms.
+            </p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Technical Systems & Cited Foundation Models -->
+    <section class="layer-section">
+      <div class="container">
+        <div class="section-head reveal">
+          <p class="section-kicker">Systems &amp; Citations</p>
+          <h2 class="section-title">Technical notes &amp; foundation models.</h2>
+          <p class="section-lead">
+            Explore the core architectural designs inside OcuCycle V3.5 and the open-source research papers integrated into its local studios.
+          </p>
+        </div>
+
+        <div class="papers-grid">
+          <article class="paper-card reveal">
+            <span class="paper-tag">System Architecture · Medium Deep Dive</span>
+            <h3>Inside OcuCycle: Building a Self-Hosted, MCP-Native OcuCycle Workspace with Safe TIDE Optimization</h3>
+            <p>
+              End-to-end breakdown of OcuCycle’s SQLite WAL durable job control plane, root-scoped MCP human
+              approval gates, and deterministic parameter refinement loop.
+            </p>
+            <div class="paper-foot">
+              <a href="https://medium.com/@nikhilfrancisgiji/inside-ocucycle-building-a-self-hosted-mcp-native-computer-vision-workspace-with-safe-c1abae9925bb" target="_blank" rel="noopener noreferrer">Read Article ↗</a>
+              <span class="mono" style="font-size:0.72rem; color:var(--ink-muted);">Architecture</span>
+            </div>
+          </article>
+
+          <article class="paper-card reveal">
+            <span class="paper-tag">One-Shot Auto-Labeling · Proposer → Judge → Student</span>
+            <h3>Visual Exemplar Prompting + BYOM VLM Verification for RF-DETR Edge Distillation</h3>
+            <p>
+              How OcuCycle pairs recall-first 1–3 shot visual proposals with multimodal VLM judges (Qwen-VL /
+              Ollama / Gemini) and negative lookalike banks to emit clean RF-DETR COCO splits.
+            </p>
+            <div class="paper-foot">
+              <a href="docs.html#oneshot-judge">Read System Spec →</a>
+              <span class="mono" style="font-size:0.72rem; color:var(--ink-muted);">F120 · RF-DETR</span>
+            </div>
+          </article>
+
+          <article class="paper-card reveal">
+            <span class="paper-tag">Post-Training Data Engine · SFT &amp; RLVR / GRPO</span>
+            <h3>Deterministic Multimodal SFT Packaging &amp; Verifiable Visual Reward Scoring</h3>
+            <p>
+              Compiling VisionVCS snapshots into Qwen-VL / ShareGPT / LLaVA chat traces at 89.5k records/s and
+              scoring IoU / OCR / JSON GRPO rollout groups at 143.5k rollouts/s.
+            </p>
+            <div class="paper-foot">
+              <a href="docs.html#sft-rlhf">Read SFT &amp; GRPO Docs →</a>
+              <span class="mono" style="font-size:0.72rem; color:var(--ink-muted);">F123 · F135</span>
+            </div>
+          </article>
+
+          <article class="paper-card reveal">
+            <span class="paper-tag">Dataset Provenance · Git VisionVCS</span>
+            <h3>Content-Addressed Media Commits, Semantic IoU Diffs &amp; 3-Way Annotation Merge</h3>
+            <p>
+              Separating missing fields from explicit nulls, matching overlapping boxes via Hungarian IoU, and
+              resolving branch merge conflicts deterministically in 0.80 ms.
+            </p>
+            <div class="paper-foot">
+              <a href="docs.html#vision-vcs">Read VisionVCS Docs →</a>
+              <span class="mono" style="font-size:0.72rem; color:var(--ink-muted);">F020–F070</span>
+            </div>
+          </article>
+
+          <article class="paper-card reveal">
+            <span class="paper-tag">Cited Foundation Models · Local Inference</span>
+            <h3>SAM 2 (Meta FAIR, 2024) &amp; Depth Anything V2 (NeurIPS 2024)</h3>
+            <p>
+              Local promptable mask generation with Douglas–Peucker Label Studio polygon export alongside
+              lossless 16-bit relative &amp; metric monocular depth estimation.
+            </p>
+            <div class="paper-foot">
+              <a href="index.html#sandbox">Try Real Outputs in Lab →</a>
+              <span class="mono" style="font-size:0.72rem; color:var(--ink-muted);">Segmentation &amp; Depth</span>
+            </div>
+          </article>
+
+          <article class="paper-card reveal">
+            <span class="paper-tag">Cited Detection &amp; Error Diagnostics</span>
+            <h3>Grounding DINO (ECCV 2024), RT-DETR (CVPR 2024) &amp; TIDE (ECCV 2020)</h3>
+            <p>
+              Open-vocabulary zero-shot object detection combined with Bolya et al.’s 6-mode error taxonomy
+              (Cls, Loc, Both, Dupe, Bkg, Miss) for auditable curation loops.
+            </p>
+            <div class="paper-foot">
+              <a href="self-improving-vision.html">See TIDE Loop →</a>
+              <span class="mono" style="font-size:0.72rem; color:var(--ink-muted);">Detection &amp; Audit</span>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <div class="footer-grid">
+        <div>
+          <a href="index.html" class="brand">
+            <img src="assets/logo-mark.svg" alt="OcuCycle emblem" class="brand-mark" width="24" height="24" />
+            <span>OcuCycle</span>
+          </a>
+          <p class="footer-tagline">
+            End-to-End OcuCycle — self-hosted, inference-only computer vision data engineering,
+            Git VisionVCS, and SFT / RLHF / GRPO workspace under Apache-2.0.
+          </p>
+        </div>
+        <div class="footer-col">
+          <h5>Platform</h5>
+          <a href="index.html">Overview</a>
+          <a href="self-improving-vision.html">Self-Improving Vision</a>
+          <a href="index.html#sandbox">Interactive Model Lab</a>
+          <a href="index.html#benchmarks">M5 Pro Benchmarks</a>
+        </div>
+        <div class="footer-col">
+          <h5>Research &amp; Docs</h5>
+          <a href="research.html">Research &amp; Tenets</a>
+          <a href="docs.html">Documentation Home</a>
+          <a href="docs.html#vision-vcs">VisionVCS Guide</a>
+          <a href="docs.html#cli-reference">CLI &amp; REST Reference</a>
+        </div>
+        <div class="footer-col">
+          <h5>Community</h5>
+          <a href="https://github.com/nikhilgiji/OcuCycle" target="_blank" rel="noopener noreferrer">GitHub Repository ↗</a>
+          <a href="https://ocucycle.readthedocs.io/en/latest/" target="_blank" rel="noopener noreferrer">ReadTheDocs ↗</a>
+          <a href="https://medium.com/@nikhilfrancisgiji/inside-ocucycle-building-a-self-hosted-mcp-native-computer-vision-workspace-with-safe-c1abae9925bb" target="_blank" rel="noopener noreferrer">Medium Deep Dive ↗</a>
+        </div>
+      </div>
+      <div class="footer-bottom">
+        <span>OcuCycle · End-to-End OcuCycle · Apache-2.0 License</span>
+        <span class="mono">80/80 Tests · Apple M5 Pro Benchmarked · Local-First</span>
+      </div>
+    </div>
+  </footer>
+
+  <div class="toast" id="toast" role="status" aria-live="polite">Copied to clipboard</div>
+  <script src="app.js"></script>
+</body>
+</html>

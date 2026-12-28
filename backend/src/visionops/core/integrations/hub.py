@@ -7,6 +7,8 @@ from typing import Any
 
 import httpx
 
+from visionops.core.security.guards import validate_outbound_url
+
 
 def push_to_label_studio(
     *,
@@ -20,6 +22,7 @@ def push_to_label_studio(
     clean_url = base_url.rstrip("/")
     if not clean_url:
         raise ValueError("Label Studio base_url is required")
+    validate_outbound_url(clean_url, allow_private_lan=True)
     if not tasks:
         raise ValueError("No tasks provided to push to Label Studio")
 
@@ -52,6 +55,7 @@ def push_run_to_mlflow(
     base = tracking_uri.rstrip("/")
     if not base:
         raise ValueError("MLflow tracking_uri is required")
+    validate_outbound_url(base, allow_private_lan=True)
     exp_name = experiment_name.strip() or "VisionOps-Studio"
 
     with httpx.Client(timeout=30.0, transport=transport) as client:

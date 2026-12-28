@@ -3,17 +3,40 @@
 from __future__ import annotations
 
 import csv
+import functools
 import json
+import os
 import shutil
 import subprocess
 import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable
 
+from PIL import Image
+
 from visionops import __version__
 from visionops.core.video.naming import NamingConfig, format_frame_filename
+
+
+@functools.lru_cache(maxsize=1)
+def _ffmpeg_supports_libwebp() -> bool:
+    """Return True if the installed ffmpeg binary has the libwebp encoder compiled in."""
+    if not shutil.which("ffmpeg"):
+        return False
+    try:
+        proc = subprocess.run(
+            ["ffmpeg", "-hide_banner", "-encoders"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+        return "libwebp" in (proc.stdout or "")
+    except Exception:  # noqa: BLE001
+        return False
 
 
 @dataclass(frozen=True)
@@ -74,7 +97,14 @@ def probe_video(path: Path, timeout_seconds: int = 20) -> VideoMetadata:
         "-of", "json",
         str(path),
     ]
-    proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout_seconds, check=False)
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout_seconds, check=False)
+    except FileNotFoundError as exc:
+        raise RuntimeError(
+            "FFmpeg/ffprobe not found on system PATH. Install FFmpeg "
+            "(Windows: 'winget install Gyan.FFmpeg', macOS: 'brew install ffmpeg', Linux: 'sudo apt install ffmpeg') "
+            "and restart VisionOps Studio."
+        ) from exc
     if proc.returncode != 0:
         raise RuntimeError(f"ffprobe failed: {proc.stderr.strip() or 'unknown error'}")
 
@@ -110,12 +140,13 @@ def extract_frames(
     config: ExtractionConfig,
     *,
     is_cancelled: Callable[[], bool] | None = None,
+    append_manifest: bool = False,
 ) -> ExtractionResult:
     started = time.perf_counter()
     meta = probe_video(source_path)
 
     output_dir.mkdir(parents=True, exist_ok=True)
-    staging_dir = output_dir / f".staging_{int(time.time() * 1000)}"
+    staging_dir = output_dir / f".staging_{int(time.time() * 1000)}_{os.getpid()}"
     staging_dir.mkdir(parents=True, exist_ok=True)
 
     ext = config.naming.image_format.lower().lstrip(".")
@@ -134,14 +165,27 @@ def extract_frames(
     else:
         raise ValueError(f"Unsupported sampling mode: {config.mode!r}")
 
-    raw_pattern = str(staging_dir / f"raw_%08d.{ext}")
+    # Many Homebrew / Windows FFmpeg builds omit libwebp; fall back seamlessly to fast PNG + parallel Pillow WebP.
+    use_pillow_webp = ext == "webp" and not _ffmpeg_supports_libwebp()
+    ffmpeg_ext = "png" if use_pillow_webp else ext
+    codec_args: list[str] = []
+    if ffmpeg_ext in {"jpg", "jpeg"}:
+        codec_args = ["-q:v", "2"]
+    elif ffmpeg_ext == "png":
+        codec_args = ["-compression_level", "1"]
+    elif ffmpeg_ext == "webp":
+        codec_args = ["-c:v", "libwebp", "-quality", "90", "-compression_level", "3"]
+
+    raw_pattern = str(staging_dir / f"raw_%08d.{ffmpeg_ext}")
     cmd = [
         "ffmpeg",
         "-y",
         "-v", "error",
+        "-threads", "0",
         "-i", str(source_path),
         "-vf", vf,
         *vsync_args,
+        *codec_args,
         raw_pattern,
     ]
 
@@ -156,31 +200,81 @@ def extract_frames(
                     proc.kill()
                 shutil.rmtree(staging_dir, ignore_errors=True)
                 raise InterruptedError("Extraction cancelled by user")
-            time.sleep(0.1)
+            time.sleep(0.05)
 
         _, stderr = proc.communicate()
         if proc.returncode != 0:
             shutil.rmtree(staging_dir, ignore_errors=True)
             raise RuntimeError(f"ffmpeg failed: {stderr.strip() or 'unknown error'}")
 
-        raw_files = sorted(staging_dir.glob(f"raw_*.{ext}"))
-        records: list[dict] = []
-        for idx, raw_file in enumerate(raw_files):
-            final_name = format_frame_filename(source_path.stem, idx, config.naming)
+        raw_files = sorted(staging_dir.glob(f"raw_*.{ffmpeg_ext}"))
+
+        def _make_unique_final(idx: int) -> tuple[str, Path]:
+            final_name = format_frame_filename(source_path.stem, idx, config.naming, output_dir=output_dir)
             final_path = output_dir / final_name
-            raw_file.replace(final_path)
-            records.append(
-                {
+            if append_manifest and final_path.exists():
+                stem_part = Path(final_name).stem
+                counter = 1
+                while final_path.exists():
+                    final_name = f"{stem_part}_v{counter}.{ext}"
+                    final_path = output_dir / final_name
+                    counter += 1
+            return final_name, final_path
+
+        planned: list[tuple[int, Path, str, Path]] = []
+        for idx, raw_file in enumerate(raw_files):
+            final_name, final_path = _make_unique_final(idx)
+            planned.append((idx, raw_file, final_name, final_path))
+
+        records: list[dict] = []
+        if use_pillow_webp and planned:
+            def _convert_one(item: tuple[int, Path, str, Path]) -> dict:
+                idx, raw_file, final_name, final_path = item
+                if is_cancelled and is_cancelled():
+                    raise InterruptedError("Extraction cancelled by user")
+                tmp_webp = staging_dir / f"conv_{idx:08d}.webp"
+                with Image.open(raw_file) as im:
+                    out_im = im.convert("RGB") if im.mode not in {"RGB", "RGBA", "L"} else im
+                    out_im.save(tmp_webp, format="WEBP", quality=90, method=4)
+                tmp_webp.replace(final_path)
+                raw_file.unlink(missing_ok=True)
+                return {
                     "sequence_index": idx,
                     "source_relative_path": source_relative_path,
                     "output_filename": final_name,
                     "size_bytes": final_path.stat().st_size,
                     "format": ext,
                 }
-            )
+
+            workers = max(1, min(8, os.cpu_count() or 4))
+            with ThreadPoolExecutor(max_workers=workers) as pool:
+                records = list(pool.map(_convert_one, planned))
+        else:
+            for idx, raw_file, final_name, final_path in planned:
+                raw_file.replace(final_path)
+                records.append(
+                    {
+                        "sequence_index": idx,
+                        "source_relative_path": source_relative_path,
+                        "output_filename": final_name,
+                        "size_bytes": final_path.stat().st_size,
+                        "format": ext,
+                    }
+                )
 
         elapsed = round(time.perf_counter() - started, 4)
         now_utc = datetime.now(timezone.utc).isoformat()
+
+        manifest_json_path = output_dir / "manifest.json"
+        all_records = list(records)
+        if append_manifest and manifest_json_path.exists():
+            try:
+                prev = json.loads(manifest_json_path.read_text(encoding="utf-8"))
+                prev_frames = prev.get("frames") or []
+                if isinstance(prev_frames, list):
+                    all_records = [*prev_frames, *records]
+            except Exception:  # noqa: BLE001
+                pass
 
         manifest = {
             "schema_version": 1,
@@ -190,12 +284,11 @@ def extract_frames(
             "source_relative_path": source_relative_path,
             "source_metadata": asdict(meta),
             "config": asdict(config),
-            "frames_extracted": len(records),
+            "frames_extracted": len(all_records),
             "elapsed_seconds": elapsed,
-            "frames": records,
+            "frames": all_records,
         }
 
-        manifest_json_path = output_dir / "manifest.json"
         tmp_json = staging_dir / "manifest.json"
         tmp_json.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
         tmp_json.replace(manifest_json_path)
@@ -208,13 +301,13 @@ def extract_frames(
                 fieldnames=["sequence_index", "source_relative_path", "output_filename", "size_bytes", "format"],
             )
             writer.writeheader()
-            writer.writerows(records)
+            writer.writerows(all_records)
         tmp_csv.replace(manifest_csv_path)
 
         complete_path = output_dir / "COMPLETE.json"
         tmp_complete = staging_dir / "COMPLETE.json"
         tmp_complete.write_text(
-            json.dumps({"completed_at_utc": now_utc, "frames_extracted": len(records)}, indent=2),
+            json.dumps({"completed_at_utc": now_utc, "frames_extracted": len(all_records)}, indent=2),
             encoding="utf-8",
         )
         tmp_complete.replace(complete_path)

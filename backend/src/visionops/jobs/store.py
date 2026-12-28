@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import DateTime, Integer, String, Text, create_engine, select
+from sqlalchemy import DateTime, Integer, String, Text, create_engine, func, inspect, select, text
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column
 
 
@@ -24,6 +24,7 @@ class JobRow(Base):
     __tablename__ = "jobs"
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    project_id: Mapped[str] = mapped_column(String(64), default="default", nullable=False, index=True)
     operation: Mapped[str] = mapped_column(String(64), nullable=False)
     status: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
     idempotency_key: Mapped[str | None] = mapped_column(String(128), nullable=True, unique=True)
@@ -42,6 +43,7 @@ class JobRow(Base):
     def to_dict(self) -> dict[str, Any]:
         return {
             "id": self.id,
+            "project_id": self.project_id,
             "operation": self.operation,
             "status": self.status,
             "config": json.loads(self.config_json),
@@ -110,8 +112,21 @@ class JobStore:
 
         connect_args = {"check_same_thread": False} if url.startswith("sqlite:") else {}
         self.engine = create_engine(url, connect_args=connect_args, future=True)
+        if url.startswith("sqlite:"):
+            from visionops.storage.catalog import configure_sqlite_pragmas
+
+            configure_sqlite_pragmas(self.engine)
         Base.metadata.create_all(self.engine)
+        self._ensure_project_id_column()
         self._seed_builtin_presets()
+
+    def _ensure_project_id_column(self) -> None:
+        """Idempotent upgrade for existing visionops.db tables lacking jobs.project_id."""
+        cols = {c["name"] for c in inspect(self.engine).get_columns("jobs")}
+        if "project_id" not in cols:
+            with self.engine.begin() as conn:
+                conn.execute(text("ALTER TABLE jobs ADD COLUMN project_id VARCHAR(64) NOT NULL DEFAULT 'default'"))
+                conn.execute(text("CREATE INDEX IF NOT EXISTS ix_jobs_project_created ON jobs (project_id, created_at DESC)"))
 
     def _seed_builtin_presets(self) -> None:
         with Session(self.engine) as session:
@@ -171,8 +186,13 @@ class JobStore:
         config: dict[str, Any],
         *,
         idempotency_key: str | None = None,
+        project_id: str | None = None,
     ) -> tuple[dict[str, Any], bool]:
-        config_str = json.dumps(config, sort_keys=True)
+        effective_project = str(project_id or config.get("project_id") or "default").strip() or "default"
+        cfg_copy = dict(config)
+        if effective_project != "default" or "project_id" in cfg_copy:
+            cfg_copy["project_id"] = effective_project
+        config_str = json.dumps(cfg_copy, sort_keys=True)
         with Session(self.engine) as session:
             if idempotency_key:
                 existing = session.scalar(select(JobRow).where(JobRow.idempotency_key == idempotency_key))
@@ -183,12 +203,13 @@ class JobStore:
 
             row = JobRow(
                 id=str(uuid.uuid4()),
+                project_id=effective_project,
                 operation=operation,
                 status="queued",
                 idempotency_key=idempotency_key,
                 config_json=config_str,
                 progress_current=0,
-                progress_total=len(config.get("source_paths", [])),
+                progress_total=int(cfg_copy.get("matched_total", len(cfg_copy.get("source_paths", [])))),
             )
             session.add(row)
             session.commit()
@@ -200,12 +221,27 @@ class JobStore:
             row = session.get(JobRow, job_id)
             return row.to_dict() if row else None
 
-    def list_jobs(self, limit: int = 50) -> list[dict[str, Any]]:
+    def list_jobs(self, limit: int = 50, *, project_id: str | None = None) -> list[dict[str, Any]]:
         with Session(self.engine) as session:
-            rows = session.scalars(
-                select(JobRow).order_by(JobRow.created_at.desc()).limit(limit)
-            ).all()
+            stmt = select(JobRow)
+            if project_id:
+                stmt = stmt.where(JobRow.project_id == project_id)
+            rows = session.scalars(stmt.order_by(JobRow.created_at.desc()).limit(limit)).all()
             return [r.to_dict() for r in rows]
+
+    def count_jobs_by_project(self) -> dict[str, int]:
+        with Session(self.engine) as session:
+            rows = session.execute(select(JobRow.project_id, func.count(JobRow.id)).group_by(JobRow.project_id)).all()
+            return {str(pid): int(cnt) for pid, cnt in rows}
+
+    def delete_jobs_for_project(self, project_id: str) -> int:
+        with Session(self.engine) as session:
+            rows = session.scalars(select(JobRow).where(JobRow.project_id == project_id)).all()
+            count = len(rows)
+            for row in rows:
+                session.delete(row)
+            session.commit()
+            return count
 
     def request_cancel(self, job_id: str) -> dict[str, Any] | None:
         with Session(self.engine) as session:

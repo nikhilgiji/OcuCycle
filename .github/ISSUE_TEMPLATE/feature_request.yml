@@ -1,0 +1,46 @@
+name: Feature Request
+description: Propose a new engine feature, dataset format, plugin operator, or UX improvement
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        OcuCycle is **100% pure Apache-2.0** (zero AGPL/GPL dependencies). Please describe your proposal below.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem / Workflow Need
+      description: What computer vision, curation, post-training, or 3D robotics bottleneck does this solve?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Solution
+      description: Describe the API, CLI, SDK, or UI behavior you envision.
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Product Area
+      options:
+        - Dataset Catalog & DuckDB Analytics
+        - Git VisionVCS & Versioning
+        - Embeddings, Similarity & One-Shot
+        - Curation, Shards, SFT & RLHF / GRPO
+        - Model Evaluation, TIDE & Live Inference
+        - Team Collaboration, Review Queues & RBAC
+        - Python SDK, CLI & Plugins (`@ocucycle_operator`)
+        - Experimental 3D Spatial & Ray Distributed Scale
+        - Docker, Security & Docs Portal
+    validations:
+      required: true
+  - type: checkboxes
+    id: license_check
+    attributes:
+      label: Apache-2.0 Compliance Check
+      options:
+        - label: Any suggested third-party dependency uses a permissive license (Apache-2.0 / MIT / BSD — no AGPL/GPL/SSPL).
+          required: true

@@ -1,0 +1,1589 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OcuCycle V3.5 — Focused E2E QA Workbench (Catalog · Versioning/VCS · Embeddings/One-Shot · Curation/SFT)</title>
+  <style>
+    :root {
+      --bg: #090c12;
+      --bg-elev: #101521;
+      --bg-card: #141b2a;
+      --bg-soft: #1a2336;
+      --border: #253149;
+      --border-strong: #38496c;
+      --text: #e8eef9;
+      --text-muted: #93a3c0;
+      --accent: #6366f1;
+      --accent-soft: rgba(99, 102, 241, 0.16);
+      --cyan: #22d3ee;
+      --cyan-soft: rgba(34, 211, 238, 0.14);
+      --green: #10b981;
+      --green-soft: rgba(16, 185, 129, 0.15);
+      --amber: #f59e0b;
+      --amber-soft: rgba(245, 158, 11, 0.16);
+      --red: #ef4444;
+      --red-soft: rgba(239, 68, 68, 0.15);
+      --code-bg: #070a10;
+      --shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+    }
+    html[data-theme="light"] {
+      --bg: #f5f7fb;
+      --bg-elev: #ffffff;
+      --bg-card: #ffffff;
+      --bg-soft: #f1f5f9;
+      --border: #dbe3ef;
+      --border-strong: #b6c4da;
+      --text: #0f172a;
+      --text-muted: #475569;
+      --accent: #4f46e5;
+      --accent-soft: rgba(79, 70, 229, 0.10);
+      --cyan: #0284c7;
+      --cyan-soft: rgba(2, 132, 199, 0.10);
+      --green: #059669;
+      --green-soft: rgba(5, 150, 105, 0.12);
+      --amber: #d97706;
+      --amber-soft: rgba(217, 119, 6, 0.12);
+      --red: #dc2626;
+      --red-soft: rgba(220, 38, 38, 0.12);
+      --code-bg: #0f172a;
+      --shadow: 0 6px 22px rgba(15, 23, 42, 0.06);
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.55;
+      min-height: 100vh;
+    }
+    code, pre {
+      font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+
+    .topbar {
+      position: sticky; top: 0; z-index: 50;
+      background: color-mix(in srgb, var(--bg-elev) 92%, transparent);
+      backdrop-filter: blur(14px);
+      border-bottom: 1px solid var(--border);
+    }
+    .topbar-inner {
+      max-width: 1380px; margin: 0 auto; padding: 12px 20px;
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
+    }
+    .brand { display: flex; align-items: center; gap: 11px; }
+    .brand-logo {
+      width: 36px; height: 36px; border-radius: 10px; background: #0f172a;
+      display: grid; place-items: center; padding: 4px; border: 1px solid var(--border-strong);
+    }
+    .brand h1 { margin: 0; font-size: 15.5px; font-weight: 750; letter-spacing: -0.015em; }
+    .brand p { margin: 0; font-size: 11.5px; color: var(--text-muted); }
+
+    .top-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
+    .btn {
+      appearance: none; border: 1px solid var(--border-strong); background: var(--bg-soft);
+      color: var(--text); border-radius: 9px; padding: 7px 11px; font-size: 12px; font-weight: 600;
+      cursor: pointer; transition: all 0.15s ease; display: inline-flex; align-items: center; gap: 5px;
+    }
+    .btn:hover { border-color: var(--accent); transform: translateY(-1px); }
+    .btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .btn-primary:hover { filter: brightness(1.08); }
+    .btn-danger { border-color: color-mix(in srgb, var(--red) 45%, var(--border)); color: var(--red); }
+
+    .container { max-width: 1380px; margin: 0 auto; padding: 18px 20px 64px; }
+
+    .setup-card, .kit-card {
+      background: var(--bg-card); border: 1px solid var(--border); border-radius: 15px;
+      padding: 16px 18px; margin-bottom: 16px; box-shadow: var(--shadow);
+    }
+    .kit-card summary {
+      cursor: pointer; font-weight: 700; font-size: 13.5px;
+      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px;
+    }
+    .setup-grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 10px; margin-top: 12px;
+    }
+    .field label {
+      display: block; font-size: 10.5px; font-weight: 700; text-transform: uppercase;
+      letter-spacing: 0.05em; color: var(--text-muted); margin-bottom: 4px;
+    }
+    .field input, .field select, textarea {
+      width: 100%; background: var(--bg-soft); color: var(--text);
+      border: 1px solid var(--border); border-radius: 8px; padding: 7px 10px; font-size: 12.5px; outline: none;
+    }
+    .field input:focus, .field select:focus, textarea:focus { border-color: var(--accent); }
+
+    .cmd-strip {
+      margin-top: 10px; display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 8px;
+    }
+    .cmd-box {
+      background: var(--code-bg); color: #c7d2fe; border: 1px solid #1e293b; border-radius: 9px;
+      padding: 8px 10px; font-size: 11px; display: flex; align-items: center; justify-content: space-between;
+      gap: 8px; overflow-x: auto;
+    }
+    .cmd-box button {
+      flex-shrink: 0; background: #1e293b; color: #e2e8f0; border: 1px solid #334155;
+      border-radius: 6px; padding: 3px 8px; font-size: 10.5px; cursor: pointer; font-weight: 600;
+    }
+    .cmd-box button:hover { background: var(--accent); border-color: var(--accent); }
+
+    .kit-table-wrap { overflow-x: auto; margin-top: 10px; }
+    .kit-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    .kit-table th, .kit-table td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
+    .kit-table th { font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-muted); background: var(--bg-soft); }
+    .kit-table a { color: var(--cyan); text-decoration: none; font-weight: 600; }
+    .kit-table a:hover { text-decoration: underline; }
+
+    .kpi-grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(148px, 1fr));
+      gap: 10px; margin-bottom: 14px;
+    }
+    .kpi {
+      background: var(--bg-card); border: 1px solid var(--border); border-radius: 13px; padding: 12px 14px;
+    }
+    .kpi-label { font-size: 10.5px; color: var(--text-muted); font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; }
+    .kpi-val { font-size: 22px; font-weight: 800; margin-top: 2px; font-variant-numeric: tabular-nums; }
+    .kpi-gate { font-size: 13px; font-weight: 800; margin-top: 6px; padding: 3px 9px; border-radius: 999px; display: inline-block; }
+    .gate-ready { background: var(--green-soft); color: var(--green); }
+    .gate-progress { background: var(--accent-soft); color: var(--accent); }
+    .gate-blocked { background: var(--red-soft); color: var(--red); }
+
+    .c-green { color: var(--green); }
+    .c-amber { color: var(--amber); }
+    .c-red { color: var(--red); }
+    .c-accent { color: var(--accent); }
+    .c-cyan { color: var(--cyan); }
+
+    .progress-track {
+      height: 8px; background: var(--bg-soft); border-radius: 999px; overflow: hidden;
+      margin-bottom: 16px; border: 1px solid var(--border); display: flex;
+    }
+    .seg-pass { background: var(--green); height: 100%; transition: width 0.25s; }
+    .seg-improve { background: var(--amber); height: 100%; transition: width 0.25s; }
+    .seg-fail { background: var(--red); height: 100%; transition: width 0.25s; }
+
+    .nav-row {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+      gap: 10px; margin-bottom: 14px;
+    }
+    .phase-tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+    .phase-tab {
+      border: 1px solid var(--border); background: var(--bg-card); color: var(--text);
+      padding: 8px 12px; border-radius: 10px; font-size: 12px; font-weight: 600;
+      cursor: pointer; display: inline-flex; align-items: center; gap: 7px; transition: all 0.15s;
+    }
+    .phase-tab:hover { border-color: var(--accent); }
+    .phase-tab.active {
+      background: var(--accent); border-color: var(--accent); color: #fff;
+      box-shadow: 0 4px 14px rgba(99, 102, 241, 0.32);
+    }
+    .pill-count {
+      font-family: ui-monospace, monospace; font-size: 10.5px; padding: 1px 6px; border-radius: 999px;
+      background: rgba(255, 255, 255, 0.16);
+    }
+    .phase-tab:not(.active) .pill-count { background: var(--bg-soft); color: var(--text-muted); }
+
+    .filter-row { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
+    .filter-row input {
+      width: 225px; background: var(--bg-card); color: var(--text);
+      border: 1px solid var(--border); border-radius: 8px; padding: 7px 10px; font-size: 12px;
+    }
+    .filter-row select {
+      background: var(--bg-card); color: var(--text);
+      border: 1px solid var(--border); border-radius: 8px; padding: 7px 9px; font-size: 12px;
+    }
+
+    .phase-banner {
+      background: linear-gradient(135deg, var(--accent-soft), var(--cyan-soft));
+      border: 1px solid var(--border-strong); border-radius: 14px;
+      padding: 14px 18px; margin-bottom: 14px;
+    }
+    .phase-banner h2 { margin: 0 0 4px; font-size: 15.5px; }
+    .phase-banner p { margin: 0; font-size: 12.5px; color: var(--text-muted); }
+
+    .test-list { display: flex; flex-direction: column; gap: 14px; }
+    .tc-card {
+      background: var(--bg-card); border: 1px solid var(--border); border-left: 4px solid var(--border-strong);
+      border-radius: 14px; overflow: hidden; box-shadow: var(--shadow);
+    }
+    .tc-card[data-status="pass"] { border-left-color: var(--green); }
+    .tc-card[data-status="improve"] { border-left-color: var(--amber); }
+    .tc-card[data-status="fail"], .tc-card[data-status="blocked"] { border-left-color: var(--red); }
+
+    .tc-head {
+      padding: 13px 16px; background: var(--bg-soft); border-bottom: 1px solid var(--border);
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
+    }
+    .tc-title-wrap { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; flex: 1; min-width: 240px; }
+    .tc-id {
+      font-family: ui-monospace, monospace; font-size: 11px; font-weight: 800;
+      background: var(--accent-soft); color: var(--accent); padding: 2px 8px; border-radius: 6px;
+    }
+    .tc-title { margin: 0; font-size: 14px; font-weight: 700; }
+    .tc-loc {
+      font-size: 11px; color: var(--text-muted); background: var(--bg-card);
+      border: 1px solid var(--border); border-radius: 6px; padding: 2px 7px;
+    }
+    .tc-controls { display: flex; align-items: center; gap: 8px; }
+    .tc-check-badge {
+      font-family: ui-monospace, monospace; font-size: 11px; color: var(--text-muted);
+      padding: 3px 8px; border-radius: 999px; background: var(--bg-card); border: 1px solid var(--border);
+    }
+    .status-select {
+      border-radius: 8px; border: 1px solid var(--border-strong); background: var(--bg-card);
+      color: var(--text); padding: 5px 9px; font-size: 12px; font-weight: 700; cursor: pointer;
+    }
+    .status-select[data-val="pass"] { background: var(--green-soft); color: var(--green); border-color: var(--green); }
+    .status-select[data-val="improve"] { background: var(--amber-soft); color: var(--amber); border-color: var(--amber); }
+    .status-select[data-val="fail"], .status-select[data-val="blocked"] { background: var(--red-soft); color: var(--red); border-color: var(--red); }
+
+    .tc-collapse-btn {
+      background: var(--bg-card); border: 1px solid var(--border); color: var(--text-muted);
+      border-radius: 7px; padding: 4px 8px; font-size: 11px; cursor: pointer; font-weight: 600;
+    }
+    .tc-collapse-btn:hover { color: var(--text); border-color: var(--accent); }
+
+    .tc-dataset-bar {
+      padding: 8px 16px; background: color-mix(in srgb, var(--cyan-soft) 55%, var(--bg-card));
+      border-bottom: 1px solid var(--border); font-size: 11.5px;
+      display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px;
+    }
+    .ds-tag {
+      font-family: ui-monospace, monospace; font-size: 10.5px; font-weight: 700;
+      padding: 2px 7px; border-radius: 5px; background: var(--cyan-soft); color: var(--cyan);
+    }
+    .ds-field strong { color: var(--text); }
+    .ds-field { color: var(--text-muted); }
+
+    .tc-body {
+      padding: 14px 16px 16px; display: grid;
+      grid-template-columns: minmax(0, 1.08fr) minmax(0, 1.08fr); gap: 14px;
+    }
+    .tc-card.collapsed .tc-body, .tc-card.collapsed .tc-dataset-bar { display: none; }
+
+    @media (max-width: 960px) { .tc-body { grid-template-columns: 1fr; } }
+    .section-box {
+      background: var(--bg-soft); border: 1px solid var(--border); border-radius: 11px; padding: 12px 14px;
+    }
+    .section-box h4 {
+      margin: 0 0 8px; font-size: 11.5px; font-weight: 750; text-transform: uppercase;
+      letter-spacing: 0.05em; color: var(--text-muted);
+    }
+    .steps-ol { margin: 0; padding-left: 18px; font-size: 12.5px; display: flex; flex-direction: column; gap: 6px; }
+    .steps-ol code, .edge-box code, .verify-item code {
+      background: color-mix(in srgb, var(--accent-soft) 65%, var(--bg-card));
+      padding: 1px 5px; border-radius: 4px; font-size: 11.5px;
+    }
+
+    .edge-box {
+      margin-top: 10px; padding: 9px 11px; border-radius: 8px;
+      background: var(--amber-soft); border: 1px solid color-mix(in srgb, var(--amber) 35%, var(--border));
+      font-size: 12px;
+    }
+    .edge-box strong { color: var(--amber); display: block; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 3px; }
+
+    .inline-cmd {
+      margin: 10px 0 0; padding: 9px 11px; border-radius: 8px; background: var(--code-bg);
+      color: #c7d2fe; font-size: 11px; overflow-x: auto; border: 1px solid #1e293b; white-space: pre-wrap;
+    }
+
+    .verify-list { display: flex; flex-direction: column; gap: 6px; }
+    .verify-item {
+      display: flex; align-items: flex-start; gap: 8px; font-size: 12.3px; cursor: pointer;
+      padding: 5px 7px; border-radius: 7px; background: var(--bg-card); border: 1px solid var(--border);
+      transition: border-color 0.15s;
+    }
+    .verify-item:hover { border-color: var(--accent); }
+    .verify-item input { margin-top: 3px; accent-color: var(--green); flex-shrink: 0; width: 15px; height: 15px; }
+    .verify-item.checked {
+      background: color-mix(in srgb, var(--green-soft) 60%, var(--bg-card));
+      border-color: color-mix(in srgb, var(--green) 45%, var(--border));
+    }
+    .verify-item.checked span { text-decoration: line-through; opacity: 0.78; }
+
+    .tc-notes {
+      grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr) 230px; gap: 12px; align-items: start;
+    }
+    @media (max-width: 720px) { .tc-notes { grid-template-columns: 1fr; } }
+    .tc-notes textarea { min-height: 62px; resize: vertical; font-family: inherit; font-size: 12.5px; }
+    .hint-line { font-size: 11px; color: var(--text-muted); margin-top: 4px; }
+
+    .toast {
+      position: fixed; bottom: 20px; right: 20px; background: #0f172a; color: #f8fafc;
+      border: 1px solid var(--accent); padding: 10px 16px; border-radius: 10px;
+      font-size: 12.5px; font-weight: 600; box-shadow: 0 10px 30px rgba(0,0,0,0.45);
+      opacity: 0; transform: translateY(10px); pointer-events: none; transition: all 0.2s ease; z-index: 100;
+    }
+    .toast.show { opacity: 1; transform: translateY(0); }
+
+    @media print {
+      .topbar, .filter-row, .cmd-strip, .btn, .tc-collapse-btn { display: none !important; }
+      body { background: #fff; color: #000; }
+      .tc-card { break-inside: avoid; box-shadow: none; border: 1px solid #ccc; }
+      .tc-card.collapsed .tc-body, .tc-card.collapsed .tc-dataset-bar { display: grid !important; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-logo" aria-hidden="true">
+          <svg width="26" height="26" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <defs>
+              <linearGradient id="qaDot1" x1="12" y1="12" x2="26" y2="26" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#38BDF8"/>
+                <stop offset="100%" stop-color="#0284C7"/>
+              </linearGradient>
+              <linearGradient id="qaDot2" x1="36" y1="8" x2="54" y2="28" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#34D399"/>
+                <stop offset="100%" stop-color="#0D9488"/>
+              </linearGradient>
+              <linearGradient id="qaDot3" x1="8" y1="34" x2="32" y2="56" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#60A5FA"/>
+                <stop offset="100%" stop-color="#4F46E5"/>
+              </linearGradient>
+              <linearGradient id="qaDot4" x1="32" y1="30" x2="60" y2="58" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#818CF8"/>
+                <stop offset="100%" stop-color="#7C3AED"/>
+              </linearGradient>
+            </defs>
+            <circle cx="19" cy="19" r="6.5" fill="url(#qaDot1)"/>
+            <circle cx="45" cy="18" r="8.5" fill="url(#qaDot2)"/>
+            <circle cx="19" cy="45" r="10.2" fill="url(#qaDot3)"/>
+            <circle cx="46" cy="44" r="12.5" fill="url(#qaDot4)"/>
+          </svg>
+        </div>
+        <div>
+          <h1>OcuCycle V3.5 — Focused E2E QA Workbench (Core 4 Data &amp; Post-Training Engines)</h1>
+          <p>4 Focused Phases · 25 Exhaustive Tests · Dataset Catalog · Versioning &amp; VCS · Embeddings &amp; One-Shot · Curation, Shards &amp; SFT/RLHF · Pure Apache-2.0</p>
+        </div>
+      </div>
+      <div class="top-actions">
+        <button class="btn" id="btn-expand-all" type="button">Expand All</button>
+        <button class="btn" id="btn-collapse-all" type="button">Collapse All</button>
+        <button class="btn" id="btn-theme" type="button">Light / Dark</button>
+        <button class="btn btn-primary" id="btn-copy-md" type="button">Copy QA Report .md</button>
+        <button class="btn" id="btn-dl-md" type="button">Download .md</button>
+        <button class="btn" id="btn-dl-json" type="button">Export JSON</button>
+        <label class="btn" style="margin:0;">
+          Import JSON
+          <input type="file" id="input-import-json" accept=".json" style="display:none;" />
+        </label>
+        <button class="btn btn-danger" id="btn-reset" type="button">Reset</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- Pre-Flight Launch & Session Metadata -->
+    <section class="setup-card">
+      <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;">
+        <strong style="font-size:13.5px;">Focused QA Test Session &amp; Quick Launch Commands</strong>
+        <span style="font-size:11.5px;color:var(--text-muted);">Auto-saved in browser localStorage · Click "Copy QA Report .md" when finished and paste results back</span>
+      </div>
+      <div class="setup-grid">
+        <div class="field"><label for="meta-tester">Tester Name</label><input id="meta-tester" placeholder="e.g. Nikhil" /></div>
+        <div class="field"><label for="meta-env">OS / Hardware / GPU</label><input id="meta-env" placeholder="e.g. MacBook Pro M5 Pro (24GB)" /></div>
+        <div class="field"><label for="meta-branch">Branch / Build Mode</label><input id="meta-branch" value="development (OcuCycle V3.5 · Pure Apache-2.0 · Source / Docker)" /></div>
+        <div class="field"><label for="meta-date">Test Date</label><input id="meta-date" type="date" /></div>
+      </div>
+      <div class="cmd-strip">
+        <div class="cmd-box">
+          <code>VISIONOPS_OPEN_IN_BROWSER=1 .venv/bin/python -m visionops.desktop</code>
+          <button type="button" data-copy="VISIONOPS_OPEN_IN_BROWSER=1 .venv/bin/python -m visionops.desktop">Copy Local Studio</button>
+        </div>
+        <div class="cmd-box">
+          <code>docker compose -f docker/docker-compose.yml --profile team-cpu up --build</code>
+          <button type="button" data-copy="docker compose -f docker/docker-compose.yml --profile team-cpu up --build">Copy Docker Team</button>
+        </div>
+        <div class="cmd-box">
+          <code>open website/docs.html</code>
+          <button type="button" data-copy="open website/docs.html">Copy Open Docs</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Pure Apache-2.0 Testing Dataset Kit (MacBook Pro M5 Pro) -->
+    <details class="kit-card" open>
+      <summary>
+        <span>Recommended Open-Source Testing Datasets (MacBook Pro M5 Pro · Pure Apache-2.0 · Zero Ultralytics)</span>
+        <span style="font-size:11.5px;font-weight:500;color:var(--text-muted);">Click to expand / collapse · Prepare these 5 lightweight packs once, then run all 25 tests smoothly</span>
+      </summary>
+      <div class="cmd-strip" style="margin-top:10px;">
+        <div class="cmd-box">
+          <code>curl -L https://s3.amazonaws.com/fast-ai-imageclas/imagenette2-320.tgz -o /tmp/imagenette2-320.tgz &amp;&amp; mkdir -p data/output/scale_pack &amp;&amp; tar -xzf /tmp/imagenette2-320.tgz -C data/output/scale_pack</code>
+          <button type="button" data-copy="curl -L https://s3.amazonaws.com/fast-ai-imageclas/imagenette2-320.tgz -o /tmp/imagenette2-320.tgz && mkdir -p data/output/scale_pack && tar -xzf /tmp/imagenette2-320.tgz -C data/output/scale_pack">Copy DS-1 Imagenette</button>
+        </div>
+        <div class="cmd-box">
+          <code>mkdir -p data/output/leak_train data/output/leak_val data/output/dupe_pack /tmp/qa_nas_mount &amp;&amp; ls data/output/scale_pack/imagenette2-320/train/n01440764/*.JPEG | head -n 40 | xargs -I{} cp {} data/output/leak_train/ &amp;&amp; ls data/output/scale_pack/imagenette2-320/val/n01440764/*.JPEG | head -n 20 | xargs -I{} cp {} data/output/leak_val/ &amp;&amp; ls data/output/leak_train/*.JPEG | head -n 5 | xargs -I{} cp {} data/output/leak_val/ &amp;&amp; ls data/output/leak_train/*.JPEG | head -n 20 | xargs -I{} cp {} /tmp/qa_nas_mount/</code>
+          <button type="button" data-copy="mkdir -p data/output/leak_train data/output/leak_val data/output/dupe_pack /tmp/qa_nas_mount && ls data/output/scale_pack/imagenette2-320/train/n01440764/*.JPEG | head -n 40 | xargs -I{} cp {} data/output/leak_train/ && ls data/output/scale_pack/imagenette2-320/val/n01440764/*.JPEG | head -n 20 | xargs -I{} cp {} data/output/leak_val/ && ls data/output/leak_train/*.JPEG | head -n 5 | xargs -I{} cp {} data/output/leak_val/ && ls data/output/leak_train/*.JPEG | head -n 20 | xargs -I{} cp {} /tmp/qa_nas_mount/">Copy Dupe/Leak/Mount Setup</button>
+        </div>
+      </div>
+      <div class="kit-table-wrap">
+        <table class="kit-table">
+          <thead><tr><th>Dataset ID</th><th>Recommended Dataset &amp; Size</th><th>Where to Download</th><th>Put In Folder</th><th>Used In Tests</th></tr></thead>
+          <tbody>
+            <tr>
+              <td><strong>DS-1 · Scale &amp; Split Pack</strong></td>
+              <td><strong>Imagenette2-320</strong> (Apache-2.0, ~95 MB, <strong>13,394 images</strong> across 10 clean classes in <code>train/</code> &amp; <code>val/</code>)</td>
+              <td><a href="https://github.com/fastai/imagenette" target="_blank" rel="noopener">Fast.ai Imagenette2-320 ↗</a> (1-click command above)</td>
+              <td><code>output/scale_pack/</code> + <code>output/leak_train/</code> + <code>output/leak_val/</code> + <code>/tmp/qa_nas_mount/</code></td>
+              <td>CAT-01..05, VCS-01..06, EMB-01..04, CUR-01, CUR-02, CUR-04, CUR-08</td>
+            </tr>
+            <tr>
+              <td><strong>DS-2 · Video Clips (Static + Motion)</strong></td>
+              <td><strong>2–3 Short 1080p MP4s</strong> (10–30s each; include 1 clip with pauses/static background + 1 moving street/traffic clip, ~30 MB)</td>
+              <td><a href="https://www.pexels.com/videos/" target="_blank" rel="noopener">Pexels Free Videos ↗</a> or any phone MP4</td>
+              <td><code>input/</code> (inside your active project root)</td>
+              <td>CAT-03, CAT-04 (720p Proxy), CAT-05 (Batch Extract), CUR-02 (Motion-Gated Sampler)</td>
+            </tr>
+            <tr>
+              <td><strong>DS-3 · Niche SKU / Object Pack</strong></td>
+              <td><strong>MVTec AD</strong> (e.g., <em>Bottle</em> or <em>Screw</em>, ~60 MB) OR 15 phone photos of 1 specific desk object (mug/bottle/watch) + 3 lookalike object photos</td>
+              <td><a href="https://www.mvtec.com/company/research/datasets/mvtec-ad" target="_blank" rel="noopener">MVTec AD ↗</a> (or own 15 photos)</td>
+              <td><code>output/niche_oneshot/</code></td>
+              <td>EMB-05 (One-Shot Positive + Negative Canvas → VLM Judge → RF-DETR Export)</td>
+            </tr>
+            <tr>
+              <td><strong>DS-4 · PII Faces &amp; License Plates</strong></td>
+              <td><strong>15–25 Street / Portrait / Car Plate Photos</strong> (~15 MB, visible human faces &amp; rear car license plates)</td>
+              <td><a href="https://www.pexels.com/search/street%20car%20people/" target="_blank" rel="noopener">Pexels Street &amp; People ↗</a></td>
+              <td><code>output/pii_samples/</code></td>
+              <td>CUR-03 (Deterministic PII Blur / Pixelate / Solid Mask + SHA-256 Receipt)</td>
+            </tr>
+            <tr>
+              <td><strong>DS-5 · Built-In Pre-Filled JSON</strong></td>
+              <td><strong>Zero download needed</strong> — OcuCycle UI pre-populates sample JSON specs for Multi-Cam Episodes, RLHF Model A/B outputs, SFT/GRPO rollouts &amp; Polars metadata archives</td>
+              <td>Pre-filled inside OcuCycle UI cards</td>
+              <td>In-UI JSON editors + VisionVCS <code>HEAD</code></td>
+              <td>VCS-04, VCS-06, VCS-07, CUR-05, CUR-06, CUR-07, CUR-08</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </details>
+
+    <!-- Live Progress KPIs -->
+    <section class="kpi-grid">
+      <div class="kpi"><div class="kpi-label">QA Gate</div><div id="kpi-gate" class="kpi-gate gate-progress">IN PROGRESS</div></div>
+      <div class="kpi"><div class="kpi-label">Test Cases</div><div class="kpi-val c-accent" id="kpi-total">25</div></div>
+      <div class="kpi"><div class="kpi-label">Passed</div><div class="kpi-val c-green" id="kpi-pass">0</div></div>
+      <div class="kpi"><div class="kpi-label">Needs Work</div><div class="kpi-val c-amber" id="kpi-improve">0</div></div>
+      <div class="kpi"><div class="kpi-label">Failed / Blocked</div><div class="kpi-val c-red" id="kpi-fail">0</div></div>
+      <div class="kpi"><div class="kpi-label">Granular Checks</div><div class="kpi-val c-cyan" id="kpi-checks">0 / 0</div></div>
+      <div class="kpi"><div class="kpi-label">Completion</div><div class="kpi-val" id="kpi-pct">0%</div></div>
+    </section>
+
+    <div class="progress-track" aria-label="Testing progress">
+      <div class="seg-pass" id="bar-pass" style="width:0%"></div>
+      <div class="seg-improve" id="bar-improve" style="width:0%"></div>
+      <div class="seg-fail" id="bar-fail" style="width:0%"></div>
+    </div>
+
+    <!-- 4 Focused Phase Tabs & Filters -->
+    <div class="nav-row">
+      <div class="phase-tabs" role="tablist">
+        <button class="phase-tab active" data-phase="phase1" type="button">P1 · Dataset Catalog (1M+) <span class="pill-count" id="cnt-phase1">0/0</span></button>
+        <button class="phase-tab" data-phase="phase2" type="button">P2 · Versioning, DAGs &amp; VisionVCS <span class="pill-count" id="cnt-phase2">0/0</span></button>
+        <button class="phase-tab" data-phase="phase3" type="button">P3 · Embeddings &amp; One-Shot VLM <span class="pill-count" id="cnt-phase3">0/0</span></button>
+        <button class="phase-tab" data-phase="phase4" type="button">P4 · Curation, Shards, SFT &amp; RLHF <span class="pill-count" id="cnt-phase4">0/0</span></button>
+        <button class="phase-tab" data-phase="all" type="button">All <span id="lbl-all-total">25</span> <span class="pill-count" id="cnt-all">0/0</span></button>
+      </div>
+      <div class="filter-row">
+        <input type="search" id="search-input" placeholder="Search feature, button, dataset..." />
+        <select id="status-filter" aria-label="Filter by status">
+          <option value="all">All Statuses</option>
+          <option value="not_tested">Not Tested</option>
+          <option value="pass">Pass</option>
+          <option value="improve">Needs Improvement</option>
+          <option value="fail">Failed</option>
+          <option value="blocked">Blocked</option>
+          <option value="blockers_only">Blockers / Major Only</option>
+        </select>
+      </div>
+    </div>
+
+    <div id="phase-banner-mount"></div>
+    <section class="test-list" id="test-list"></section>
+  </main>
+
+  <div class="toast" id="toast">Saved</div>
+
+  <script>
+    const STORAGE_KEY = 'ocucycle_v35_core4_qa_v3';
+
+    const PHASES = {
+      phase1: {
+        title: 'Phase 1 — Dataset Catalog (1M+ Assets, Keyset Paging, 720p Proxies, Virtual Mounts & Batch Jobs)',
+        desc: 'Verify million-scale streaming WAL scanning, zero 200-image cap via keyset pagination, folder tree/search/media filters, Asset Detail Lightbox + 720p video proxy playback, Zero-Copy Virtual Cloud/NAS Mounts, and Chunked Background Batch Transform & Extract.'
+      },
+      phase2: {
+        title: 'Phase 2 — Dataset Split Versioning, Composite Snapshots, Pipeline DAGs, Git VisionVCS & Multi-Cam Episodes',
+        desc: 'Verify independent train/val/test split evolution (freezing val@v1 & test@v1), SQL Split Diff, immutable SHA-256 Composite Snapshots & JSONL export, Pipeline DAG diffs + 1-click rollback, full Git VisionVCS (stage, CAS commit, branches, tags, COCO round-trip, Semantic IoU Diff, 3-way merge conflicts, checkout, revert, reset), and Multi-Camera Synchronized Episodes.'
+      },
+      phase3: {
+        title: 'Phase 3 — Visual Embeddings, 2D PCA Cluster Map, Leakage Audit & One-Shot Visual Exemplar + VLM Judge',
+        desc: 'Verify embedding indexing (OpenCLIP or fast offline backend), reading 2D PCA clusters & outliers, Cosine Visual Search, Exact & Near-Duplicate clustering, Cross-Split Data Leakage Audit Matrix, and the 3-stage One-Shot Canvas (Positive + Negative boxes) → BYOM VLM Judge → RF-DETR/YOLO Student Export.'
+      },
+      phase4: {
+        title: 'Phase 4 — Data Curation, WebDataset Shards, PII Redaction, Mixtures & Charts, Multimodal SFT, Blind Elo RLHF-V & GRPO',
+        desc: 'Verify CAS Blobs (ingest/fsck/GC), sequential WebDataset .tar + Parquet/SQLite shards, Motion-Gated Keyframes, SemDeDup Coreset, PII Face/Plate Redaction (3 styles + SHA-256 receipt), Weighted Mixtures + all 4 Curation Charts, Blind Elo RLHF-V Arena (bias/κ audit + 4 TRL exports), Multimodal SFT Packager + Hygiene Gate, Verifiable RLVR/GRPO Builder, and all 6 Apache-2.0 Scale Accelerators.'
+      }
+    };
+
+    const TEST_CASES = [
+      /* ===================== PHASE 1: DATASET CATALOG (1M+) ===================== */
+      {
+        id: 'CAT-01',
+        phase: 'phase1',
+        title: 'Streaming WAL Catalog Scan (Output & Input), Incremental Rescan & Prune Deleted',
+        location: 'Data Engine → Dataset Catalog (1M+)',
+        ds: {
+          type: 'DS-1 + DS-2',
+          dataset: 'Imagenette2-320 (13,394 images in output/scale_pack/) + 2 MP4s in input/',
+          where: 'Place DS-1 in active project output/scale_pack/ and DS-2 videos in input/'
+        },
+        steps: [
+          'Create or open an isolated QA project on Overview, then open <strong>Data Engine → Dataset Catalog</strong>.',
+          'Click <strong>Scan Output</strong> and watch the streaming WAL scan index all 13,000+ images in <code>output/scale_pack/</code> (and leak folders).',
+          'Click <strong>Scan Input</strong> to index your DS-2 MP4 videos in <code>input/</code>.',
+          'Hover the <code>ⓘ</code> tooltip in the header/top bar and confirm clicking <strong>Read full guide in Docs ↗</strong> jumps directly to <code>#dataset-catalog</code>.',
+          'Delete 1 temporary test image on disk and click <strong>Scan Output</strong> again (incremental rescan with prune) to confirm total asset count decrements cleanly without re-hashing everything.'
+        ],
+        edge: 'Confirm the UI remains responsive during a 13k-image scan (no frozen browser or SQLite "database is locked" error) and total image count reflects the real disk total (NOT capped at 200!).',
+        verify: [
+          'Scan Output indexes all 13,394+ images cleanly with accurate total image & folder counts.',
+          'Scan Input indexes DS-2 videos with video count updated in the summary strip.',
+          'Incremental rescan runs noticeably faster and prunes the deleted test file cleanly.',
+          'Hover ⓘ info popover works cleanly and deep-links to /docs-portal/docs.html#dataset-catalog.'
+        ]
+      },
+      {
+        id: 'CAT-02',
+        phase: 'phase1',
+        title: 'O(1) Keyset Cursor Pagination (>300–13,394 Images Stress — Zero 200-Image Cap)',
+        location: 'Data Engine → Dataset Catalog → Pagination Bar',
+        ds: {
+          type: 'DS-1 (13k Imgs)',
+          dataset: 'Indexed Imagenette2-320 catalog from CAT-01',
+          where: 'Dataset Catalog main asset grid'
+        },
+        steps: [
+          'Confirm the catalog header displays the full indexed count (e.g., <code>13,000+ assets</code>), well beyond 200.',
+          'Click <strong>Next Page</strong> repeatedly across at least 6–8 pages (passing asset #200, #500, #800).',
+          'Click <strong>Previous Page</strong> to verify bidirectional cursor stepping.',
+          'Scroll rapidly through thumbnails on each page to verify lazy thumbnail caching generates sharp previews smoothly without browser lag.'
+        ],
+        edge: 'Measure perceived page-turn latency on page 8 vs. page 1 — keyset pagination should stay nearly instantaneous (&lt;50 ms) with zero duplicate items between consecutive pages.',
+        verify: [
+          'Catalog comfortably displays and paginates well past 200 images (thousands of indexed assets).',
+          'Next / Prev cursor paging stays fast with zero duplicate or skipped thumbnails across page boundaries.',
+          'Thumbnails render cleanly and cached re-visits load instantaneously.',
+          'Browser tab memory stays low and responsive while paging rapidly.'
+        ]
+      },
+      {
+        id: 'CAT-03',
+        phase: 'phase1',
+        title: 'Indexed Folders Tree, Media Filters (All / Images / Videos) & Substring Search',
+        location: 'Data Engine → Dataset Catalog (Left Folder Rail + Top Filter Bar)',
+        ds: {
+          type: 'DS-1 + DS-2',
+          dataset: 'Nested Imagenette class folders + indexed MP4 videos',
+          where: 'Left Indexed Folders sidebar + top search input & media pills'
+        },
+        steps: [
+          'Inspect the left <strong>Indexed Folders</strong> tree — verify nested subfolders (e.g., <code>scale_pack/imagenette2-320/train/n01440764</code>, <code>leak_train</code>, <code>leak_val</code>) appear with exact per-folder counts.',
+          'Click a specific subfolder in the left rail and verify the grid filters strictly to that folder.',
+          'Switch the media filter pills between <strong>All</strong>, <strong>Images</strong>, and <strong>Videos</strong>.',
+          'Click <strong>All Indexed Assets</strong>, then type a partial filename or subfolder token (e.g., <code>n0144</code> or <code>.mp4</code>) in the search box and confirm instant filtered results.',
+          'Clear search and confirm full catalog count restores.'
+        ],
+        edge: 'Test searching a gibberish string like <code>zzz_nonexistent_999</code> — should display a clean empty state with zero JS console errors.',
+        verify: [
+          'Left Indexed Folders rail displays real nested directories and accurate counts.',
+          'Clicking any folder filters the asset grid accurately; clicking All restores full view.',
+          'Media type filter pills (All / Images / Videos) filter strictly by media type.',
+          'Search bar filters across thousands of assets smoothly and handles zero-match queries gracefully.'
+        ]
+      },
+      {
+        id: 'CAT-04',
+        phase: 'phase1',
+        title: 'Asset Detail Lightbox, Cached FFprobe Metadata & 720p Video Proxy Playback',
+        location: 'Data Engine → Dataset Catalog → Asset Detail Modal',
+        ds: {
+          type: 'DS-1 + DS-2',
+          dataset: 'Any 1080p MP4 from DS-2 + 1 image from DS-1',
+          where: 'Click any image card, then filter to Videos and click an MP4 card'
+        },
+        steps: [
+          'Click any image thumbnail to open the <strong>Asset Detail Lightbox</strong> — check displayed dimensions (width × height), byte size, relative path, and full-res preview.',
+          'Close the modal, switch filter to <strong>Videos</strong>, and click an indexed 1080p MP4 card.',
+          'Verify video metadata (duration, resolution, FPS, codec via cached FFprobe) renders in the detail panel.',
+          'Click the <strong>720p Proxy</strong> toggle / button — confirm OcuCycle transcodes a browser-smooth 720p MP4 proxy into <code>var/state/cache</code> and plays smoothly without touching the original file.',
+          'Close and reopen the same video card to verify cached FFprobe metadata and the 720p proxy load instantly on second open.'
+        ],
+        edge: 'Confirm original video in <code>input/</code> remains 100% unmodified (read-only) after generating the 720p proxy.',
+        verify: [
+          'Image lightbox shows crisp full-resolution preview and accurate dimensions/size/path.',
+          'Video lightbox displays accurate FFprobe codec, resolution, FPS, and duration.',
+          '720p Proxy generates cleanly and plays smoothly inside the browser modal.',
+          'Reopening the same video reuses the cached proxy & FFprobe metadata instantly.'
+        ]
+      },
+      {
+        id: 'CAT-05',
+        phase: 'phase1',
+        title: 'Zero-Copy Virtual Cloud / NAS Mounts & Chunked Background Batch Jobs Drawer',
+        location: 'Data Engine → Dataset Catalog → Cloud Mounts & Batch Jobs Drawers',
+        ds: {
+          type: 'DS-1 Mirror + DS-2',
+          dataset: '/tmp/qa_nas_mount/ (20 images copied via Kit command) + indexed subfolder leak_train',
+          where: 'Click Cloud Mounts drawer, then click Batch Jobs drawer'
+        },
+        steps: [
+          'Click <strong>Cloud Mounts</strong> to open the virtual mount drawer.',
+          'Register a <code>local_bucket</code> mount: Alias = <code>qa-nas-mirror</code>, Provider = <code>local_bucket</code>, Bucket = <code>qa-mirror</code>, Local Mirror Path = <code>/tmp/qa_nas_mount</code>. Click <strong>Register Mount</strong>.',
+          'Click <strong>Scan Mount</strong> on <code>qa-nas-mirror</code> and confirm all 20 images are indexed zero-copy into the catalog without copying them into <code>output/</code>.',
+          'Close Cloud Mounts, filter the catalog to <code>leak_train</code>, and click <strong>Batch Jobs</strong>.',
+          'Configure a chunked <strong>Batch Transform</strong> (e.g., <code>letterbox 512×512</code>, format <code>webp</code>, output folder <code>catalog_batch_512</code>, chunk size <code>20</code>) and submit.',
+          'Verify the durable background job completes and writes WebP images into <code>output/catalog_batch_512/</code>.'
+        ],
+        edge: 'Also test registering a Cloud Mount with an invalid/non-existent path or empty alias — verify a clean validation message appears instead of a 500 error.',
+        verify: [
+          'Zero-copy local_bucket virtual mount registers and scans all 20 images cleanly.',
+          'Virtual mount assets appear in the catalog without duplicating files into output/.',
+          'Chunked Batch Transform submits cleanly and completes with transformed WebP outputs on disk.',
+          'Invalid mount input produces a clear user-friendly error message.'
+        ]
+      },
+
+      /* ===================== PHASE 2: VERSIONING, DAGs, GIT VISIONVCS & EPISODES ===================== */
+      {
+        id: 'VCS-01',
+        phase: 'phase2',
+        title: 'Split Versioning — Create Dataset & Auto-Partition Catalog (70 / 20 / 10) + Baseline Snapshot',
+        location: 'Data Engine → Dataset Versioning → Dataset Splits Sub-Tab',
+        ds: {
+          type: 'DS-1',
+          dataset: 'Indexed folder leak_train (40 imgs) or scale_pack subfolder',
+          where: 'Dataset Versioning → Dataset Splits → Left panel + Auto-Partition card'
+        },
+        steps: [
+          'Open <strong>Data Engine → Dataset Versioning</strong> (confirm <strong>Dataset Splits</strong> sub-tab is active).',
+          'Under <strong>Create Versioned Dataset</strong> (left panel), enter Name = <code>QA Imagenette Core</code> and Description = <code>Independent split versioning test</code>, then click <strong>Create Dataset</strong>.',
+          'Click <code>QA Imagenette Core</code> in the datasets list to load its split panel on the right.',
+          'In <strong>Auto-Partition Catalog (70 / 20 / 10)</strong>, set Catalog Subfolder = <code>leak_train</code> and Snapshot Tag = <code>release-v1</code>.',
+          'Click <strong>Partition &amp; Snapshot</strong>.'
+        ],
+        edge: 'Hover the top-right ⓘ icon and verify the link jumps directly to <code>#dataset-versioning</code> (the expanded Split Versioning & Composite Snapshots manual!).',
+        verify: [
+          'New versioned dataset is created and selectable in the left list.',
+          'Auto-Partition creates independent train@v1 (~70%), val@v1 (~20%), and test@v1 (~10%) pointers.',
+          'Composite Snapshot "release-v1" automatically appears at the bottom with a SHA-256 hash.',
+          'Dataset card badges update immediately with train/val/test item counts.'
+        ]
+      },
+      {
+        id: 'VCS-02',
+        phase: 'phase2',
+        title: 'Split Versioning — Evolve Single Split Independently (train@v2) & SQL-Native Split Diff',
+        location: 'Data Engine → Dataset Versioning → Dataset Splits Sub-Tab',
+        ds: {
+          type: 'DS-1',
+          dataset: 'Indexed folders leak_train & leak_val (or catalog_batch_512)',
+          where: 'Evolve Single Split Independently card + SQL-Native Split Version Diff card'
+        },
+        steps: [
+          'Inside <code>QA Imagenette Core</code>, locate <strong>Evolve Single Split Independently</strong> (top-right card).',
+          'Keep split dropdown set to <code>train</code>, enter Folder in output/ = <code>leak_val</code> (simulating a refreshed training pool), add Note = <code>Bumped train pool while keeping val@v1 &amp; test@v1 frozen</code>, and click <strong>Mint New train@vN Version</strong>.',
+          'Verify <code>train@v2</code> is minted with a new content hash while <code>val@v1</code> and <code>test@v1</code> remain strictly unchanged!',
+          'Scroll to <strong>SQL-Native Split Version Diff</strong>: select <strong>From version</strong> = <code>train@v1</code> and <strong>To version</strong> = <code>train@v2</code>, then click <strong>Compute Diff</strong>.'
+        ],
+        edge: 'Test diffing a version against itself (<code>train@v1 → train@v1</code>): must report <code>+0 Added, -0 Removed, ~0 Modified</code> and full <code>Unchanged</code> count.',
+        verify: [
+          'Minting train@v2 increments ONLY train while keeping val@v1 and test@v1 completely frozen.',
+          'Success banner reports minted ref, item count, and content hash.',
+          'SQL-Native Split Diff returns accurate +Added, -Removed, ~Modified, and Unchanged counts.',
+          'Self-diff (v1 → v1) cleanly reports 0 changes.'
+        ]
+      },
+      {
+        id: 'VCS-03',
+        phase: 'phase2',
+        title: 'Reproducible Composite Snapshots — Pin Latest Splits (SHA-256) & Export JSONL',
+        location: 'Data Engine → Dataset Versioning → Dataset Splits → Composite Snapshots',
+        ds: {
+          type: 'DS-1',
+          dataset: 'QA Imagenette Core (now having train@v2, val@v1, test@v1)',
+          where: 'Bottom panel: Reproducible Composite Snapshots'
+        },
+        steps: [
+          'Click <strong>+ Pin Latest Splits as Snapshot</strong>.',
+          'Verify a new immutable snapshot (<code>snap-v2</code>) appears showing exact pinned tuple: <code>train@v2</code> + <code>val@v1</code> + <code>test@v1</code> and a distinct <code>sha256:...</code> hash different from <code>release-v1</code>.',
+          'Click <strong>Export JSONL</strong> on <code>snap-v2</code>.',
+          'Check the success notice path and verify the exported manifest file exists under <code>output/snapshots/snap-v2/</code> and contains valid JSONL lines with split assignments.'
+        ],
+        edge: 'Also click <strong>Export JSONL</strong> on the older <code>release-v1</code> snapshot to confirm historical reproducibility still exports the exact original <code>train@v1</code> items!',
+        verify: [
+          'New composite snapshot pins train@v2 alongside frozen val@v1 and test@v1.',
+          'Snapshot displays a unique cryptographic sha256 fingerprint.',
+          'Export JSONL writes valid, non-empty manifest files into output/snapshots/<tag>/.',
+          'Historical release-v1 remains intact and independently exportable.'
+        ]
+      },
+      {
+        id: 'VCS-04',
+        phase: 'phase2',
+        title: 'Pipeline DAG Versioning — Commit v1 & v2, Parameter Diff, 1-Click Rollback & Run History',
+        location: 'Data Engine → Dataset Versioning → Pipeline DAGs Sub-Tab',
+        ds: {
+          type: 'DS-5 (In-UI JSON)',
+          dataset: 'Pre-filled / custom Pipeline DAG JSON config',
+          where: 'Dataset Versioning → Pipeline DAGs sub-tab'
+        },
+        steps: [
+          'Switch to the <strong>Pipeline DAGs</strong> sub-tab (confirm hover ⓘ links to <code>#pipeline-versioning</code>).',
+          'Under <strong>Commit Immutable Pipeline Version</strong>, enter Pipeline Name = <code>qa_prep_dag</code>, Notes = <code>640px letterbox baseline</code>, keep/enter a JSON config with <code>"width": 640, "blur_threshold": 15</code>, and click <strong>Commit</strong> (mints <code>v1</code>).',
+          'Edit the JSON to <code>"width": 1024, "blur_threshold": 30</code>, update Notes = <code>High-res sharp experiment</code>, and commit again (mints <code>v2</code>).',
+          'Select <code>qa_prep_dag</code> in <strong>Registered Pipelines</strong>, compare <code>v1 → v2</code> to inspect the exact parameter diff.',
+          'Click <strong>Rollback</strong> to <code>v1</code> — verify a new immutable <code>v3</code> is created matching <code>v1</code> without deleting <code>v2</code>, then execute a tracked run to verify <strong>Tracked Run History</strong> logs it.'
+        ],
+        edge: 'Try committing invalid/broken JSON syntax — must reject cleanly with an informative message rather than crashing.',
+        verify: [
+          'v1 and v2 commit cleanly as immutable numbered revisions.',
+          'Config Diff highlights exact changed parameters (640→1024, 15→30).',
+          '1-Click Rollback restores v1 settings safely as a new v3 revision preserving full lineage.',
+          'Tracked Run History records execution status against the active pipeline version.'
+        ]
+      },
+      {
+        id: 'VCS-05',
+        phase: 'phase2',
+        title: 'Git-Style VisionVCS — Stage Directory (INDEX), Atomic CAS Commit, Branches, Tags & Log',
+        location: 'Data Engine → Dataset Versioning → Git Dataset VCS Sub-Tab',
+        ds: {
+          type: 'DS-1',
+          dataset: 'output/leak_train/ and output/leak_val/',
+          where: 'Dataset Versioning → Git Dataset VCS sub-tab'
+        },
+        steps: [
+          'Switch to the <strong>Git Dataset VCS</strong> sub-tab (confirm hover ⓘ links to <code>#git-vision-vcs</code>).',
+          'In <strong>1. Stage &amp; Atomic CAS Commit</strong>, enter subfolder <code>leak_train</code>, select split <code>train</code>, and click <strong>Stage Directory</strong>. Confirm staged file count updates in <code>INDEX</code>.',
+          'Enter Commit Message = <code>Initial leak_train baseline</code> and click <strong>Commit</strong>. Verify commit SHA appears in <strong>Commit Ancestry Log</strong>.',
+          'In <strong>2. Branches, 3-Way Merge &amp; Release Tags</strong>, create immutable tag <code>v1.0.0</code> on <code>main</code>.',
+          'Create branch <code>exp/add-val</code> and click to switch active branch to <code>exp/add-val</code>.',
+          'Stage subfolder <code>leak_val</code> on branch <code>exp/add-val</code> and commit with message <code>Add val images on experiment branch</code>.'
+        ],
+        edge: 'Switch back to <code>main</code> and confirm <code>main</code> HEAD still points cleanly to the first commit (branch isolation). Also confirm duplicate tag name <code>v1.0.0</code> is rejected (tag immutability).',
+        verify: [
+          'Stage Directory deduplicates images into CAS and populates INDEX accurately.',
+          'Atomic CAS Commit records commit SHA, message, timestamp, and author in Ancestry Log.',
+          'Immutable release tag v1.0.0 creates cleanly and prevents silent overwrite.',
+          'Branch creation, switching, and isolated commits on exp/add-val leave main untouched.'
+        ]
+      },
+      {
+        id: 'VCS-06',
+        phase: 'phase2',
+        title: 'Git-Style VisionVCS — Semantic Diff (IoU + Missing/Null), 3-Way Merge, Checkout, Revert & Reset',
+        location: 'Data Engine → Dataset Versioning → Git Dataset VCS Sub-Tab',
+        ds: {
+          type: 'DS-1 + DS-5',
+          dataset: 'Branches main & exp/add-val from VCS-05 (+ optional COCO JSON round-trip)',
+          where: 'Semantic Diff, Merge, Materializing Checkout & Commit Log panels'
+        },
+        steps: [
+          'In <strong>Semantic Diff</strong>, set <code>from_ref</code> = <code>main</code> and <code>to_ref</code> = <code>exp/add-val</code>, then click <strong>Run Semantic Diff</strong>. Inspect added/removed samples and annotation metrics.',
+          'Ensure active branch is <code>main</code>, enter <code>exp/add-val</code> in <strong>Merge branch/ref into current</strong>, and click <strong>Merge</strong>.',
+          'In <strong>Materializing Checkout</strong>, enter Ref = <code>v1.0.0</code> and Output Subfolder = <code>vcs_checkout_v1</code>, then click <strong>Checkout</strong>. Confirm files materialize cleanly on disk inside <code>output/vcs_checkout_v1/</code>.',
+          'In <strong>Commit Ancestry Log</strong>, test <strong>Revert</strong> on the latest commit (creates safe inverse commit preserving history).',
+          '<em>Optional API/CLI Deep Check:</em> Import a 2-image COCO JSON on two diverged branches with slightly shifted boxes and verify Semantic Diff reports IoU drift &amp; 3-Way Merge flags conflicts cleanly.'
+        ],
+        edge: 'Verify <strong>Materializing Checkout</strong> of <code>v1.0.0</code> contains ONLY the original 40 <code>leak_train</code> images (proving time-travel reproducibility!).',
+        verify: [
+          'Semantic Diff accurately lists added/removed/changed items between main and exp/add-val.',
+          'Merge integrates exp/add-val cleanly into main (fast-forward or 3-way merge).',
+          'Materializing Checkout writes exact v1.0.0 files to output/vcs_checkout_v1/.',
+          'Revert creates a safe inverse commit without erasing prior commit history.'
+        ]
+      },
+      {
+        id: 'VCS-07',
+        phase: 'phase2',
+        title: 'Multi-Camera Synchronized Episodes — Skew Alignment, Leakage-Free Split & Stage to VCS',
+        location: 'Data Engine → Dataset Versioning → Multi-Cam Episodes Sub-Tab',
+        ds: {
+          type: 'DS-5 (Pre-Filled)',
+          dataset: 'Built-in 3-Camera Rig JSON (cam_front, cam_left, cam_wrist)',
+          where: 'Dataset Versioning → Multi-Cam Episodes sub-tab'
+        },
+        steps: [
+          'Switch to the <strong>Multi-Cam Episodes</strong> sub-tab.',
+          'Inspect the pre-filled 3-camera synchronized timestamp JSON (or create 2–3 episodes named <code>ep_warehouse_01</code>, <code>ep_warehouse_02</code>, <code>ep_warehouse_03</code>) with <code>max_skew_ms = 50</code>.',
+          'Click <strong>Create Synchronized Episode</strong> for each episode and confirm aligned synchronized frames count + max skew ms appear in <strong>Synchronized Episodes</strong> list.',
+          'Run <strong>Leakage-Free Episode Split</strong> across your episodes and verify all cameras/frames of an episode stay together in the exact same split.',
+          'Click <strong>Stage Episode to VisionVCS</strong> on an episode and verify it stages cleanly into your VisionVCS <code>INDEX</code>.'
+        ],
+        edge: 'Test setting a very tight skew tolerance (e.g., <code>1 ms</code>) on jittered timestamps to confirm out-of-skew frames are accurately dropped/reported.',
+        verify: [
+          'Multi-camera episode aligns synchronized frames across cam_front/left/wrist within skew tolerance.',
+          'Episode appears in Synchronized Episodes list with frame counts and camera stream summary.',
+          'Leakage-free split assigns whole episodes atomically with zero cross-camera split leakage.',
+          'Stage Episode to VisionVCS stages episode records cleanly into VisionVCS INDEX.'
+        ]
+      },
+      /* ===================== PHASE 3: EMBEDDINGS & ONE-SHOT + VLM JUDGE ===================== */
+      {
+        id: 'EMB-01',
+        phase: 'phase3',
+        title: 'Visual Embeddings Indexing (OpenCLIP / Fast Offline) & 2D PCA Cluster Map',
+        location: 'Data Engine → Embeddings & One-Shot → Embeddings & Leakage Sub-Tab',
+        ds: {
+          type: 'DS-1',
+          dataset: 'Indexed leak_train (40 imgs) + leak_val (25 imgs incl. 5 intentional leaks)',
+          where: 'Embeddings & One-Shot → Embeddings & Leakage sub-tab'
+        },
+        steps: [
+          'Open <strong>Data Engine → Embeddings &amp; One-Shot</strong> (confirm <strong>Embeddings &amp; Leakage</strong> sub-tab is active and hover ⓘ links to <code>#embeddings-oneshot</code>).',
+          'Inspect detected embedding backend pill (OpenCLIP if installed, or fast deterministic offline backend).',
+          'Click <strong>Index Embeddings</strong> (optionally scoped to subfolder or full project catalog) and confirm indexed vector count populates cleanly.',
+          'Inspect the <strong>2D Embedding Cluster Map (PCA)</strong> scatter visualization — hover/click points to inspect image paths, cluster groupings, and split/folder colors.'
+        ],
+        edge: 'Verify indexing completes cleanly on CPU/MPS without OOM and re-indexing skips already-embedded assets cleanly.',
+        verify: [
+          'Active embedding backend reports honestly (OpenCLIP or deterministic offline encoder).',
+          'Index Embeddings encodes project images cleanly with accurate vector count.',
+          '2D Embedding Cluster Map (PCA) renders scatter points clearly without clipping or NaN coordinates.',
+          'Points distinguish visual clusters and highlight folder/split coloring cleanly.'
+        ]
+      },
+      {
+        id: 'EMB-02',
+        phase: 'phase3',
+        title: 'Cosine Visual Similarity Search (Anchor Path, Top-K Neighbors & Similarity Ranking)',
+        location: 'Data Engine → Embeddings & One-Shot → Cosine Visual Search Card',
+        ds: {
+          type: 'DS-1',
+          dataset: 'Any image path inside output/leak_train/ (e.g., first JPEG in leak_train/)',
+          where: 'Cosine Visual Search panel inside Embeddings & Leakage sub-tab'
+        },
+        steps: [
+          'In <strong>Cosine Visual Search</strong>, paste or pick a valid query image relative path inside <code>output/</code> (e.g., one of the 5 images you copied into both <code>leak_train/</code> and <code>leak_val/</code>!).',
+          'Set <strong>Top-K</strong> = <code>10</code> and click <strong>Search Similar</strong>.',
+          'Inspect the returned visual neighbor cards and their cosine similarity scores (0.000 – 1.000).',
+          'Confirm the identical copy sitting in <code>leak_val/</code> ranks right at the very top with cosine similarity ~<code>1.000</code>!'
+        ],
+        edge: 'Test searching with a non-existent image path — confirm a clean inline error message appears without crashing the page.',
+        verify: [
+          'Cosine Visual Search returns Top-K ranked thumbnails with descending cosine similarity scores.',
+          'Known identical copy across folders surfaces at the top with score ≥ 0.99.',
+          'Result cards display crisp previews and exact relative paths.',
+          'Non-existent query path produces a clean, readable error.'
+        ]
+      },
+      {
+        id: 'EMB-03',
+        phase: 'phase3',
+        title: 'Exact & Near-Duplicate Clusters (Threshold Sweep & Cluster Verification)',
+        location: 'Data Engine → Embeddings & One-Shot → Exact & Near-Duplicate Clusters',
+        ds: {
+          type: 'DS-1 + Intentional Dupes',
+          dataset: 'Indexed leak_train + leak_val (contains 5 exact cross-folder duplicates)',
+          where: 'Exact & Near-Duplicate Clusters panel'
+        },
+        steps: [
+          'Set the duplicate cosine threshold to <code>0.99</code> and click <strong>Find Duplicates</strong>.',
+          'Verify all 5 intentionally copied duplicate pairs between <code>leak_train/</code> and <code>leak_val/</code> are detected cleanly as duplicate clusters!',
+          'Lower the threshold to <code>0.92</code> and run again — verify broader near-duplicate clusters appear cleanly.',
+          'Raise the threshold to <code>0.9999</code> and confirm only byte/pixel-identical pairs remain.'
+        ],
+        edge: 'Confirm lowering/raising the threshold monotonically changes cluster counts without hanging or timing out.',
+        verify: [
+          'Threshold 0.99 accurately flags the 5 intentional exact duplicate pairs.',
+          'Each duplicate cluster lists member paths and pairwise similarity scores clearly.',
+          'Lowering threshold to 0.92 catches broader near-duplicate clusters smoothly.',
+          'No false crash or blank screen when 0 duplicates are found at strict threshold.'
+        ]
+      },
+      {
+        id: 'EMB-04',
+        phase: 'phase3',
+        title: 'Cross-Split Data Leakage Audit Matrix (train ↔ val ↔ test Leakage Catch)',
+        location: 'Data Engine → Embeddings & One-Shot → Cross-Split Data Leakage Audit',
+        ds: {
+          type: 'DS-1 Intentional Leakage',
+          dataset: 'output/leak_train/ (40 imgs) vs output/leak_val/ (20 clean + 5 leaked copies from leak_train)',
+          where: 'Cross-Split Data Leakage Audit panel'
+        },
+        steps: [
+          'Scroll to <strong>Cross-Split Data Leakage Audit</strong>.',
+          'Set leakage similarity threshold to <code>0.96</code> (and target folders/splits <code>leak_train</code> vs <code>leak_val</code> if prompted) and click <strong>Run Leakage Audit</strong>.',
+          'Inspect the <strong>Leakage Matrix</strong> and offending pairs table.',
+          'Confirm the 5 intentionally leaked images sitting in both <code>leak_train/</code> and <code>leak_val/</code> are explicitly flagged with high similarity scores (~1.00)!'
+        ],
+        edge: 'Delete the 5 leaked copies from <code>output/leak_val/</code>, rescan/re-index, and re-run Leakage Audit — confirm leakage count drops cleanly to <code>0</code>!',
+        verify: [
+          'Cross-Split Leakage Audit detects the 5 intentional leaked pairs between leak_train and leak_val.',
+          'Leakage matrix clearly summarizes cross-split overlap counts and severity.',
+          'Offending pair paths and cosine similarity scores are displayed for remediation.',
+          'Removing leaked copies and re-running confirms leakage drops cleanly to 0.'
+        ]
+      },
+      {
+        id: 'EMB-05',
+        phase: 'phase3',
+        title: 'One-Shot Visual Exemplar Canvas (Positive + Negative Boxes) → BYOM VLM Judge → RF-DETR/YOLO Export',
+        location: 'Data Engine → Embeddings & One-Shot → One-Shot Proposer + VLM Judge Sub-Tab',
+        ds: {
+          type: 'DS-3 (Niche SKU)',
+          dataset: 'MVTec AD (e.g., Bottle/Screw) or 15 photos of 1 custom object + 3 lookalikes in output/niche_oneshot/',
+          where: 'Embeddings & One-Shot → One-Shot Proposer + VLM Judge sub-tab'
+        },
+        steps: [
+          'Switch to the <strong>One-Shot Proposer + VLM Judge</strong> sub-tab (confirm hover ⓘ links to <code>#oneshot-vlm</code>).',
+          'Load a clear canonical reference image from <code>output/niche_oneshot/</code> onto the <strong>Interactive Reference Box Picker Canvas</strong>.',
+          'Select <strong>Positive Box (Green)</strong> and click-drag a tight box around your target object (try drawing 2 positive boxes if you have two angles!).',
+          'Switch to <strong>Negative Lookalike Box (Red)</strong> and draw 1 negative box (or enter a negative exemplar image path) for a confusable background/lookalike object.',
+          'Set Target Folder = <code>niche_oneshot</code>, Target Class Name = <code>custom_sku</code>, and configure VLM Judge (either a local Ollama/vLLM endpoint like <code>http://127.0.0.1:11434/v1</code>, an API key, OR Offline Verification Mode).',
+          'Click <strong>Run One-Shot Proposer + VLM Judge</strong> and inspect verified green boxes vs. rejected false positives in the review gallery.',
+          'Manually toggle 1 candidate box in the review gallery, then click <strong>Export Reviewed Student Dataset</strong> (test both <strong>COCO JSON for RF-DETR</strong> and <strong>YOLO TXT</strong>).'
+        ],
+        edge: 'Verify canvas drag coordinates map accurately even when resizing the browser window, and confirm exported COCO JSON / YOLO TXT files land cleanly in <code>output/</code> with valid non-zero boxes.',
+        verify: [
+          'Interactive Box Picker Canvas accurately draws & lists Positive (Green) and Negative (Red) boxes.',
+          'One-Shot Proposer + VLM Judge executes cleanly and displays verified vs. rejected proposals.',
+          'Human review toggle lets you accept/reject individual boxes before export.',
+          'Export Reviewed Student Dataset writes valid RF-DETR COCO JSON and YOLO TXT splits to output/.'
+        ]
+      },
+
+      /* ===================== PHASE 4: DATA CURATION, SHARDS, PII, MIXTURES/CHARTS, SFT & RLHF ===================== */
+      {
+        id: 'CUR-01',
+        phase: 'phase4',
+        title: 'CAS Blob Store (Ingest / fsck / GC) & WebDataset .tar + Parquet/CSV/SQLite Shard Packager',
+        location: 'Data Engine → Curation & Post-Training → WebDataset Shards & Blobs Sub-Tab',
+        ds: {
+          type: 'DS-1',
+          dataset: 'output/leak_train/ (40 imgs) or output/scale_pack/ subfolder (300+ imgs)',
+          where: 'Curation & Post-Training → WebDataset Shards & Blobs sub-tab'
+        },
+        steps: [
+          'Open <strong>Data Engine → Curation &amp; Post-Training</strong> (confirm <strong>WebDataset Shards &amp; Blobs</strong> sub-tab is active and hover ⓘ links to <code>#curation-post-training</code>).',
+          'Click <strong>Ingest to CAS</strong> on <code>leak_train</code> — verify unique content-addressed blobs ingested and duplicate byte savings reported.',
+          'Click <strong>Run fsck</strong> — verify cryptographic checksum verification passes with <code>0 corrupted blobs</code>.',
+          'Click <strong>Run GC (Dry-Run)</strong> — verify safe dry-run reports reclaimable orphan count without deleting referenced blobs.',
+          'In <strong>Zero-Bottleneck WebDataset (.tar) Shard Packager</strong>, set Source Folder = <code>leak_train</code>, Output Folder = <code>webdataset_shards_v1</code>, Split = <code>train</code>, Max Samples/Shard = <code>20</code>, and click <strong>Pack Shards</strong>.',
+          'Confirm sequential <code>.tar</code> shards (<code>train-000000.tar</code>, <code>train-000001.tar</code>) plus Parquet / CSV / SQLite shard indexes are generated on disk.'
+        ],
+        edge: 'Ingest the exact same folder a second time into CAS — verify deduplication reports 0 new blobs written (idempotent CAS!).',
+        verify: [
+          'CAS Ingest hashes and stores unique blobs cleanly; re-ingesting same folder deduplicates 100%.',
+          'CAS fsck verifies integrity across all blobs with 0 errors.',
+          'CAS GC runs safely in dry-run mode without deleting live blobs.',
+          'WebDataset Packager writes valid .tar shards + Parquet/CSV/SQLite indexes in output/webdataset_shards_v1/.'
+        ]
+      },
+      {
+        id: 'CUR-02',
+        phase: 'phase4',
+        title: 'Motion-Gated & Sharpness Video Keyframe Sampler + Cluster-Balanced SemDeDup Coreset',
+        location: 'Data Engine → Curation & Post-Training → Curation, PII & Mixtures Sub-Tab',
+        ds: {
+          type: 'DS-2 + DS-1 Embeddings',
+          dataset: '1 MP4 clip with static pauses + moving segments (DS-2) + indexed DS-1 embeddings from EMB-01',
+          where: 'Curation, PII & Mixtures sub-tab (top two panels)'
+        },
+        steps: [
+          'Switch to the <strong>Curation, PII &amp; Mixtures</strong> sub-tab.',
+          'In <strong>Motion-Gated &amp; Sharpness Video Keyframe Sampler</strong>, choose your DS-2 MP4 video, set Motion Threshold (e.g., <code>3.0</code>) and Sharpness Threshold (e.g., <code>15.0</code>), Output Folder = <code>motion_keyframes_qa</code>, and click <strong>Extract Keyframes</strong>.',
+          'Inspect the summary showing total scanned frames vs. static/blurry frames skipped vs. sharp motion keyframes kept — verify saved JPEGs in <code>output/motion_keyframes_qa/</code>.',
+          'In <strong>Cluster-Balanced SemDeDup Coreset Sampler</strong>, set Keep Ratio = <code>0.50</code> and Cluster Count (K) = <code>4</code>, Output Folder = <code>semdedup_coreset_qa</code>, and click <strong>Sample Coreset</strong>.',
+          'Verify cluster distribution metrics and confirm ~50% of images were kept balanced across clusters.'
+        ],
+        edge: 'Test raising Motion Threshold very high (e.g., <code>80</code>) on a mostly static clip — verify clean reporting of skipped static frames without crashing when 0 keyframes pass.',
+        verify: [
+          'Motion-Gated Sampler skips static/blurry stretches and saves only crisp motion keyframes.',
+          'Summary clearly reports frames scanned, motion-skipped, blur-skipped, and kept counts.',
+          'SemDeDup Coreset samples cleanly over indexed embeddings and writes coreset manifest/outputs.',
+          'Cluster summary shows balanced retention across rare and dense clusters.'
+        ]
+      },
+      {
+        id: 'CUR-03',
+        phase: 'phase4',
+        title: 'Deterministic PII Face & License-Plate Redaction (All 3 Styles) + SHA-256 Compliance Receipt',
+        location: 'Data Engine → Curation & Post-Training → Curation, PII & Mixtures Sub-Tab',
+        ds: {
+          type: 'DS-4 (PII Street & Plates)',
+          dataset: '15–25 photos with visible human faces & car license plates in output/pii_samples/',
+          where: 'PII Face & License-Plate Redaction panel'
+        },
+        steps: [
+          'In <strong>PII Face &amp; License-Plate Redaction + Compliance Filter</strong>, set Source Folder = <code>pii_samples</code>.',
+          'Run Style 1: <strong>Gaussian Blur</strong> → Output Folder = <code>pii_redacted_blur</code>. Inspect resulting images in Image Studio / Finder to confirm faces/plates are obscured.',
+          'Run Style 2: <strong>Pixelation</strong> → Output Folder = <code>pii_redacted_pixel</code>.',
+          'Run Style 3: <strong>Solid Mask</strong> → Output Folder = <code>pii_redacted_solid</code>.',
+          'Open the generated <strong>SHA-256 Audit Receipt JSON</strong> in the output folder and inspect original SHA-256 hash, redacted SHA-256 hash, redaction style, region counts, and timestamp.'
+        ],
+        edge: 'Confirm original unredacted images in <code>output/pii_samples/</code> remain untouched and are NEVER overwritten in place.',
+        verify: [
+          'All 3 redaction styles (Gaussian Blur, Pixelation, Solid Mask) execute cleanly without errors.',
+          'Visual inspection confirms detected face/plate regions are properly obscured.',
+          'Tamper-evident SHA-256 Compliance Receipt JSON is written with before/after file hashes & region counts.',
+          'Original source images in output/pii_samples/ remain 100% intact.'
+        ]
+      },
+      {
+        id: 'CUR-04',
+        phase: 'phase4',
+        title: 'Weighted Multi-Dataset Mixtures (0.70 / 0.30) & All 4 Curation Distribution Charts (Slice Histograms)',
+        location: 'Data Engine → Curation & Post-Training → Curation, PII & Mixtures Sub-Tab (Bottom)',
+        ds: {
+          type: 'DS-1 (2 Subfolders)',
+          dataset: 'Source A: output/leak_train/ (weight 0.70) + Source B: output/leak_val/ (weight 0.30)',
+          where: 'Weighted Multi-Dataset Mixture & Slice Histograms panel'
+        },
+        steps: [
+          'In <strong>Weighted Multi-Dataset Mixture &amp; Slice Histograms</strong>, set Recipe Name = <code>qa_balanced_mix</code>, Total Samples = <code>50</code>.',
+          'Configure Source A: Label = <code>train_pool</code>, Folder = <code>leak_train</code>, Weight = <code>0.7</code>; Source B: Label = <code>val_pool</code>, Folder = <code>leak_val</code>, Weight = <code>0.3</code>.',
+          'Click <strong>Compose Weighted Mixture</strong> — verify exact per-source sampled counts (~35 from Source A, ~15 from Source B) and saved mixture recipe.',
+          'Right below, set Slice Folder = <code>leak_train</code> (or leave blank for all) and click <strong>Compute Slice Histograms</strong>.',
+          'Inspect all 4 visual Curation Distribution Charts: <strong>Lighting / Brightness</strong>, <strong>Resolution</strong>, <strong>Aspect Ratio</strong>, and <strong>Object / Box Size</strong> buckets.'
+        ],
+        edge: 'Check what happens if you enter weights that do not sum to 1.0 (e.g., <code>0.8</code> and <code>0.4</code>) — confirm OcuCycle either normalizes transparently or shows a clear validation message.',
+        verify: [
+          'Weighted Mixture samples exact requested proportions (70/30) deterministically without copying raw images.',
+          'Saved mixture recipe persists in the mixture list with reproducible seed and manifest path.',
+          'Compute Slice Histograms renders all 4 curation charts cleanly (Brightness, Resolution, Aspect Ratio, Box Size).',
+          'Chart counts sum accurately to the scanned image count with zero NaN or broken bars.'
+        ]
+      },
+      {
+        id: 'CUR-05',
+        phase: 'phase4',
+        title: 'Blind Elo RLHF-V Preference Arena — Blind A/B Voting, Bias/κ Audit & All 4 TRL/DPO/KTO/RM Exports',
+        location: 'Data Engine → Curation & Post-Training → SFT & RLHF / GRPO Sub-Tab (Top)',
+        ds: {
+          type: 'DS-1 + DS-5',
+          dataset: 'Any image in output/leak_train/ + pre-filled Model A / Model B captions or boxes',
+          where: 'SFT & RLHF / GRPO sub-tab (confirm hover ⓘ links to #post-training-sft-rlhf)'
+        },
+        steps: [
+          'Switch to the <strong>SFT &amp; RLHF / GRPO</strong> sub-tab.',
+          'Verify <strong>Blind Mode</strong> is ON (confirm Left/Right model identities are hidden/randomized before voting).',
+          'Pick an image from <code>leak_train/</code>, keep or customize the prompt &amp; Model A/B outputs, toggle 1–2 reason tags (e.g., <code>better_grounding</code>, <code>better_ocr</code>), and cast at least <strong>4 preference votes</strong> (mix of Left Wins, Right Wins, Tie).',
+          'Verify the <strong>Elo Leaderboard</strong> updates immediately after each vote with win/loss/tie counts and live Elo ratings.',
+          'Click <strong>Run Preference Quality Audit</strong> — inspect Position Bias %, Verbosity Bias, Inter-Annotator Cohen’s κ, and Transitivity Cycle warnings.',
+          'Test exporting all <strong>4 Trainer Formats</strong>: <code>VisionOps DPO JSONL</code>, <code>HuggingFace TRL DPO</code>, <code>TRL KTO</code>, and <code>Reward-Model Pairwise</code> — confirm valid JSONL files are created in <code>output/</code>.'
+        ],
+        edge: 'Test deleting 1 preference vote from the history list and confirm Elo ratings recalculate cleanly.',
+        verify: [
+          'Blind Mode conceals & randomizes Model A vs. Model B left/right placement cleanly.',
+          'Elo Leaderboard and vote history update immediately with reason tags & rater attribution.',
+          'Preference Quality Audit reports Position Bias, Verbosity Bias, Cohen’s κ, and Cycle checks.',
+          'All 4 exports (VisionOps DPO, TRL DPO, TRL KTO, Reward-Model) write valid trainer-ready JSONL files.'
+        ]
+      },
+      {
+        id: 'CUR-06',
+        phase: 'phase4',
+        title: 'Multimodal SFT Packager (Qwen-VL / ShareGPT / LLaVA) & Pre-Training Hygiene / Contamination Gate',
+        location: 'Data Engine → Curation & Post-Training → SFT & RLHF / GRPO Sub-Tab (Middle)',
+        ds: {
+          type: 'DS-5 + VisionVCS HEAD',
+          dataset: 'VisionVCS HEAD commit from VCS-05/06 + built-in sample SFT payload',
+          where: 'Multimodal SFT Packager & Hygiene Gate panel'
+        },
+        steps: [
+          'Scroll to <strong>Multimodal SFT Packager &amp; Hygiene Gate</strong>.',
+          'Set Source Ref = <code>HEAD</code> (or use the pre-filled sample records), select Format = <strong>Qwen-VL</strong>, Output Dir = <code>sft_qwen_qa</code>, and click <strong>Export Multimodal SFT</strong>.',
+          'Repeat quick exports for <strong>ShareGPT</strong> and <strong>LLaVA / OpenAI Chat</strong> formats and verify valid JSONL records with proper <code>&lt;image&gt;</code> tokens.',
+          'Click <strong>Validate SFT Hygiene</strong> on your freshly exported clean JSONL — confirm <strong>PASS</strong> status (0 broken paths, 0 missing <code>&lt;image&gt;</code> tokens, 0 contamination leaks).',
+          '<strong>Negative Test (Break It Intentionally!):</strong> Copy one line of the JSONL to <code>output/sft_qwen_qa/broken.jsonl</code>, delete the <code>&lt;image&gt;</code> tag or point to <code>missing_file_999.jpg</code>, and run <strong>Validate SFT Hygiene</strong> on <code>broken.jsonl</code> — confirm the gate returns <strong>FAIL</strong> with exact line-level violation reasons!'
+        ],
+        edge: 'Also test headless CI exit codes from terminal using the command below: clean file must exit <code>0</code>, broken file must exit <code>2</code>.',
+        cmd: `.venv/bin/vision sft validate data/output/sft_qwen_qa/train.jsonl --strict; echo "Clean exit=$?"\n.venv/bin/vision sft validate data/output/sft_qwen_qa/broken.jsonl --strict; echo "Broken exit=$?"`,
+        verify: [
+          'Multimodal SFT exports cleanly in all 3 trainer schemas (Qwen-VL, ShareGPT, LLaVA).',
+          'Hygiene Gate returns PASS on clean exported SFT JSONL.',
+          'Hygiene Gate catches intentionally broken JSONL (missing <image> tag / missing image path) with FAIL + clear violation details.',
+          'CLI `vision sft validate` returns deterministic exit code 0 (clean) vs. exit code 2 (broken).'
+        ]
+      },
+      {
+        id: 'CUR-07',
+        phase: 'phase4',
+        title: 'Verifiable RLVR / GRPO & Best-of-N Rejection Sampling Builder (IoU / Count / OCR / JSON Rewards)',
+        location: 'Data Engine → Curation & Post-Training → SFT & RLHF / GRPO Sub-Tab (Bottom)',
+        ds: {
+          type: 'DS-5 (Pre-Filled Rollouts)',
+          dataset: 'Pre-filled multi-rollout VLM candidates JSON (Box IoU, Count, OCR & JSON Schema tasks)',
+          where: 'Verifiable RLVR / GRPO & Best-of-N Builder panel'
+        },
+        steps: [
+          'Scroll to <strong>Verifiable RLVR / GRPO &amp; Best-of-N Builder</strong>.',
+          'Inspect the pre-filled multi-rollout payload containing ground-truth visual answers and multiple candidate generations (some accurate, some wrong boxes/counts/broken JSON).',
+          'Set Output Dir = <code>rlvr_grpo_qa</code> and click <strong>Build RLVR / GRPO Dataset</strong>.',
+          'Inspect the returned reward summary (mean reward, pass rate, Best-of-N acceptance rate, group-normalized GRPO advantage stats).',
+          'Verify all 3 exported JSONL files in <code>output/rlvr_grpo_qa/</code>: <strong>GRPO Advantages JSONL</strong>, <strong>Best-of-N SFT JSONL</strong>, and <strong>Auto-DPO Pairs JSONL</strong>.'
+        ],
+        edge: 'Edit one candidate rollout to have malformed JSON (e.g., missing closing brace) and re-run — verify JSON schema verifier scores it <code>0.0</code> and routes it to <code>rejected</code> in Auto-DPO!',
+        verify: [
+          'Verifiable visual rewards compute deterministically across Box IoU, Count, OCR, and JSON Schema.',
+          'GRPO output includes accurate group-normalized advantages per prompt group.',
+          'Best-of-N SFT keeps only highest-reward verified rollouts.',
+          'Auto-DPO automatically pairs highest-reward (chosen) vs. lowest-reward (rejected) rollouts.'
+        ]
+      },
+      {
+        id: 'CUR-08',
+        phase: 'phase4',
+        title: 'Apache-2.0 Scale Accelerators — 10-Card Inventory & All 6 High-Speed Scale Engines',
+        location: 'Data Engine → Curation & Post-Training → Scale & Accelerators Sub-Tab',
+        ds: {
+          type: 'DS-1 + DS-5 + CUR-01 Shards',
+          dataset: 'Pre-filled Metadata Archive JSON + output/leak_train/ + output/webdataset_shards_v1/',
+          where: 'Curation & Post-Training → Scale & Accelerators sub-tab'
+        },
+        steps: [
+          'Switch to the <strong>Scale &amp; Accelerators</strong> sub-tab.',
+          'Inspect the <strong>10-Card Apache-2.0 Accelerator Inventory</strong> (Polars, DuckDB, BLAKE3, FAISS, OpenCLIP, aiohttp, Ray Data, ONNX Runtime, PyTorch, OpenCV) — confirm accurate installed/optional status and pure Apache-2.0/MIT/BSD badge.',
+          '<strong>Engine 1 — Metadata-First Pre-Download Filter:</strong> Click Run on the pre-filled archive rows and inspect rows/sec throughput + kept/dropped counts.',
+          '<strong>Engine 2 — Dual-Pass Vision-Language Funnel:</strong> Set Subfolder = <code>leak_train</code>, prompt = <code>clear daytime outdoor scene</code>, and run to verify Stage-1 + Stage-2 filtering.',
+          '<strong>Engine 3 — FAISS IVF-PQ / BLAS Dedup:</strong> Run vector deduplication over your indexed project embeddings and inspect throughput & duplicate reduction.',
+          '<strong>Engine 4 — Local VLM Recaption &amp; OCR:</strong> Run on <code>leak_train</code> (offline mode with URL blank, or local vLLM URL) to verify dense captions &amp; OCR/watermark flags.',
+          '<strong>Engine 5 &amp; 6 — Shard Streamer &amp; Parallel Hash:</strong> Point Shard Streamer to <code>webdataset_shards_v1</code> (from CUR-01) to test crash-resumable streaming throughput (MB/s), and run Parallel Hash on <code>leak_train</code>.'
+        ],
+        edge: 'Verify every panel degrades gracefully without 500 errors even if an optional accelerator (like Ray Data or FAISS) is not installed in the current venv.',
+        verify: [
+          '10-card inventory accurately reports installed Apache-2.0 accelerators with zero AGPL packages.',
+          'Polars Metadata Filter and Dual-Pass V-L Funnel complete with throughput & filter metrics.',
+          'FAISS/BLAS ANN Dedup and Local VLM Recaption/OCR execute cleanly on project data.',
+          'Crash-Resumable Shard Streamer (on webdataset_shards_v1) and Parallel Hash complete with MB/s & file counts.'
+        ]
+      }
+    ];
+
+    let state = {
+      theme: 'dark',
+      activePhase: 'phase1',
+      collapsed: {},
+      meta: { tester: '', env: 'MacBook Pro M5 Pro', branch: 'development (OcuCycle V3.5 · Pure Apache-2.0)', date: new Date().toISOString().slice(0, 10) },
+      cases: {}
+    };
+
+    function loadState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          state = {
+            ...state,
+            ...parsed,
+            meta: { ...state.meta, ...(parsed.meta || {}) },
+            cases: parsed.cases || {},
+            collapsed: parsed.collapsed || {}
+          };
+          if (state.activePhase !== 'all' && !PHASES[state.activePhase]) {
+            state.activePhase = 'phase1';
+          }
+        }
+      } catch (e) { console.warn('Could not load saved QA state', e); }
+    }
+
+    function saveState() {
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) {}
+    }
+
+    function getCaseState(id) {
+      if (!state.cases[id]) {
+        state.cases[id] = { status: 'not_tested', checks: {}, notes: '', severity: 'none' };
+      }
+      return state.cases[id];
+    }
+
+    let toastTimer = null;
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.add('show');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.remove('show'), 2200);
+    }
+
+    function applyTheme() {
+      document.documentElement.setAttribute('data-theme', state.theme);
+    }
+
+    function updateKPIs() {
+      let pass = 0, improve = 0, fail = 0, blocked = 0, blockerIssues = 0;
+      let totalChecks = 0, tickedChecks = 0;
+      const phaseDone = { phase1: 0, phase2: 0, phase3: 0, phase4: 0 };
+      const phaseTotal = { phase1: 0, phase2: 0, phase3: 0, phase4: 0 };
+
+      TEST_CASES.forEach(tc => {
+        phaseTotal[tc.phase]++;
+        const cs = getCaseState(tc.id);
+        if (cs.status === 'pass') { pass++; phaseDone[tc.phase]++; }
+        else if (cs.status === 'improve') { improve++; phaseDone[tc.phase]++; }
+        else if (cs.status === 'fail') { fail++; phaseDone[tc.phase]++; }
+        else if (cs.status === 'blocked') { blocked++; phaseDone[tc.phase]++; }
+        if (cs.severity === 'blocker' || cs.status === 'fail' || cs.status === 'blocked') blockerIssues++;
+
+        totalChecks += tc.verify.length;
+        tc.verify.forEach((_, idx) => { if (cs.checks[idx]) tickedChecks++; });
+      });
+
+      const total = TEST_CASES.length;
+      const done = pass + improve + fail + blocked;
+
+      document.getElementById('kpi-total').textContent = total;
+      document.getElementById('kpi-pass').textContent = pass;
+      document.getElementById('kpi-improve').textContent = improve;
+      document.getElementById('kpi-fail').textContent = fail + blocked;
+      document.getElementById('kpi-checks').textContent = `${tickedChecks} / ${totalChecks}`;
+      document.getElementById('kpi-pct').textContent = `${Math.round((done / total) * 100)}%`;
+
+      const gateEl = document.getElementById('kpi-gate');
+      if (blockerIssues > 0) {
+        gateEl.textContent = `HOLD (${blockerIssues} BLOCKER${blockerIssues > 1 ? 'S' : ''})`;
+        gateEl.className = 'kpi-gate gate-blocked';
+      } else if (pass === total && tickedChecks === totalChecks) {
+        gateEl.textContent = 'READY FOR NEXT SUITE';
+        gateEl.className = 'kpi-gate gate-ready';
+      } else {
+        gateEl.textContent = `IN PROGRESS (${done}/${total})`;
+        gateEl.className = 'kpi-gate gate-progress';
+      }
+
+      document.getElementById('bar-pass').style.width = `${(pass / total) * 100}%`;
+      document.getElementById('bar-improve').style.width = `${(improve / total) * 100}%`;
+      document.getElementById('bar-fail').style.width = `${((fail + blocked) / total) * 100}%`;
+
+      Object.keys(phaseTotal).forEach(k => {
+        const el = document.getElementById(`cnt-${k}`);
+        if (el) el.textContent = `${phaseDone[k]}/${phaseTotal[k]}`;
+      });
+      document.getElementById('cnt-all').textContent = `${done}/${total}`;
+      document.getElementById('lbl-all-total').textContent = total;
+    }
+
+    function render() {
+      applyTheme();
+      updateKPIs();
+
+      document.getElementById('meta-tester').value = state.meta.tester || '';
+      document.getElementById('meta-env').value = state.meta.env || '';
+      document.getElementById('meta-branch').value = state.meta.branch || '';
+      document.getElementById('meta-date').value = state.meta.date || '';
+
+      document.querySelectorAll('.phase-tab').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.phase === state.activePhase);
+      });
+
+      const bannerMount = document.getElementById('phase-banner-mount');
+      if (state.activePhase !== 'all') {
+        const p = PHASES[state.activePhase];
+        bannerMount.innerHTML = `<div class="phase-banner"><h2>${p.title}</h2><p>${p.desc}</p></div>`;
+      } else {
+        bannerMount.innerHTML = `<div class="phase-banner"><h2>All 4 Core Phases — Dataset Catalog, Versioning/VCS, Embeddings/One-Shot &amp; Curation/SFT (${TEST_CASES.length} Tests)</h2><p>Focused exhaustive QA pass covering every button, chart, snapshot, diff, merge, redaction receipt, and SFT/RLHF export across the 4 V3.5 engines.</p></div>`;
+      }
+
+      const query = (document.getElementById('search-input').value || '').trim().toLowerCase();
+      const statusFilter = document.getElementById('status-filter').value;
+
+      const filtered = TEST_CASES.filter(tc => {
+        if (state.activePhase !== 'all' && tc.phase !== state.activePhase) return false;
+        const cs = getCaseState(tc.id);
+        if (statusFilter === 'blockers_only') {
+          if (cs.severity !== 'blocker' && cs.severity !== 'major' && cs.status !== 'fail' && cs.status !== 'blocked') return false;
+        } else if (statusFilter !== 'all' && cs.status !== statusFilter) {
+          return false;
+        }
+        if (query) {
+          const hay = `${tc.id} ${tc.title} ${tc.location} ${tc.ds.type} ${tc.ds.dataset} ${tc.ds.where} ${tc.edge || ''} ${tc.steps.join(' ')} ${tc.verify.join(' ')} ${cs.notes}`.toLowerCase();
+          if (!hay.includes(query)) return false;
+        }
+        return true;
+      });
+
+      const listEl = document.getElementById('test-list');
+      if (filtered.length === 0) {
+        listEl.innerHTML = `<div class="setup-card" style="text-align:center;color:var(--text-muted);padding:34px;">No test cases match your current phase or filter.</div>`;
+        return;
+      }
+
+      listEl.innerHTML = filtered.map(tc => {
+        const cs = getCaseState(tc.id);
+        const isCollapsed = !!state.collapsed[tc.id];
+        const ticked = tc.verify.filter((_, i) => cs.checks[i]).length;
+        const stepsHtml = tc.steps.map(s => `<li>${s}</li>`).join('');
+        const edgeHtml = tc.edge ? `<div class="edge-box"><strong>Edge Cases &amp; Limits to Probe</strong>${tc.edge}</div>` : '';
+        const cmdHtml = tc.cmd ? `<pre class="inline-cmd">${tc.cmd}</pre>` : '';
+        const verifyHtml = tc.verify.map((v, i) => {
+          const isChecked = !!cs.checks[i];
+          return `
+            <label class="verify-item ${isChecked ? 'checked' : ''}">
+              <input type="checkbox" data-tc="${tc.id}" data-check="${i}" ${isChecked ? 'checked' : ''} />
+              <span>${v}</span>
+            </label>
+          `;
+        }).join('');
+
+        return `
+          <article class="tc-card ${isCollapsed ? 'collapsed' : ''}" data-status="${cs.status}">
+            <div class="tc-head">
+              <div class="tc-title-wrap">
+                <span class="tc-id">${tc.id}</span>
+                <h3 class="tc-title">${tc.title}</h3>
+                <span class="tc-loc">${tc.location}</span>
+              </div>
+              <div class="tc-controls">
+                <span class="tc-check-badge">${ticked}/${tc.verify.length} checks</span>
+                <select class="status-select" data-tc-status="${tc.id}" data-val="${cs.status}">
+                  <option value="not_tested" ${cs.status === 'not_tested' ? 'selected' : ''}>Not Tested</option>
+                  <option value="pass" ${cs.status === 'pass' ? 'selected' : ''}>Pass</option>
+                  <option value="improve" ${cs.status === 'improve' ? 'selected' : ''}>Needs Improvement</option>
+                  <option value="fail" ${cs.status === 'fail' ? 'selected' : ''}>Failed</option>
+                  <option value="blocked" ${cs.status === 'blocked' ? 'selected' : ''}>Blocked</option>
+                </select>
+                <button type="button" class="tc-collapse-btn" data-toggle-card="${tc.id}">${isCollapsed ? 'Expand' : 'Hide'}</button>
+              </div>
+            </div>
+            <div class="tc-dataset-bar">
+              <span class="ds-tag">${tc.ds.type}</span>
+              <span class="ds-field"><strong>Dataset:</strong> ${tc.ds.dataset}</span>
+              <span class="ds-field"><strong>Where / How:</strong> ${tc.ds.where}</span>
+            </div>
+            <div class="tc-body">
+              <div class="section-box">
+                <h4>1. Exact Actions (Button-by-Button)</h4>
+                <ol class="steps-ol">${stepsHtml}</ol>
+                ${edgeHtml}
+                ${cmdHtml}
+              </div>
+              <div class="section-box">
+                <h4>2. Expected Verification Checks (${ticked}/${tc.verify.length})</h4>
+                <div class="verify-list">${verifyHtml}</div>
+              </div>
+              <div class="tc-notes">
+                <div>
+                  <label style="display:block;font-size:10.5px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--text-muted);margin-bottom:4px;">
+                    3. Tester Notes — Bugs, Missing Controls, Latency, UX Feedback
+                  </label>
+                  <textarea data-tc-notes="${tc.id}" placeholder="Record exact error message, confusing UX, wrong counts, or polish needed...">${(cs.notes || '').replace(/</g, '&lt;')}</textarea>
+                </div>
+                <div class="field">
+                  <label>Impact / Severity</label>
+                  <select data-tc-sev="${tc.id}">
+                    <option value="none" ${cs.severity === 'none' ? 'selected' : ''}>No Issue</option>
+                    <option value="cosmetic" ${cs.severity === 'cosmetic' ? 'selected' : ''}>Cosmetic / Polish</option>
+                    <option value="minor" ${cs.severity === 'minor' ? 'selected' : ''}>Minor Improvement</option>
+                    <option value="major" ${cs.severity === 'major' ? 'selected' : ''}>Major Bug</option>
+                    <option value="blocker" ${cs.severity === 'blocker' ? 'selected' : ''}>Release Blocker</option>
+                  </select>
+                  <div class="hint-line">Any Blocker puts QA Gate on HOLD.</div>
+                </div>
+              </div>
+            </div>
+          </article>
+        `;
+      }).join('');
+    }
+
+    function buildMarkdownReport() {
+      const statusLabel = { not_tested: 'Not Tested', pass: 'PASS', improve: 'NEEDS IMPROVEMENT', fail: 'FAILED', blocked: 'BLOCKED' };
+      let pass = 0, improve = 0, fail = 0, blocked = 0, blockers = 0, checksTicked = 0, checksTotal = 0;
+      TEST_CASES.forEach(tc => {
+        const cs = getCaseState(tc.id);
+        if (cs.status === 'pass') pass++;
+        else if (cs.status === 'improve') improve++;
+        else if (cs.status === 'fail') fail++;
+        else if (cs.status === 'blocked') blocked++;
+        if (cs.severity === 'blocker' || cs.status === 'fail' || cs.status === 'blocked') blockers++;
+        checksTotal += tc.verify.length;
+        tc.verify.forEach((_, i) => { if (cs.checks[i]) checksTicked++; });
+      });
+
+      const verdict = blockers > 0 ? `HOLD (${blockers} blocker/failure items)` : (pass === TEST_CASES.length ? 'ALL 4 CORE ENGINES PASSED' : 'IN PROGRESS');
+      const lines = [
+        `# OcuCycle V3.5 — Focused Core-4 QA Report (Catalog · Versioning/VCS · Embeddings/One-Shot · Curation/SFT)`,
+        ``,
+        `- **QA Verdict:** **${verdict}**`,
+        `- **Tester:** ${state.meta.tester || 'Unspecified'}`,
+        `- **Hardware / OS:** ${state.meta.env || 'Unspecified'}`,
+        `- **Branch / Build:** ${state.meta.branch || 'development'}`,
+        `- **Date:** ${state.meta.date || new Date().toISOString().slice(0, 10)}`,
+        `- **Summary:** **${pass} Passed** · **${improve} Needs Improvement** · **${fail} Failed** · **${blocked} Blocked** (${TEST_CASES.length} total cases · ${checksTicked}/${checksTotal} granular checks)`,
+        ``
+      ];
+
+      Object.keys(PHASES).forEach(pKey => {
+        lines.push(`## ${PHASES[pKey].title}`, ``);
+        TEST_CASES.filter(t => t.phase === pKey).forEach(tc => {
+          const cs = getCaseState(tc.id);
+          const ticked = tc.verify.filter((_, i) => cs.checks[i]).length;
+          lines.push(`### ${tc.id} — ${tc.title}`);
+          lines.push(`- **Status:** \`${statusLabel[cs.status]}\` | **Checks:** ${ticked}/${tc.verify.length} | **Severity:** \`${cs.severity || 'none'}\``);
+          lines.push(`- **Location:** ${tc.location}`);
+          lines.push(`- **Dataset:** [${tc.ds.type}] ${tc.ds.dataset}`);
+          if (cs.notes && cs.notes.trim()) {
+            lines.push(`- **Tester Notes:** ${cs.notes.trim().replace(/\n/g, '\n  ')}`);
+          }
+          lines.push(``);
+        });
+      });
+
+      return lines.join('\n');
+    }
+
+    loadState();
+    render();
+
+    document.querySelectorAll('.phase-tab').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.activePhase = btn.dataset.phase;
+        saveState();
+        render();
+      });
+    });
+
+    document.getElementById('search-input').addEventListener('input', render);
+    document.getElementById('status-filter').addEventListener('change', render);
+
+    ['tester', 'env', 'branch', 'date'].forEach(k => {
+      document.getElementById(`meta-${k}`).addEventListener('input', e => {
+        state.meta[k] = e.target.value;
+        saveState();
+      });
+    });
+
+    document.getElementById('test-list').addEventListener('click', e => {
+      const btn = e.target.closest('[data-toggle-card]');
+      if (!btn) return;
+      const id = btn.dataset.toggleCard;
+      state.collapsed[id] = !state.collapsed[id];
+      saveState();
+      render();
+    });
+
+    document.getElementById('test-list').addEventListener('change', e => {
+      const t = e.target;
+      if (t.dataset.tcStatus) {
+        getCaseState(t.dataset.tcStatus).status = t.value;
+        saveState();
+        render();
+      } else if (t.dataset.tc && t.dataset.check !== undefined) {
+        const cs = getCaseState(t.dataset.tc);
+        cs.checks[t.dataset.check] = t.checked;
+        const tc = TEST_CASES.find(x => x.id === t.dataset.tc);
+        if (tc && cs.status === 'not_tested' && tc.verify.every((_, i) => cs.checks[i])) {
+          cs.status = 'pass';
+          cs.severity = 'none';
+        }
+        saveState();
+        render();
+      } else if (t.dataset.tcSev) {
+        getCaseState(t.dataset.tcSev).severity = t.value;
+        saveState();
+        updateKPIs();
+      }
+    });
+
+    document.getElementById('test-list').addEventListener('input', e => {
+      const t = e.target;
+      if (t.dataset.tcNotes) {
+        getCaseState(t.dataset.tcNotes).notes = t.value;
+        saveState();
+      }
+    });
+
+    document.getElementById('btn-expand-all').addEventListener('click', () => {
+      state.collapsed = {};
+      saveState();
+      render();
+    });
+    document.getElementById('btn-collapse-all').addEventListener('click', () => {
+      TEST_CASES.forEach(tc => { state.collapsed[tc.id] = true; });
+      saveState();
+      render();
+    });
+
+    document.querySelectorAll('[data-copy]').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        try {
+          await navigator.clipboard.writeText(btn.dataset.copy);
+          showToast('Command copied!');
+        } catch { showToast('Copy failed — select manually'); }
+      });
+    });
+
+    document.getElementById('btn-theme').addEventListener('click', () => {
+      state.theme = state.theme === 'dark' ? 'light' : 'dark';
+      saveState();
+      applyTheme();
+    });
+
+    document.getElementById('btn-copy-md').addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(buildMarkdownReport());
+        showToast('QA Markdown report copied!');
+      } catch { showToast('Clipboard blocked — use Download .md'); }
+    });
+
+    document.getElementById('btn-dl-md').addEventListener('click', () => {
+      const blob = new Blob([buildMarkdownReport()], { type: 'text/markdown;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `ocucycle_v35_core4_qa_${state.meta.date || 'session'}.md`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast('Downloaded QA Markdown report!');
+    });
+
+    document.getElementById('btn-dl-json').addEventListener('click', () => {
+      const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `ocucycle_v35_core4_qa_backup_${state.meta.date || 'session'}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast('Exported QA session JSON!');
+    });
+
+    document.getElementById('input-import-json').addEventListener('change', e => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const imported = JSON.parse(reader.result);
+          state = { ...state, ...imported };
+          saveState();
+          render();
+          showToast('Imported QA session backup!');
+        } catch { showToast('Invalid JSON backup file'); }
+      };
+      reader.readAsText(file);
+    });
+
+    document.getElementById('btn-reset').addEventListener('click', () => {
+      if (!confirm('Reset all 25 test statuses, granular checkmarks, and comments?')) return;
+      state.cases = {};
+      state.collapsed = {};
+      saveState();
+      render();
+      showToast('All 25 test cases reset');
+    });
+  </script>
+</body>
+</html>

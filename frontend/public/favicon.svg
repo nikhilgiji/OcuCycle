@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none" role="img" aria-label="OcuCycle favicon">
+  <defs>
+    <linearGradient id="favDot1" x1="90" y1="90" x2="220" y2="220" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38BDF8" />
+      <stop offset="100%" stop-color="#0284C7" />
+    </linearGradient>
+    <linearGradient id="favDot2" x1="270" y1="70" x2="440" y2="240" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#34D399" />
+      <stop offset="100%" stop-color="#0D9488" />
+    </linearGradient>
+    <linearGradient id="favDot3" x1="75" y1="280" x2="235" y2="435" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#60A5FA" />
+      <stop offset="100%" stop-color="#4F46E5" />
+    </linearGradient>
+    <linearGradient id="favDot4" x1="255" y1="255" x2="455" y2="455" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#818CF8" />
+      <stop offset="55%" stop-color="#6366F1" />
+      <stop offset="100%" stop-color="#7C3AED" />
+    </linearGradient>
+  </defs>
+  <circle cx="152" cy="152" r="56" fill="url(#favDot1)" />
+  <circle cx="354" cy="152" r="82" fill="url(#favDot2)" />
+  <circle cx="152" cy="354" r="76" fill="url(#favDot3)" />
+  <circle cx="354" cy="354" r="96" fill="url(#favDot4)" />
+</svg>

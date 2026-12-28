@@ -1,12 +1,60 @@
+# OcuCycle Strict .dockerignore — prevents credentials, secrets, git metadata,
+# local datasets, model checkpoints, and large dev caches from entering image layers.
+
+# Version control & CI
 .git/
-.venv/
-__pycache__/
-*.pyc
-.pytest_cache/
-frontend/node_modules/
-data/
-var/
+.github/
+.gitignore
+.readthedocs.yaml
+
+# Secrets, keys & environment configs
 .env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa*
+id_ed25519*
+.ssh/
+.aws/
+.kube/
+
+# Python / Node local dev environments & caches
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+frontend/node_modules/
+frontend/dist/
+frontend/tsconfig.tsbuildinfo
+
+# Local media datasets, databases, model weights & scratch outputs
+data/
+models/
+var/
 *.db
+*.db-shm
+*.db-wal
 *.sqlite
+*.sqlite3
+*.pt
+*.pth
+*.safetensors
+*.onnx
+*.bin
+*.mp4
+*.mov
+*.avi
+*.mkv
+*.tar
+*.zip
+
+# Docs media & OS junk
+docs/assets/
 .DS_Store
+Thumbs.db

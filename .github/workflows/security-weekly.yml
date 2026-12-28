@@ -1,0 +1,44 @@
+name: Weekly Security, CVE & Transitive License Audit
+
+on:
+  schedule:
+    - cron: "0 4 * * 1" # Every Monday at 04:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  transitive-license-audit:
+    name: Full-Stack Pure Apache-2.0 License Audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+      - run: |
+          python3 -m pip install --upgrade pip
+          pip install -e .
+          python3 scripts/check_licenses.py
+
+  trivy-published-image-rescan:
+    name: Weekly Trivy CVE & EOL Rescan (GHCR Published Tags)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        tag: ["latest-cpu", "latest-cuda12.4"]
+    steps:
+      - name: Scan Published GHCR Image
+        continue-on-error: true
+        uses: aquasecurity/trivy-action@915b19bbe73b92a6cf82a1bc12b087c9a19a5fe2 # v0.28.0
+        with:
+          image-ref: ghcr.io/nikhilgiji/ocucycle:${{ matrix.tag }}
+          format: table
+          exit-code: "1"
+          vuln-type: os,library
+          severity: HIGH,CRITICAL

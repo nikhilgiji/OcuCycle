@@ -1,4 +1,4 @@
-"""Asynchronous Python SDK for VisionOps Studio (VO-044 / DX-007)."""
+"""Asynchronous Python SDK for OcuCycle (pure Apache-2.0)."""
 
 from __future__ import annotations
 
@@ -95,29 +95,33 @@ class _AsyncJobsNamespace:
         return (await self._client._request("POST", f"/api/v1/jobs/{job_id}/cancel"))["job"]
 
 
-class AsyncVisionOps:
-    """Non-blocking async client for VisionOps Studio REST API."""
+class AsyncOcuCycle:
+    """Non-blocking async Python SDK client for the OcuCycle REST API."""
 
     def __init__(
         self,
         base_url: str = "http://127.0.0.1:8080",
         *,
         api_key: str | None = None,
+        project_id: str | None = None,
         timeout: float = 30.0,
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
         headers: dict[str, str] = {}
         if api_key:
             headers["Authorization"] = f"Bearer {api_key}"
+        if project_id:
+            headers["X-OcuCycle-Project"] = project_id
         self._http = httpx.AsyncClient(base_url=base_url.rstrip("/"), headers=headers, timeout=timeout, transport=transport)
         self.video = _AsyncVideoNamespace(self)
         self.jobs = _AsyncJobsNamespace(self)
 
     @classmethod
-    def from_env(cls) -> AsyncVisionOps:
+    def from_env(cls) -> AsyncOcuCycle:
         return cls(
-            base_url=os.environ.get("VISIONOPS_BASE_URL", "http://127.0.0.1:8080"),
-            api_key=os.environ.get("VISIONOPS_API_KEY"),
+            base_url=os.environ.get("OCUCYCLE_BASE_URL") or os.environ.get("VISIONOPS_BASE_URL", "http://127.0.0.1:8080"),
+            api_key=os.environ.get("OCUCYCLE_API_KEY") or os.environ.get("VISIONOPS_API_KEY"),
+            project_id=os.environ.get("OCUCYCLE_PROJECT_ID") or os.environ.get("VISIONOPS_PROJECT_ID"),
         )
 
     async def _request(self, method: str, path: str, **kwargs: Any) -> dict[str, Any]:
@@ -131,8 +135,13 @@ class AsyncVisionOps:
     async def aclose(self) -> None:
         await self._http.aclose()
 
-    async def __aenter__(self) -> AsyncVisionOps:
+    async def __aenter__(self) -> AsyncOcuCycle:
         return self
 
     async def __aexit__(self, *args: object) -> None:
         await self.aclose()
+
+
+# Primary async SDK alias + silent legacy compatibility alias
+AsyncOcuCycleClient = AsyncOcuCycle
+AsyncVisionOps = AsyncOcuCycle

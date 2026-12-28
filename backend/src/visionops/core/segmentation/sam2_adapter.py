@@ -24,7 +24,9 @@ class SAM2Adapter:
 
     def capabilities(self) -> CapabilityManifest:
         torch_ok = False
+        torch_load_err: str | None = None
         sam2_ok = False
+        hf_sam2_ok = False
         cuda_ok = False
         try:
             import torch  # type: ignore[import-not-found]
@@ -32,20 +34,50 @@ class SAM2Adapter:
             cuda_ok = bool(torch.cuda.is_available())
         except ImportError:
             pass
+        except OSError as exc:
+            torch_load_err = (
+                f"PyTorch is installed but its native DLL failed to load ({exc}). "
+                "On Windows, install Microsoft Visual C++ Redistributable (x64) or re-run setup in CPU mode."
+            )
         try:
             import sam2  # type: ignore[import-not-found]  # noqa: F401
             sam2_ok = True
         except ImportError:
             pass
+        try:
+            import safetensors  # type: ignore[import-not-found]  # noqa: F401
+            from transformers import Sam2Model  # type: ignore[import-not-found]  # noqa: F401
+            hf_sam2_ok = True
+        except ImportError:
+            pass
 
-        available = torch_ok and sam2_ok and (self.checkpoint_path is not None and self.checkpoint_path.exists())
+        ckpt_ok = self.checkpoint_path is not None and self.checkpoint_path.exists()
+        suffix = self.checkpoint_path.suffix.lower() if (self.checkpoint_path is not None) else ""
+        is_safetensors = ckpt_ok and suffix == ".safetensors"
+        is_pt = ckpt_ok and suffix in {".pt", ".pth"}
+
+        # Strict format-to-backend parity (WIN-015): .pt requires Meta 'sam2'; .safetensors requires transformers+safetensors
+        if is_safetensors:
+            backend_ok = hf_sam2_ok
+        elif is_pt:
+            backend_ok = sam2_ok
+        else:
+            backend_ok = hf_sam2_ok or sam2_ok
+
+        available = torch_ok and backend_ok and ckpt_ok
         reason = None
         if not torch_ok:
-            reason = "PyTorch not installed (install optional [gpu] extra)."
-        elif not sam2_ok:
-            reason = "SAM 2 package not installed (pip install git+https://github.com/facebookresearch/sam2.git)."
-        elif not available:
+            reason = torch_load_err or "PyTorch not installed (install optional [ai] or [gpu] extra)."
+        elif not ckpt_ok:
             reason = "SAM 2 checkpoint file not configured or missing."
+        elif not backend_ok:
+            if is_pt:
+                reason = (
+                    "Custom SAM 2 .pt checkpoints require the separate Meta 'sam2' package, which is not installed. "
+                    "Use the default Hugging Face model.safetensors checkpoint (supported via transformers) or install 'sam2'."
+                )
+            else:
+                reason = "Install transformers and safetensors (optional [ai] extra) for Hugging Face SAM 2 .safetensors checkpoints."
 
         return CapabilityManifest(
             model_id="sam2-hiera-large",
@@ -63,9 +95,6 @@ class SAM2Adapter:
         if not cap.available:
             raise RuntimeError(cap.unavailable_reason or "SAM 2 adapter is not available")
         import torch  # type: ignore[import-not-found]
-        from sam2.automatic_mask_generator import SAM2AutomaticMaskGenerator  # type: ignore[import-not-found]
-        from sam2.build_sam import build_sam2  # type: ignore[import-not-found]
-        from sam2.sam2_image_predictor import SAM2ImagePredictor  # type: ignore[import-not-found]
 
         device = "cuda" if torch.cuda.is_available() else ("mps" if getattr(torch.backends, "mps", None) and torch.backends.mps.is_available() else "cpu")
         if self.checkpoint_path is not None and self.checkpoint_path.suffix.lower() == ".safetensors":
@@ -98,6 +127,10 @@ class SAM2Adapter:
             self._hf_model = hf_model
             self._hf_device = device
             return
+
+        from sam2.automatic_mask_generator import SAM2AutomaticMaskGenerator  # type: ignore[import-not-found]
+        from sam2.build_sam import build_sam2  # type: ignore[import-not-found]
+        from sam2.sam2_image_predictor import SAM2ImagePredictor  # type: ignore[import-not-found]
 
         cfg_name = self.model_cfg
         if self.checkpoint_path is not None and "sam2.1" in self.checkpoint_path.name.lower() and "sam2.1" not in cfg_name:

@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -17,24 +20,54 @@ class RootConfig:
 
 
 class Settings(BaseSettings):
+    """OcuCycle configuration supporting primary `OCUCYCLE_*` env vars (with legacy `VISIONOPS_*` fallback)."""
+
     model_config = SettingsConfigDict(
-        env_prefix="VISIONOPS_",
+        env_prefix="OCUCYCLE_",
         env_file=".env",
         extra="ignore",
     )
 
-    app_name: str = "VisionOps Studio"
+    @model_validator(mode="before")
+    @classmethod
+    def _accept_legacy_visionops_env(cls, data: Any) -> Any:
+        if not isinstance(data, dict):
+            return data
+        merged = dict(data)
+        for field_name in cls.model_fields:
+            if field_name in merged and merged[field_name] is not None:
+                continue
+            ocu_key = f"OCUCYCLE_{field_name.upper()}"
+            leg_key = f"VISIONOPS_{field_name.upper()}"
+            if ocu_key not in os.environ and leg_key in os.environ:
+                merged[field_name] = os.environ[leg_key]
+        return merged
+
+    app_name: str = "OcuCycle"
     host: str = "127.0.0.1"
     port: int = 8080
     input_root: Path = Path("./data/input")
     output_root: Path = Path("./data/output")
     state_dir: Path = Path("./var/state")
+    models_dir: Path = Path("./models")
     database_url: str | None = None
     worker_poll_seconds: float = 0.5
     lease_seconds: int = 30
     max_scan_entries: int = 2000
     max_upload_bytes: int = 500 * 1024 * 1024  # 500 MB default upload cap
+    cache_max_gb: float = 10.0  # Global disk quota for thumbnails + posters + 720p proxies (VISIONOPS_CACHE_MAX_GB)
+    thumbnail_cache_max_mb: int = 2048  # 2 GB sharded thumbnail LRU sub-budget
+    proxy_cache_max_mb: int = 4096  # 4 GB video proxy LRU sub-budget
+    cache_evict_interval_seconds: int = 300  # Periodic background LRU sweep interval
+    catalog_scan_batch_size: int = 2500  # Rows per transaction during streaming indexing (V3.0)
     allow_local_absolute_paths: bool = False  # Opt-in for local desktop absolute output paths
+    # Team Collaboration, RBAC & Deployment Mode (V3.5)
+    auth_mode: str = "off"  # "off" (single-user local) | "local" (built-in accounts + JWT/API keys) | "proxy" (SSO header)
+    jwt_secret: str | None = None
+    session_ttl_hours: int = 72
+    proxy_user_header: str = "X-Forwarded-User"
+    proxy_email_header: str = "X-Forwarded-Email"
+    server_mode: str = "local"  # "local" | "docker" | "team"
     sam2_checkpoint: Path = Path("./models/sam2.1_hiera_large.pt")
     sam2_config: str = "configs/sam2.1/sam2.1_hiera_l.yaml"
 
@@ -47,6 +80,20 @@ class Settings(BaseSettings):
         if self.database_url:
             return self.database_url
         return f"sqlite:///{self.db_path}"
+
+    @property
+    def effective_cache_max_bytes(self) -> int:
+        """Total global disk cache budget in bytes driven by VISIONOPS_CACHE_MAX_GB."""
+        gb = max(0.01, float(self.cache_max_gb))
+        return int(gb * 1024 * 1024 * 1024)
+
+    @property
+    def effective_thumb_cache_max_bytes(self) -> int:
+        return min(int(self.thumbnail_cache_max_mb * 1024 * 1024), self.effective_cache_max_bytes)
+
+    @property
+    def effective_proxy_cache_max_bytes(self) -> int:
+        return min(int(self.proxy_cache_max_mb * 1024 * 1024), self.effective_cache_max_bytes)
 
     def get_roots(self) -> dict[str, RootConfig]:
         return {
@@ -68,3 +115,4 @@ class Settings(BaseSettings):
         self.state_dir.resolve().mkdir(parents=True, exist_ok=True)
         self.input_root.resolve().mkdir(parents=True, exist_ok=True)
         self.output_root.resolve().mkdir(parents=True, exist_ok=True)
+        self.models_dir.resolve().mkdir(parents=True, exist_ok=True)

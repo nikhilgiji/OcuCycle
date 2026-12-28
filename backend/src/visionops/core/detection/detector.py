@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import importlib.util
 import uuid
 from dataclasses import asdict, dataclass
+from pathlib import Path
 
 
 @dataclass(frozen=True)
@@ -16,22 +18,50 @@ class DetectionModelCapability:
     license: str = "Apache-2.0"
 
 
-def get_detection_model_registry() -> list[dict]:
+def get_detection_model_registry(models_dir: Path | None = None) -> list[dict]:
+    mdir = (models_dir or Path("./models")).resolve()
+    torch_ok = importlib.util.find_spec("torch") is not None
+    transformers_ok = importlib.util.find_spec("transformers") is not None
+
+    gdino_dir = mdir / "grounding-dino-tiny"
+    gdino_weights = gdino_dir.is_dir() and (
+        any(gdino_dir.glob("*.safetensors")) or any(gdino_dir.glob("*.bin"))
+    )
+    gdino_ok = torch_ok and transformers_ok and gdino_weights
+    if not (torch_ok and transformers_ok):
+        gdino_reason: str | None = "Requires PyTorch and transformers (install .[ai] extra)."
+    elif not gdino_weights:
+        gdino_reason = "Run `visionops-download-models --only grounding-dino` to download weights into ./models/."
+    else:
+        gdino_reason = None
+
+    rtdetr_dir = mdir / "rtdetr-r50vd"
+    rtdetr_weights = rtdetr_dir.is_dir() and (
+        any(rtdetr_dir.glob("*.safetensors")) or any(rtdetr_dir.glob("*.bin"))
+    )
+    rtdetr_ok = torch_ok and transformers_ok and rtdetr_weights
+    if not (torch_ok and transformers_ok):
+        rtdetr_reason: str | None = "Requires PyTorch and transformers (install .[ai] extra)."
+    elif not rtdetr_weights:
+        rtdetr_reason = "Run `visionops-download-models --only rtdetr` to download PekingU/rtdetr_r50vd into ./models/."
+    else:
+        rtdetr_reason = None
+
     models = [
         DetectionModelCapability(
             model_id="grounding-dino-base",
-            display_name="Grounding DINO (Text-Prompted)",
+            display_name="Grounding DINO (Text-Prompted · Apache-2.0)",
             supported_modes=["text_prompt"],
-            available=False,
-            unavailable_reason="Requires optional PyTorch/GPU extra and local checkpoint.",
+            available=gdino_ok,
+            unavailable_reason=gdino_reason,
             license="Apache-2.0",
         ),
         DetectionModelCapability(
             model_id="rt-detr-l",
-            display_name="RT-DETR Large (ONNX / PyTorch)",
+            display_name="RT-DETR R50VD (HuggingFace · Apache-2.0)",
             supported_modes=["automatic"],
-            available=False,
-            unavailable_reason="Requires optional PyTorch/ONNXRuntime extra and local weights.",
+            available=rtdetr_ok,
+            unavailable_reason=rtdetr_reason,
             license="Apache-2.0",
         ),
     ]

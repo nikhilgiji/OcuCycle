@@ -1,0 +1,642 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OcuCycle — End-to-End Computer Vision Studio (Apache-2.0)</title>
+  <meta
+    name="description"
+    content="OcuCycle is a pure Apache-2.0, self-hosted, inference-only End-to-End Computer Vision Studio uniting 1M+ DuckDB/WAL catalogs, Git-style VisionVCS, 8-format interop &amp; Lance, WebGL 1M embeddings, WebGL2 3D LiDAR, SFT &amp; RLHF/GRPO data engines, SAM 2, Depth Anything V2, Grounding DINO, MCP safety, and deterministic TIDE optimization."
+  />
+  <meta name="theme-color" content="#f8f9fb" id="meta-theme-color" />
+  <link rel="icon" type="image/svg+xml" href="assets/logo-mark.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+    rel="stylesheet"
+  />
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('ocucycle-theme');
+        var theme = saved || 'light';
+        document.documentElement.setAttribute('data-theme', theme);
+        var meta = document.getElementById('meta-theme-color');
+        if (meta) meta.setAttribute('content', theme === 'dark' ? '#07080c' : '#f8f9fb');
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- Layer 0 & 1: Continuous Living Full-Viewport 3D Spatial World -->
+  <div class="ambient-wash" aria-hidden="true"></div>
+  <canvas id="bg-3d-canvas" aria-hidden="true"></canvas>
+
+  <!-- Frosted Floating Navigation with Scroll Progress Hairline -->
+  <header class="site-header">
+    <div class="container nav-inner">
+      <a href="index.html" class="brand" aria-label="OcuCycle Home">
+        <img src="assets/logo-mark.svg" alt="OcuCycle emblem" class="brand-mark" width="26" height="26" />
+        <span>OcuCycle</span>
+        <span class="brand-version">V4.1</span>
+      </a>
+
+      <nav class="nav-links" aria-label="Primary Navigation">
+        <a href="index.html" class="active">Platform</a>
+        <a href="research.html">Research</a>
+        <a href="self-improving-vision.html">Self-Improving Vision</a>
+        <a href="docs.html">Docs</a>
+        <a href="#sandbox">Model Lab</a>
+      </nav>
+
+      <div class="nav-actions">
+        <button class="theme-toggle" id="theme-toggle" type="button" aria-label="Toggle Light / Dark theme" title="Toggle theme">
+          <span class="icon-sun" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+              <circle cx="12" cy="12" r="4.5"/>
+              <path d="M12 2.5v2.2M12 19.3v2.2M4.9 4.9l1.6 1.6M17.5 17.5l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.9 19.1l1.6-1.6M17.5 6.5l1.6-1.6"/>
+            </svg>
+          </span>
+          <span class="icon-moon" aria-hidden="true">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/>
+            </svg>
+          </span>
+        </button>
+        <a href="https://github.com/nikhilgiji/OcuCycle" target="_blank" rel="noopener noreferrer" class="nav-ghost">GitHub</a>
+        <a href="#deploy" class="btn btn-primary btn-sm">Get Started <span class="btn-dot" aria-hidden="true"></span></a>
+      </div>
+
+      <div class="mobile-controls">
+        <button class="theme-toggle" id="theme-toggle-mobile" type="button" aria-label="Toggle Light / Dark theme">
+          <span class="icon-sun" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+              <circle cx="12" cy="12" r="4.5"/>
+              <path d="M12 2.5v2.2M12 19.3v2.2M4.9 4.9l1.6 1.6M17.5 17.5l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.9 19.1l1.6-1.6M17.5 6.5l1.6-1.6"/>
+            </svg>
+          </span>
+          <span class="icon-moon" aria-hidden="true">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/>
+            </svg>
+          </span>
+        </button>
+        <button class="mobile-toggle" id="mobile-toggle" type="button" aria-label="Toggle navigation" aria-expanded="false">
+          <span></span><span></span>
+        </button>
+      </div>
+    </div>
+
+    <div class="scroll-progress" id="scroll-progress" aria-hidden="true"></div>
+
+    <div class="mobile-drawer" id="mobile-drawer">
+      <a href="index.html" class="active">Platform</a>
+      <a href="research.html">Research</a>
+      <a href="self-improving-vision.html">Self-Improving Vision</a>
+      <a href="docs.html">Documentation</a>
+      <a href="#sandbox">Interactive Model Lab</a>
+      <a href="#deploy">Get Started</a>
+    </div>
+  </header>
+
+  <main>
+    <!-- ============================================================
+         OPEN-AIR HERO (Floats Directly Over Living 3D Optical Torus)
+    ============================================================ -->
+    <section class="hero-open" id="hero">
+      <div class="container">
+        <div class="hero-open-inner" data-parallax="0.16">
+          <div class="eyebrow-tag reveal">
+            <span class="eyebrow-dot"></span>
+            <span>Apache-2.0 · V4.1 · 111/111 Tests · Apple M5 Pro Benchmarked</span>
+          </div>
+
+          <h1 class="hero-headline reveal">
+            A VisionOps studio that <span class="serif-italic">adapts</span> at every layer.
+          </h1>
+
+          <p class="hero-lead reveal">
+            <strong>OcuCycle</strong> is a pure Apache-2.0, self-hosted, inference-only computer vision workspace — uniting
+            million-scale SQLite WAL + DuckDB catalogs, Git-style <strong>VisionVCS</strong>, 8-format &amp; Lance interop,
+            WebGL2 3D LiDAR inspection, foundation auto-labeling, and <strong>SFT / RLHF / GRPO</strong> post-training locally.
+          </p>
+
+          <div class="hero-actions reveal">
+            <a href="#deploy" class="btn btn-primary btn-lg">
+              Get Started <span class="btn-dot" aria-hidden="true"></span>
+            </a>
+            <a href="#sandbox" class="btn btn-secondary btn-lg">Explore Model Lab</a>
+            <a href="docs.html" class="btn btn-ghost btn-lg">Read Docs →</a>
+          </div>
+        </div>
+
+        <!-- Open-Air Floating Telemetry Rail (Zero Enclosing Box) -->
+        <div class="hero-float-telemetry reveal" data-parallax="0.08">
+          <div class="hero-telemetry-items">
+            <div class="telemetry-unit">
+              <strong>1,659 MB/s</strong>
+              <span>WebDataset Stream</span>
+            </div>
+            <div class="telemetry-unit">
+              <strong>0.45 ms</strong>
+              <span>Keyset @ 1M Rows</span>
+            </div>
+            <div class="telemetry-unit">
+              <strong>0.94 ms</strong>
+              <span>VisionVCS Diff</span>
+            </div>
+            <div class="telemetry-unit">
+              <strong>187.3 MB</strong>
+              <span>Peak RSS @ 1M Rows</span>
+            </div>
+          </div>
+
+          <a href="#layers" class="scroll-cue">
+            <span>Scroll to explore</span>
+            <span class="scroll-cue-arrow" aria-hidden="true">↓</span>
+          </a>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================================================
+         FLOATING LAYERED ARCHITECTURE SHEETS (Translucent Depth over 3D)
+    ============================================================ -->
+    <section class="layer-section" id="layers">
+      <div class="container">
+        <div class="section-head reveal">
+          <p class="section-kicker">01 · Layered Platform Architecture</p>
+          <h2 class="section-title">Three integrated layers. Flowing locally without lock-in.</h2>
+          <p class="section-lead">
+            Every layer glides directly over your local filesystem, SQLite WAL catalog, and GPU runtime —
+            keeping raw pixels, weights, and audit trails completely under your ownership.
+          </p>
+        </div>
+
+        <div class="layers-stack">
+          <article class="layer-sheet sheet-sky scroll-depth-stage reveal">
+            <div>
+              <div class="sheet-kicker">Layer 01 · Adaptive Data Engine</div>
+              <h3>Million-Scale Ingest &amp; Sequential Streaming</h3>
+              <p>
+                Filter 100k+ Parquet URL manifests lazily in Polars before fetching a single pixel, redact faces
+                and license plates locally with SHA-256 receipts, and stream sequential WebDataset shards at
+                full unified-memory bandwidth.
+              </p>
+              <a href="docs.html#scale-ingest" class="sheet-link">Explore Data Engine Docs →</a>
+            </div>
+            <div class="sheet-specs">
+              <div class="sheet-spec-row"><span>1M-row SQLite WAL bulk ingest</span><strong>77,641 rows/s</strong></div>
+              <div class="sheet-spec-row"><span>Crash-resumable WebDataset stream (F051)</span><strong>1,659 MB/s</strong></div>
+              <div class="sheet-spec-row"><span>SQLite WAL keyset p50 @ 1M rows</span><strong>0.45 ms</strong></div>
+              <div class="sheet-spec-row"><span>Polars pre-filter (100k rows · F010)</span><strong>28,047 rows/s</strong></div>
+            </div>
+          </article>
+
+          <article class="layer-sheet sheet-seafoam scroll-depth-stage reveal">
+            <div>
+              <div class="sheet-kicker">Layer 02 · Self-Improving Vision</div>
+              <h3>Git-Style VisionVCS &amp; Auto-Curation</h3>
+              <p>
+                Treat datasets and annotations like code with atomic CAS commits, semantic IoU diffs, and
+                3-way merges. Label locally with SAM 2, Depth Anything V2, Grounding DINO, One-Shot + BYOM VLM
+                Judge, and deterministic TIDE threshold refinement.
+              </p>
+              <a href="self-improving-vision.html" class="sheet-link">See Safe Self-Improvement →</a>
+            </div>
+            <div class="sheet-specs">
+              <div class="sheet-spec-row"><span>Atomic CAS commit &amp; semantic diff</span><strong>3.62 ms · 0.94 ms</strong></div>
+              <div class="sheet-spec-row"><span>Multi-cam synchronized episodes (F117)</span><strong>0-leak splits</strong></div>
+              <div class="sheet-spec-row"><span>8-Format Interop + Multimodal Lance</span><strong>Round-trip tested</strong></div>
+              <div class="sheet-spec-row"><span>TIDE safe optimization (zero code edits)</span><strong>61.5% → 100% F1</strong></div>
+            </div>
+          </article>
+
+          <article class="layer-sheet sheet-indigo scroll-depth-stage reveal">
+            <div>
+              <div class="sheet-kicker">Layer 03 · Post-Training &amp; MCP</div>
+              <h3>Multimodal SFT, RLVR / GRPO &amp; Blind Elo</h3>
+              <p>
+                Package immutable VisionVCS commits directly into Qwen-VL / ShareGPT SFT traces, score N visual
+                rollouts for verifiable GRPO &amp; Best-of-N, audit rater bias via Blind Elo &amp; Cohen's κ, and
+                orchestrate via approval-gated MCP agents.
+              </p>
+              <a href="docs.html#sft-rlhf" class="sheet-link">Read Post-Training Docs →</a>
+            </div>
+            <div class="sheet-specs">
+              <div class="sheet-spec-row"><span>Multimodal SFT export &amp; tag hygiene (F123)</span><strong>89,525 rec/s</strong></div>
+              <div class="sheet-spec-row"><span>Verifiable IoU / OCR / JSON RLVR (F135)</span><strong>143,540 /s</strong></div>
+              <div class="sheet-spec-row"><span>Blind Elo RLHF Arena + Cohen's κ (F132)</span><strong>TRL DPO / KTO</strong></div>
+              <div class="sheet-spec-row"><span>Model Context Protocol safety gate (F134)</span><strong>Human Approval</strong></div>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================================================
+         OPEN WORKFLOW RAIL (No Enclosing Box — Staggered Scroll Drift)
+    ============================================================ -->
+    <section class="layer-section">
+      <div class="container">
+        <div class="section-head reveal">
+          <p class="section-kicker">02 · Closed-Loop Craft</p>
+          <h2 class="section-title">Improve, audit, and connect without friction.</h2>
+        </div>
+
+        <div class="flow-rail stagger-layer">
+          <div class="flow-step reveal">
+            <span class="flow-step-num">01 / IMPROVE</span>
+            <h3>Prune noise before training</h3>
+            <p>
+              Drop static video frames with motion-gated sharpness sampling, cluster-balance with SemDeDup
+              coresets, and detect train ↔ val ↔ test embedding leakage automatically.
+            </p>
+            <div class="flow-step-cmd">$ vision filter-meta · vision dedup</div>
+          </div>
+
+          <div class="flow-step reveal">
+            <span class="flow-step-num">02 / AUDIT</span>
+            <h3>Gate every regression in CI</h3>
+            <p>
+              Run 6-mode TIDE error breakdowns, slice-by-slice Model A vs. B regression matrices, temporal video
+              flicker mining, and FP32 vs. INT8 quantization parity gates (exit <code>0/2</code>).
+            </p>
+            <div class="flow-step-cmd">$ vision eval parity · vision eval flicker</div>
+          </div>
+
+          <div class="flow-step reveal">
+            <span class="flow-step-num">03 / CONNECT</span>
+            <h3>Export cleanly to any trainer</h3>
+            <p>
+              Hand off deterministic snapshots to RF-DETR, RT-DETR, PyTorch, Label Studio, WebDataset, TRL
+              DPO/KTO, and ONNX Runtime — or automate via the unified CLI and MCP server.
+            </p>
+            <div class="flow-step-cmd">$ vision sft export · vision arena export</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================================================
+         INTERACTIVE REAL-INFERENCE MODEL LAB (#sandbox)
+    ============================================================ -->
+    <section class="layer-section" id="sandbox">
+      <div class="container">
+        <div class="section-head centered reveal">
+          <p class="section-kicker">03 · Interactive Model Lab</p>
+          <h2 class="section-title">Real local inference outputs. Direct control.</h2>
+          <p class="section-lead">
+            Every polygon contour, metric distance probe, and bounding box below was computed directly by
+            OcuCycle’s local <strong>SAM 2 Hiera Large</strong>, <strong>Depth Anything V2 Metric ViT-L</strong>,
+            and <strong>Grounding DINO Tiny</strong> checkpoints.
+          </p>
+        </div>
+
+        <div class="sandbox-tabs-outer reveal">
+          <div class="sandbox-tabs" id="sandbox-tabs" role="tablist" aria-label="OcuCycle Sandbox Modes">
+            <div class="tab-sliding-pill" id="sandbox-pill" aria-hidden="true"></div>
+            <button class="sandbox-tab active" role="tab" aria-selected="true" data-mode="segment" type="button">
+              <span class="tab-badge">01</span><span>Auto Segment · SAM 2</span>
+            </button>
+            <button class="sandbox-tab" role="tab" aria-selected="false" data-mode="depth" type="button">
+              <span class="tab-badge">02</span><span>Auto Depth · Depth V2</span>
+            </button>
+            <button class="sandbox-tab" role="tab" aria-selected="false" data-mode="detect" type="button">
+              <span class="tab-badge">03</span><span>Auto Detect · Grounding DINO</span>
+            </button>
+            <button class="sandbox-tab" role="tab" aria-selected="false" data-mode="tide" type="button">
+              <span class="tab-badge">04</span><span>TIDE Safe Optimizer</span>
+            </button>
+            <button class="sandbox-tab" role="tab" aria-selected="false" data-mode="oneshot" type="button">
+              <span class="tab-badge">05</span><span>One-Shot + VLM Judge</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="sandbox-shell scroll-depth-stage reveal">
+          <div class="sandbox-stage-wrap">
+            <div class="sandbox-topbar">
+              <div class="stage-meta">
+                <span class="live-dot"></span>
+                <span class="mono" id="stage-model-label">sam2-hiera-large · model.safetensors</span>
+              </div>
+              <div class="stage-res mono">1344 × 756 · Robotics Campus</div>
+            </div>
+
+            <div class="sandbox-viewport" id="sandbox-viewport">
+              <div class="scan-sweep" id="scan-sweep" aria-hidden="true"></div>
+
+              <img
+                src="assets/sandbox-scene-raw.png"
+                alt="Autonomous delivery vehicle, researcher with tablet, and industrial robot arm"
+                class="viewport-base-img"
+                id="viewport-base-img"
+                draggable="false"
+              />
+
+              <div class="depth-layer" id="depth-layer" hidden>
+                <img
+                  src="assets/sandbox-scene-depth-inferno.png"
+                  alt="Depth Anything V2 Metric ViT-L depth map"
+                  class="viewport-depth-img"
+                  id="viewport-depth-img"
+                  draggable="false"
+                />
+                <div class="depth-divider" id="depth-divider" style="left: 52%;">
+                  <div class="depth-handle" aria-label="Drag to compare RGB and metric depth">
+                    <svg width="16" height="16" viewBox="0 0 18 18" fill="none" aria-hidden="true">
+                      <path d="M6.5 5L2.5 9L6.5 13M11.5 5L15.5 9L11.5 13" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+                    </svg>
+                  </div>
+                </div>
+                <span class="depth-pill depth-pill-left">RGB Input</span>
+                <span class="depth-pill depth-pill-right" id="depth-cmap-pill">Depth Anything V2 · Inferno</span>
+                <div class="depth-probe" id="depth-probe" hidden>
+                  <span class="depth-probe-val" id="depth-probe-val">12.5 m</span>
+                  <span class="depth-probe-sub">Metric Depth</span>
+                </div>
+              </div>
+
+              <svg class="viewport-svg" id="viewport-svg" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"></svg>
+              <div class="viewport-labels" id="viewport-labels" aria-hidden="true"></div>
+            </div>
+
+            <div class="sandbox-hud" id="sandbox-hud"></div>
+          </div>
+
+          <aside class="sandbox-controls" aria-label="Model Inspector Controls">
+            <div class="control-pane active" data-pane="segment">
+              <span class="pane-tag">Auto Segment Studio</span>
+              <h3>SAM 2 Polygon Controls</h3>
+              <p class="pane-desc">Adjust Douglas–Peucker simplification detail, mask opacity, or toggle individual instance masks.</p>
+
+              <div class="control-block">
+                <div class="control-label"><span>Polygon Detail</span><span class="mono" id="seg-vertex-count">111 vertices</span></div>
+                <div class="segmented-control" id="seg-detail-control">
+                  <button type="button" class="seg-btn" data-detail="coarse">Coarse</button>
+                  <button type="button" class="seg-btn active" data-detail="medium">Balanced</button>
+                  <button type="button" class="seg-btn" data-detail="fine">Fine</button>
+                </div>
+              </div>
+
+              <div class="control-block">
+                <div class="control-label"><span>Mask Fill Opacity</span><span class="mono" id="seg-opacity-val">32%</span></div>
+                <input type="range" min="10" max="75" value="32" id="seg-opacity" class="styled-range" />
+              </div>
+
+              <div class="control-block">
+                <div class="control-label"><span>Detected Instances (6)</span></div>
+                <div class="chip-grid" id="seg-object-chips"></div>
+              </div>
+
+              <button type="button" class="btn btn-secondary btn-sm btn-full" id="toggle-ls-json">Inspect Label Studio JSON</button>
+              <pre class="code-drawer mono" id="ls-json-drawer" hidden></pre>
+            </div>
+
+            <div class="control-pane" data-pane="depth" hidden>
+              <span class="pane-tag">Auto Depth Studio</span>
+              <h3>Metric Depth Inspector</h3>
+              <p class="pane-desc">Drag the divider across the frame or hover any pixel to probe true metric distance in meters.</p>
+
+              <div class="control-block">
+                <div class="control-label"><span>Colormap Palette</span><span class="mono" id="depth-cmap-label">INFERNO</span></div>
+                <div class="colormap-grid" id="depth-cmap-grid">
+                  <button type="button" class="cmap-btn active" data-cmap="inferno"><span class="cmap-swatch swatch-inferno"></span><span>Inferno</span></button>
+                  <button type="button" class="cmap-btn" data-cmap="turbo"><span class="cmap-swatch swatch-turbo"></span><span>Turbo</span></button>
+                  <button type="button" class="cmap-btn" data-cmap="plasma"><span class="cmap-swatch swatch-plasma"></span><span>Plasma</span></button>
+                </div>
+              </div>
+
+              <div class="control-block">
+                <div class="control-label"><span>Split Curtain Position</span><span class="mono" id="depth-split-val">52%</span></div>
+                <input type="range" min="0" max="100" value="52" id="depth-split-range" class="styled-range" />
+              </div>
+
+              <div class="info-callout">Outputs 16-bit lossless metric depth PNGs + MP4 preview overlays locally.</div>
+            </div>
+
+            <div class="control-pane" data-pane="detect" hidden>
+              <span class="pane-tag">Auto Detect Studio</span>
+              <h3>Zero-Shot Prompt Threshold</h3>
+              <p class="pane-desc">Scrub confidence in real time to observe precision/recall tradeoffs on Grounding DINO Tiny outputs.</p>
+
+              <div class="control-block">
+                <div class="control-label"><span>Confidence Threshold</span><span class="mono" id="det-conf-val">0.30</span></div>
+                <input type="range" min="15" max="80" value="30" id="det-conf" class="styled-range" />
+              </div>
+
+              <div class="control-block">
+                <div class="control-label"><span>Prompt Classes</span></div>
+                <div class="chip-grid" id="det-class-chips"></div>
+              </div>
+
+              <div class="mini-metrics-grid">
+                <div class="mini-metric"><span>Precision</span><strong id="det-prec">80.0%</strong></div>
+                <div class="mini-metric"><span>Recall</span><strong id="det-rec">100.0%</strong></div>
+                <div class="mini-metric"><span>F1 Score</span><strong id="det-f1" class="emerald-text">88.9%</strong></div>
+                <div class="mini-metric"><span>Noise</span><strong id="det-noise" class="rose-text">1 FP</strong></div>
+              </div>
+            </div>
+
+            <div class="control-pane" data-pane="tide" hidden>
+              <span class="pane-tag">Deterministic Safe RSI</span>
+              <h3>TIDE Self-Optimization Loop</h3>
+              <p class="pane-desc">Automatically decomposes detection errors (Cls, Loc, Dupe, Bkg) and converges thresholds deterministically.</p>
+
+              <div class="tide-action-row">
+                <button type="button" class="btn btn-primary btn-sm btn-full" id="run-tide-btn">Run TIDE Refinement</button>
+                <button type="button" class="btn btn-secondary btn-icon" id="reset-tide-btn" title="Reset TIDE" aria-label="Reset TIDE">↺</button>
+              </div>
+
+              <div class="tide-status-box">
+                <div class="tide-status-head">
+                  <span class="mono" id="tide-iter-badge">Iteration 0 · Baseline</span>
+                  <span class="tide-verdict neutral" id="tide-verdict">Baseline</span>
+                </div>
+                <p id="tide-explanation"></p>
+              </div>
+
+              <table class="tide-table mono">
+                <thead><tr><th>Iter</th><th>Conf</th><th>F1</th><th>Verdict</th></tr></thead>
+                <tbody id="tide-table-body"></tbody>
+              </table>
+
+              <div class="safety-badge-inline">Zero autonomous code mutation — strictly tunes prompts, thresholds &amp; versioned presets.</div>
+            </div>
+
+            <div class="control-pane" data-pane="oneshot" hidden>
+              <span class="pane-tag">V3 One-Shot Labeling</span>
+              <h3>Proposer + BYOM VLM Judge</h3>
+              <p class="pane-desc">Recall-first visual exemplar proposals verified by a multimodal VLM Judge with negative lookalike suppression.</p>
+
+              <div class="control-block">
+                <div class="control-label"><span>Negative Lookalike Bank</span><span class="mono" id="os-neg-status">Enabled</span></div>
+                <button type="button" class="btn btn-secondary btn-sm btn-full" id="toggle-os-neg">
+                  Toggle Negative Bank (<span id="os-neg-pill" class="mono emerald-text">ON</span>)
+                </button>
+              </div>
+
+              <div class="tide-action-row">
+                <button type="button" class="btn btn-primary btn-sm btn-full" id="run-os-judge-btn">Run VLM Judge Verification</button>
+                <button type="button" class="btn btn-secondary btn-icon" id="reset-os-btn" title="Reset One-Shot" aria-label="Reset One-Shot">↺</button>
+              </div>
+
+              <div class="tide-status-box">
+                <div class="tide-status-head">
+                  <span class="mono" id="os-stage-badge">Stage 1 · Loose Proposer</span>
+                  <span class="tide-verdict neutral" id="os-verdict-pill">6 Proposals</span>
+                </div>
+                <p id="os-explanation"></p>
+              </div>
+
+              <pre class="code-drawer mono" id="os-json-drawer"></pre>
+            </div>
+          </aside>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================================================
+         OPEN HARDWARE BENCHMARK LIST (Floating Hairline Rows over 3D)
+    ============================================================ -->
+    <section class="layer-section" id="benchmarks">
+      <div class="container">
+        <div class="section-head reveal">
+          <p class="section-kicker">04 · Verified Real Hardware Telemetry</p>
+          <h2 class="section-title">Measured directly on Apple M5 Pro.</h2>
+          <p class="section-lead">
+            Produced by <code>ocucycle benchmark --profile standard</code> &amp; <code>scripts/soak_1m_benchmark.py</code> on Apple M5 Pro (15 cores, Python 3.12.13, 2026-12-28).
+          </p>
+        </div>
+
+        <div class="bench-list stagger-layer">
+          <div class="bench-row reveal">
+            <strong>1,000,000-Row Catalog Bulk Ingest &amp; Soak</strong>
+            <span class="bench-sub">SQLite WAL · 25k chunks · 4-thread writers (0 locks) · SIGKILL recovery</span>
+            <span class="bench-val">77,641 rows/s · 187.3 MB</span>
+            <span class="status-pill">PASS</span>
+          </div>
+          <div class="bench-row reveal">
+            <strong>SQLite WAL Keyset Cursor Pagination</strong>
+            <span class="bench-sub">1,000,000 indexed assets · 25 deep pages (p50 · p95)</span>
+            <span class="bench-val">0.45 ms · 0.83 ms</span>
+            <span class="status-pill">PASS</span>
+          </div>
+          <div class="bench-row reveal">
+            <strong>WebDataset Shard Streaming (F051)</strong>
+            <span class="bench-sub">28 sequential <code>.tar</code> shards · crash-resumable ring buffer</span>
+            <span class="bench-val">1,658.67 MB/s</span>
+            <span class="status-pill">PASS</span>
+          </div>
+          <div class="bench-row reveal">
+            <strong>Git-Style VisionVCS (F020–F070)</strong>
+            <span class="bench-sub">250 samples · atomic CAS commit &amp; Hungarian IoU semantic diff</span>
+            <span class="bench-val">3.62 ms · 0.94 ms</span>
+            <span class="status-pill">PASS</span>
+          </div>
+          <div class="bench-row reveal">
+            <strong>CAS Content-Addressed Ingestion</strong>
+            <span class="bench-sub">250 images (26.67 MB) · SHA-256 &amp; BLAKE2b hashing</span>
+            <span class="bench-val">415.5 MB/s · 352.4 MB/s</span>
+            <span class="status-pill">PASS</span>
+          </div>
+          <div class="bench-row reveal">
+            <strong>Polars Pre-Filter &amp; ANN Cosine Dedup</strong>
+            <span class="bench-sub">100k Parquet metadata rows · 2k × 128-d BLAS clustering (9.8 ms)</span>
+            <span class="bench-val">28.0k/s · 204.1k/s</span>
+            <span class="status-pill">PASS</span>
+          </div>
+          <div class="bench-row reveal">
+            <strong>Peak Process Memory (Standard Suite RSS)</strong>
+            <span class="bench-sub">Full 8-engine benchmark run across 100k rows &amp; 28 shards</span>
+            <span class="bench-val">393.45 MB</span>
+            <span class="status-pill">PASS &lt; 1 GB</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================================================
+         OWNERSHIP & DEPLOY LOCALLY (#deploy)
+    ============================================================ -->
+    <section class="layer-section" id="deploy">
+      <div class="container">
+        <div class="section-head reveal">
+          <p class="section-kicker">05 · Ownership Matters</p>
+          <h2 class="section-title">Run locally. Pure Apache-2.0. Own every byte.</h2>
+          <p class="section-lead">
+            Deploy OcuCycle cleanly via <strong>Docker</strong> (CPU, NVIDIA CUDA 12.4 GPU, or Multi-Engineer Team Server
+            with PostgreSQL &amp; RBAC) or <strong>Build from Source</strong> on macOS Apple Silicon, Linux, and WSL2.
+          </p>
+        </div>
+
+        <div class="deploy-stage scroll-depth-stage reveal">
+          <div class="deploy-tabs" role="tablist" aria-label="Deployment Method">
+            <button type="button" class="deploy-tab active" data-deploy="docker">Docker (CPU / GPU)</button>
+            <button type="button" class="deploy-tab" data-deploy="team">Team Server (RBAC)</button>
+            <button type="button" class="deploy-tab" data-deploy="source">Build from Source</button>
+            <button type="button" class="deploy-tab" data-deploy="models">Models &amp; Benchmarks</button>
+          </div>
+
+          <div class="code-card">
+            <div class="code-card-head">
+              <span id="deploy-title">OcuCycle Docker Compose · Solo CPU &amp; NVIDIA CUDA 12.4 GPU</span>
+              <button type="button" class="copy-btn" id="copy-deploy-btn">Copy</button>
+            </div>
+            <pre><code id="deploy-code"></code></pre>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <div class="footer-grid">
+        <div>
+          <a href="index.html" class="brand">
+            <img src="assets/logo-mark.svg" alt="OcuCycle emblem" class="brand-mark" width="24" height="24" />
+            <span>OcuCycle</span>
+          </a>
+          <p class="footer-tagline">
+            End-to-End Computer Vision Studio — pure Apache-2.0, self-hosted, inference-only visual data engineering,
+            Git VisionVCS, DuckDB analytics, 3D spatial lab, and SFT / RLHF / GRPO workspace.
+          </p>
+        </div>
+        <div class="footer-col">
+          <h5>Platform</h5>
+          <a href="index.html">Overview</a>
+          <a href="self-improving-vision.html">Self-Improving Vision</a>
+          <a href="#sandbox">Interactive Model Lab</a>
+          <a href="#benchmarks">M5 Pro Benchmarks</a>
+        </div>
+        <div class="footer-col">
+          <h5>Research &amp; Docs</h5>
+          <a href="research.html">Research &amp; Tenets</a>
+          <a href="docs.html">Documentation Home</a>
+          <a href="docs.html#vision-vcs">VisionVCS Guide</a>
+          <a href="docs.html#cli-reference">CLI &amp; REST Reference</a>
+        </div>
+        <div class="footer-col">
+          <h5>Community</h5>
+          <a href="https://github.com/nikhilgiji/OcuCycle" target="_blank" rel="noopener noreferrer">GitHub Repository ↗</a>
+          <a href="https://ocucycle.readthedocs.io/en/latest/" target="_blank" rel="noopener noreferrer">ReadTheDocs ↗</a>
+          <a href="https://medium.com/@nikhilfrancisgiji/inside-ocucycle-building-a-self-hosted-mcp-native-computer-vision-workspace-with-safe-c1abae9925bb" target="_blank" rel="noopener noreferrer">Medium Deep Dive ↗</a>
+        </div>
+      </div>
+      <div class="footer-bottom">
+        <span>OcuCycle V4.1 · End-to-End Computer Vision Studio · Apache-2.0 License</span>
+        <span class="mono">111/111 Tests · Apple M5 Pro Benchmarked · Local-First</span>
+      </div>
+    </div>
+  </footer>
+
+  <div class="toast" id="toast" role="status" aria-live="polite">Copied to clipboard</div>
+
+  <script src="sandbox-data.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

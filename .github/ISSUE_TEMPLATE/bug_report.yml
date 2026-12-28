@@ -1,0 +1,54 @@
+name: Bug Report
+description: Report a bug, crash, or unexpected behavior in OcuCycle
+title: "[Bug]: "
+labels: ["bug", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting an issue in **OcuCycle**! Please fill out the details below so we can reproduce and fix it quickly.
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Clear description of the bug and what you expected to happen instead.
+      placeholder: When clicking Scan Output on a 10k-image folder...
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Minimal commands, UI clicks, or Python snippet to reproduce.
+      value: |
+        1. Start OcuCycle via Docker / source
+        2. Navigate to ...
+        3. Run ...
+    validations:
+      required: true
+  - type: dropdown
+    id: install_method
+    attributes:
+      label: Deployment / Installation Method
+      options:
+        - Docker (Solo CPU)
+        - Docker (Solo NVIDIA GPU)
+        - Docker (Team PostgreSQL + RBAC)
+        - Build from Source (macOS Apple Silicon)
+        - Build from Source (Linux / WSL2)
+        - PyPI (`pip install ocucycle`)
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: OS, Hardware & OcuCycle Version
+      placeholder: "e.g., macOS 15 M4 Pro / Ubuntu 24.04 RTX 4090 · OcuCycle v4.1.0"
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant Logs / Traceback
+      description: Paste output from `Export Logs`, `docker compose logs`, or terminal (redact any private tokens).
+      render: shell

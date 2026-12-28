@@ -3,32 +3,126 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "visionops-studio"
-version = "0.1.0"
-description = "Browser-controlled internal computer vision engineering workspace (R0 vertical slice)"
+name = "ocucycle"
+version = "4.1.0"
+description = "Pure Apache-2.0, performance-first end-to-end computer vision data, post-training & spatial studio"
 readme = "README.md"
+license = "Apache-2.0"
 requires-python = ">=3.12"
+authors = [
+    { name = "Nikhil Giji" },
+]
+keywords = [
+    "computer-vision",
+    "dataset-versioning",
+    "visionops",
+    "mlops",
+    "duckdb",
+    "webdataset",
+    "rlhf",
+    "sft",
+    "multimodal",
+    "active-learning",
+]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Science/Research",
+    "License :: OSI Approved :: Apache Software License",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+    "Topic :: Scientific/Engineering :: Image Processing",
+]
 dependencies = [
     "fastapi>=0.115.0,<1.0.0",
     "uvicorn[standard]>=0.32.0,<1.0.0",
     "pydantic>=2.9.0,<3.0.0",
     "pydantic-settings>=2.6.0,<3.0.0",
     "sqlalchemy>=2.0.35,<3.0.0",
+    "alembic>=1.14.0,<2.0.0",
+    "duckdb>=1.1.0",
+    "pyarrow>=17.0.0",
     "pillow>=10.4.0,<12.0.0",
     "httpx>=0.27.0,<1.0.0",
     "pyyaml>=6.0.0,<7.0.0",
+    "static-ffmpeg>=2.7",
 ]
+
+[project.urls]
+Homepage = "https://nikhilgiji.github.io/OcuCycle/"
+Documentation = "https://nikhilgiji.github.io/OcuCycle/docs.html"
+Repository = "https://github.com/nikhilgiji/OcuCycle"
+Issues = "https://github.com/nikhilgiji/OcuCycle/issues"
+Changelog = "https://github.com/nikhilgiji/OcuCycle/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
 dev = [
     "pytest>=8.3.0,<9.0.0",
 ]
+desktop = [
+    "pywebview>=5.3",
+]
+ai = [
+    "torch>=2.2.0",
+    "torchvision>=0.17.0",
+    "transformers>=4.46.0",
+    "safetensors>=0.4.0",
+    "huggingface-hub>=0.25.0",
+    "onnx>=1.16.0",
+    "onnxruntime>=1.18.0",
+    "opencv-python-headless>=4.9.0",
+]
+gpu = [
+    "torch>=2.2.0",
+    "torchvision>=0.17.0",
+    "transformers>=4.46.0",
+    "safetensors>=0.4.0",
+    "huggingface-hub>=0.25.0",
+    "onnx>=1.16.0",
+    "onnxruntime-gpu>=1.18.0",
+    "opencv-python-headless>=4.9.0",
+]
+scale = [
+    "polars>=1.0.0",
+    "duckdb>=1.1.0",
+    "aiohttp>=3.10.0",
+    "blake3>=0.4.1",
+    "faiss-cpu>=1.8.0",
+    "open-clip-torch>=2.26.0",
+    "ray[data]>=2.35.0",
+]
 
 [project.scripts]
+ocucycle = "visionops.vision_cli:main"
+vision = "visionops.vision_cli:main"
+ocucycle-server = "visionops.cli:main"
+ocucycle-download-models = "visionops.download_models:main"
 visionops = "visionops.cli:main"
+visionops-download-models = "visionops.download_models:main"
 
 [tool.hatch.build.targets.wheel]
-packages = ["backend/src/visionops"]
+packages = ["backend/src/ocucycle", "backend/src/visionops"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"frontend/dist" = "visionops/_bundled/frontend_dist"
+"website" = "visionops/_bundled/website"
+"LICENSE" = "visionops/_bundled/LICENSE"
+"NOTICE" = "visionops/_bundled/NOTICE"
+
+[tool.hatch.build.targets.sdist]
+include = [
+    "backend/src/**",
+    "frontend/dist/**",
+    "website/**",
+    "plugins/**",
+    "alembic.ini",
+    "LICENSE",
+    "NOTICE",
+    "README.md",
+    "pyproject.toml",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["backend/tests"]

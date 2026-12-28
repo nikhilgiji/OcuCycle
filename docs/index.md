@@ -1,19 +1,88 @@
-# VisionOps Studio
+# OcuCycle — Technical Reference (`v4.1.0`)
 
-**VisionOps Studio** is an open-source, self-hosted computer vision engineering workspace for fast video frame extraction, batch image transforms, dataset splitting & QC, inference-only segmentation export (Label Studio), and post-training model conversion (PyTorch → ONNX → TensorRT).
+**OcuCycle** is a pure **Apache-2.0**, self-hosted, inference-only computer vision data engineering, dataset versioning, post-training, and spatial studio built on FastAPI, SQLite WAL / PostgreSQL 16, embedded DuckDB, PyArrow, and React/TypeScript.
 
-## Quick Start
+!!! info "Two Complementary Documentation Portals"
+    - **This Portal (Read the Docs — Technical Developer Reference):** Authoritative specification for the **Python SDK** (`OcuCycle`, `AsyncOcuCycle`, `OcuCycleDataset`, `OcuCycleView`, `@ocucycle_operator`), **248 REST API endpoints**, **45+ `ocucycle` / `vision` CLI commands**, **Security & RBAC architecture**, **Alembic migrations**, and **verified hardware benchmarks**.
+    - **Interactive Product & Architecture Guide ([Website Docs Portal](https://nikhilgiji.github.io/OcuCycle/docs.html) · `/docs-portal/docs.html`):** Deep visual walkthroughs of every Studio feature explaining *what it is*, *how the backend works under the hood*, *step-by-step UI/CLI instructions*, and *complete worked real-world examples* across 32 interactive guides with `⌘K` search.
 
+---
+
+## Quick Install (`v4.1.0`)
+
+### 1. Instant PyPI Package + 60-Second Interactive Demo
 ```bash
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -e ".[dev]"
+pip install ocucycle                     # Core Studio + DuckDB + PyArrow + FastAPI + Bundled React UI
+# Optional extras:
+#   pip install "ocucycle[ai,scale]"     # + PyTorch, Transformers, ONNX Runtime, Polars, FAISS, Ray
+#   pip install "ocucycle[gpu,scale]"    # + ONNX Runtime GPU (Linux NVIDIA CUDA)
 
-# Terminal 1: API + Built UI
-uvicorn visionops.api.app:create_app --factory --host 127.0.0.1 --port 8080
+# Generate a self-contained 60-second sandbox (Catalog, 2 VisionVCS branches, Model A vs. B evals)
+ocucycle demo
 
-# Terminal 2: Durable Background Worker
-visionops worker
+# Launch OcuCycle Studio UI + Built-In Docs Portal on http://127.0.0.1:8080
+OCUCYCLE_OPEN_IN_BROWSER=1 python -m visionops.desktop
 ```
 
-Open **http://127.0.0.1:8080** in your browser, or browse the interactive OpenAPI Swagger docs at **http://127.0.0.1:8080/docs**.
+### 2. Docker & Docker Compose (Hardened Multi-Arch CPU, NVIDIA CUDA 12.4 GPU, or Team Server)
+```bash
+# Pull signed multi-arch CPU image from GHCR or Docker Hub
+docker pull ghcr.io/nikhilgiji/ocucycle:v4.1.0-cpu
+
+# Or run with Docker Compose profiles (cpu, gpu, team-cpu, team-gpu)
+docker compose -f docker/docker-compose.yml --profile gpu up --build
+docker compose -f docker/docker-compose.yml --profile team-gpu up --build
+```
+
+### 3. Build & Run from Source (macOS Apple Silicon MPS, Linux, WSL2)
+```bash
+git clone https://github.com/nikhilgiji/OcuCycle.git && cd OcuCycle
+python3 -m venv .venv && source .venv/bin/activate
+pip install -e ".[ai,scale]"
+npm --prefix frontend ci && npm --prefix frontend run build
+OCUCYCLE_OPEN_IN_BROWSER=1 python -m visionops.desktop
+```
+
+Open **http://127.0.0.1:8080** for the Studio UI, **http://127.0.0.1:8080/docs-portal/docs.html** for the Interactive Product & Architecture Guide, or **http://127.0.0.1:8080/docs** for live OpenAPI / Swagger schemas.
+
+---
+
+## Verified Real-Hardware Benchmarks (Apple M5 Pro)
+
+Measured directly on **Apple M5 Pro** (`Darwin 25.5.0 arm64` · 15 CPU cores · Python `3.12.13` · `2026-12-28 UTC`) using `ocucycle benchmark --profile standard` and `scripts/soak_1m_benchmark.py`.
+
+### A. 1,000,000-Row Production Soak & Crash-Recovery Gate (`SQLite WAL`)
+
+| Workload | Scale | Measured Result | Gate |
+| :--- | :--- | :--- | :--- |
+| **Catalog Bulk Ingest** (25k-row chunks) | 1,000,000 rows | **77,641.1 rows/s** (`12.88 s`) | PASS |
+| **O(1) Keyset Cursor Pagination** | 25 deep pages @ 1M rows | **p50 `0.449 ms`** · **p95 `0.833 ms`** | PASS |
+| **Concurrent Multi-Thread Job Writers** | 4 threads · 60 jobs | **`0.023 s`** (`0` SQLite lock errors) | PASS |
+| **Mid-Job `SIGKILL` Lease Reclamation** | Orphaned child worker | Reclaimed → `interrupted` → retried & completed (`1.441 s`) | PASS |
+| **Peak Process Memory (RSS) @ 1M Rows** | Full 1M-row soak run | **`187.3 MB`** (gate `< 1,024 MB`) | PASS |
+
+### B. Standard Engine Throughput Suite (`ocucycle benchmark --profile standard`)
+
+| Engine / Operation | Scale | Measured Throughput | Latency |
+| :--- | :--- | :--- | :--- |
+| **CAS Blob Ingestion (`sha256`)** | 250 imgs (`26.674 MB`) | **415.48 MB/s** (`3,894.1 img/s`) | `64.2 ms` |
+| **CAS Blob Ingestion (`blake2b`)** | 250 imgs (`26.674 MB`) | **352.37 MB/s** (`3,302.5 img/s`) | `75.7 ms` |
+| **Polars Metadata-First Pre-Filter (`F010`)** | 100,000 rows (`71,083` kept · `28.92%` saved) | **28,047.3 rows/s** (`35.7 MB` Python peak) | `3,565.4 ms` |
+| **ANN Cosine Deduplication (`numpy_chunked_blas`)** | 2,000 × 128-d vectors (`200` clusters) | **204,081.6 vecs/s** | `9.8 ms` |
+| **WebDataset `.tar` Sharding (`F050`)** | 250 imgs → 28 shards | **4,273.5 samples/s** | `58.5 ms` |
+| **Crash-Resumable Shard Streamer (`F051`)** | 250 samples | **1,658.67 MB/s** (`15,545.7 samples/s`) | `16.08 ms` |
+| **Git VisionVCS Commit + Semantic IoU Diff** | 250 samples | Commit **`3.62 ms`** · Diff **`0.94 ms`** | `0.94 ms` |
+| **Post-Training Regression + Quantization Parity** | 1,000 boxes | Regression `3,035.3 ms` (`PASS`) · Parity `1,120.8 ms` (`WARN`) | `1,120.8 ms` |
+| **Peak RSS (Full Standard Suite)** | All 8 engines sequential | **`393.45 MB`** (`total 8.375 s`) | PASS `< 1 GB` |
+
+---
+
+## Reference Navigation
+
+| Section | What You Will Find |
+| :--- | :--- |
+| **[Getting Started & Config](getting-started.md)** | PyPI, Docker Compose profiles, Source builds, `ocucycle demo`, `ocucycle import-from`, `.env` variables, foundation model downloads & Cosign verification |
+| **[Python SDK Reference](sdk.md)** | `OcuCycle`, `AsyncOcuCycle`, `OcuCycleDataset` (PyTorch / HF / WebDataset / Jupyter), `OcuCycleView` (DuckDB/Arrow lazy views), `@ocucycle_operator` plugin SDK |
+| **[REST API & CLI Reference](api-and-cli.md)** | Complete specification of all **248 REST endpoints**, auth headers, pagination cursors, **45+ `ocucycle` / `vision` CLI commands**, and CI exit codes |
+| **[Security, RBAC & Operations](security-and-ops.md)** | RBAC & Proxy SSO, SHA-256 hash-chained `SecurityAuditLog`, runtime guards (Pickle/SSRF/Zip-Slip/SQL AST), Alembic migrations, cache LRU eviction & container hardening |
+| **[Architecture & Deep Dive](ARCHITECTURE_AND_DEEP_DIVE.md)** | Control-plane / data-plane separation, SQLite WAL vs. PostgreSQL, VisionVCS CAS internals, TIDE safe optimization loop & MCP bridge |
