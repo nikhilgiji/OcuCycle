@@ -27,6 +27,7 @@ from pydantic import BaseModel, Field
 from visionops import __version__
 from visionops.api.auth_helpers import ensure_global_admin, ensure_project_object_access
 from visionops.api.auth_routes import MAX_AUTH_BODY_BYTES, create_auth_router
+from visionops.api.upload_guard import StreamingBodyLimitMiddleware, stream_upload_to_destination
 from visionops.api.v3_analytics_routes import create_v3_analytics_router
 from visionops.api.v3_frontier_routes import create_v3_frontier_router
 from visionops.api.v3_intel_routes import create_v3_intel_router
@@ -55,6 +56,7 @@ from visionops.core.similarity.engine import SimilarityEngine
 from visionops.core.spatial3d.streaming import SensorRingBuffer
 from visionops.core.training.dispatcher import ExternalTrainingDispatcher
 from visionops.storage.audit_log import SecurityAuditLog
+from visionops.storage.quota import ProjectStorageQuotaLedger, StorageQuotaExceededError
 from visionops.storage.auth import (
     SESSION_COOKIE_NAME,
     TeamAuthStore,
@@ -445,6 +447,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app = FastAPI(title=cfg.app_name, version=__version__)
     upload_semaphore = asyncio.Semaphore(max(1, int(cfg.max_concurrent_uploads)))
     inference_semaphore = threading.Semaphore(max(1, int(cfg.max_concurrent_inference)))
+    quota_ledger = ProjectStorageQuotaLedger(cfg.state_dir.resolve() / "storage_quota.db")
+    app.state.quota_ledger = quota_ledger
+    app.state.upload_semaphore = upload_semaphore
     app.include_router(create_auth_router(cfg, auth_store, catalog, audit_log=audit_log))
     app.include_router(create_v3_router(cfg, store, catalog, media_cache, auth_store=auth_store))
     app.include_router(create_v3_versioning_router(cfg, catalog, versioning, auth_store=auth_store))
@@ -455,8 +460,41 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(create_v3_analytics_router(analytics, store))
     app.include_router(create_v3_interop_router(cfg, catalog, similarity, audit_log=audit_log))
     app.include_router(create_v3_stage3_router(cfg, store, catalog, reviews, trainer, plugins, auth_store=auth_store))
-    app.include_router(create_v3_stage4_router(cfg, catalog, spatial_ring, distributed_cluster, auth_store=auth_store))
+    app.include_router(
+        create_v3_stage4_router(
+            cfg,
+            catalog,
+            spatial_ring,
+            distributed_cluster,
+            auth_store=auth_store,
+            quota_ledger=quota_ledger,
+            upload_semaphore=upload_semaphore,
+        )
+    )
     app.include_router(create_v3_onboarding_router(cfg, catalog, similarity, analytics, reviews, audit_log=audit_log))
+
+    def _current_project_storage_roots() -> list[Path]:
+        """Unified project storage roots (input + output) governed by max_project_storage_bytes (R03)."""
+        return [
+            roots.get_root("input").path.resolve(),
+            roots.get_root("output").path.resolve(),
+        ]
+
+    def _enforce_project_quota_available(required_bytes: int = 1) -> None:
+        """Pre-flight quota check for output-generating jobs and inference runs (R03)."""
+        pid = _CURRENT_PROJECT_ID.get()
+        try:
+            quota_ledger.check_available(
+                scope_key=f"project:{pid}",
+                roots=_current_project_storage_roots(),
+                quota_limit=int(cfg.max_project_storage_bytes),
+                required_bytes=required_bytes,
+            )
+        except StorageQuotaExceededError as exc:
+            raise HTTPException(
+                status_code=413,
+                detail=f"Project storage quota exceeded ({int(cfg.max_project_storage_bytes)} bytes limit)",
+            ) from exc
 
     @app.get("/api/v1/security/status")
     def security_status() -> dict:
@@ -555,14 +593,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         req_path = request.url.path
         method = request.method.upper()
 
-        # S04: Enforce strict payload size cap on /api/v1/auth/* endpoints to prevent PBKDF2/JSON DoS
-        if req_path.startswith("/api/v1/auth/") and method in {"POST", "PUT", "PATCH"}:
-            cl = (request.headers.get("content-length") or "").strip()
-            if cl.isdigit() and int(cl) > MAX_AUTH_BODY_BYTES:
-                return JSONResponse(status_code=413, content={"detail": "Auth request payload too large."})
-            raw_auth_body = await request.body()
-            if len(raw_auth_body) > MAX_AUTH_BODY_BYTES:
-                return JSONResponse(status_code=413, content={"detail": "Auth request payload too large."})
+        # R01: StreamingBodyLimitMiddleware (outermost ASGI layer) has already enforced running
+        # byte limits and receive deadlines on auth (16 KiB) and non-upload API JSON (5 MiB) bodies
+        # BEFORE Starlette ever buffers request.body().
 
         # S01: Collect all explicitly provided project IDs across headers, query params, and JSON body
         explicit_pids: list[str] = []
@@ -582,18 +615,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             and method in {"POST", "PUT", "PATCH", "DELETE"}
             and "application/json" in (request.headers.get("content-type") or "").lower()
         ):
-            cl_str = (request.headers.get("content-length") or "").strip()
-            if not cl_str.isdigit() or int(cl_str) <= 5 * 1024 * 1024:
-                raw_json_body = await request.body()
-                if raw_json_body and len(raw_json_body) <= 5 * 1024 * 1024:
-                    try:
-                        parsed_body = json.loads(raw_json_body)
-                        if isinstance(parsed_body, dict) and isinstance(parsed_body.get("project_id"), str):
-                            body_pid = parsed_body["project_id"].strip()
-                            if body_pid:
-                                explicit_pids.append(body_pid)
-                    except Exception:
-                        pass
+            raw_json_body = await request.body()
+            if raw_json_body and len(raw_json_body) <= 5 * 1024 * 1024:
+                try:
+                    parsed_body = json.loads(raw_json_body)
+                    if isinstance(parsed_body, dict) and isinstance(parsed_body.get("project_id"), str):
+                        body_pid = parsed_body["project_id"].strip()
+                        if body_pid:
+                            explicit_pids.append(body_pid)
+                except Exception:
+                    pass
 
         unique_explicit_pids = list(dict.fromkeys(explicit_pids))
         if auth_store.auth_mode != "off" and len(unique_explicit_pids) > 1:
@@ -1220,6 +1251,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 status_code=422,
                 detail=f"Batch size {len(req.relative_paths)} exceeds max_predict_batch_size ({cfg.max_predict_batch_size}).",
             )
+        _enforce_project_quota_available()
         if not inference_semaphore.acquire(blocking=False):
             raise HTTPException(
                 status_code=429,
@@ -1377,6 +1409,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 status_code=422,
                 detail=f"Batch size {len(req.relative_paths)} exceeds max_predict_batch_size ({cfg.max_predict_batch_size}).",
             )
+        _enforce_project_quota_available()
         if not inference_semaphore.acquire(blocking=False):
             raise HTTPException(
                 status_code=429,
@@ -1878,9 +1911,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         total = await _stream_upload_to_dest(
             request=request,
             dest=dest,
-            quota_root=models_dir,
+            scope_key="global:models",
+            quota_roots=[models_dir],
+            quota_limit=int(cfg.max_model_storage_bytes),
             max_file_bytes=max_cfg_bytes,
             tmp_prefix=f".cfg_{uuid.uuid4().hex}",
+            overwrite=overwrite,
         )
         return {"name": dest.name, "size_bytes": total, "format": ext.lstrip(".")}
 
@@ -1909,9 +1945,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         total = await _stream_upload_to_dest(
             request=request,
             dest=dest,
-            quota_root=models_dir,
+            scope_key="global:models",
+            quota_roots=[models_dir],
+            quota_limit=int(cfg.max_model_storage_bytes),
             max_file_bytes=int(cfg.max_upload_bytes),
             tmp_prefix=f".mdl_{uuid.uuid4().hex}",
+            overwrite=overwrite,
         )
         return {
             "name": dest.name,
@@ -2155,6 +2194,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 status_code=422,
                 detail=f"Batch size {len(req.relative_paths)} exceeds max_predict_batch_size ({cfg.max_predict_batch_size}).",
             )
+        _enforce_project_quota_available()
         if not inference_semaphore.acquire(blocking=False):
             raise HTTPException(
                 status_code=429,
@@ -2960,75 +3000,30 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         *,
         request: Request,
         dest: Path,
-        quota_root: Path,
+        scope_key: str,
+        quota_roots: list[Path],
+        quota_limit: int,
         max_file_bytes: int,
         tmp_prefix: str,
+        overwrite: bool = False,
         verify_image_decompression: bool = False,
     ) -> int:
-        """Bounded, race-safe streaming upload with concurrency cap, deadline, quota & symlink checks (S08)."""
-        if dest.is_symlink() or dest.parent.is_symlink():
-            raise HTTPException(status_code=400, detail="Refusing to write through symbolic link destination")
-
-        try:
-            await asyncio.wait_for(upload_semaphore.acquire(), timeout=0.05)
-        except asyncio.TimeoutError as exc:
-            raise HTTPException(
-                status_code=429,
-                detail="Too many concurrent uploads in progress. Retry shortly.",
-            ) from exc
-
-        tmp_dest = dest.parent / f"{tmp_prefix}_{uuid.uuid4().hex}{dest.suffix}"
-        total_bytes = 0
-        deadline = time.monotonic() + max(1.0, float(cfg.upload_timeout_seconds))
-        quota_limit = max(1, int(cfg.max_project_storage_bytes))
-        existing_used = compute_directory_bytes(quota_root)
-
-        try:
-            with tmp_dest.open("wb") as fh:
-                async for chunk in request.stream():
-                    if time.monotonic() > deadline:
-                        raise HTTPException(status_code=408, detail="Upload exceeded stream deadline")
-                    if not chunk:
-                        continue
-                    total_bytes += len(chunk)
-                    if total_bytes > max_file_bytes:
-                        raise HTTPException(
-                            status_code=413,
-                            detail=f"Upload exceeds limit of {max_file_bytes} bytes",
-                        )
-                    if existing_used + total_bytes > quota_limit:
-                        raise HTTPException(
-                            status_code=413,
-                            detail=f"Project storage quota exceeded ({quota_limit} bytes limit)",
-                        )
-                    fh.write(chunk)
-            if total_bytes == 0:
-                raise HTTPException(status_code=400, detail="Empty upload body")
-
-            if verify_image_decompression:
-                from PIL import Image
-
-                try:
-                    with Image.open(tmp_dest) as im:
-                        im.verify()
-                except Image.DecompressionBombError as exc:
-                    raise HTTPException(
-                        status_code=413,
-                        detail=f"Image exceeds decompression pixel limit ({pil_max_pixels} pixels): {exc}",
-                    ) from exc
-                except Exception:
-                    # Non-bomb decode errors are tolerated only if downstream studio handles/flags corrupt files
-                    pass
-
-            if dest.is_symlink():
-                raise HTTPException(status_code=400, detail="Refusing to overwrite symbolic link destination")
-            tmp_dest.replace(dest)
-            return total_bytes
-        except Exception:
-            tmp_dest.unlink(missing_ok=True)
-            raise
-        finally:
-            upload_semaphore.release()
+        """Bounded, interruptible, cross-process-quota-enforced streaming upload (S08/R02/R03)."""
+        return await stream_upload_to_destination(
+            request=request,
+            dest=dest,
+            scope_key=scope_key,
+            quota_roots=quota_roots,
+            quota_limit=quota_limit,
+            quota_ledger=quota_ledger,
+            upload_semaphore=upload_semaphore,
+            max_file_bytes=max_file_bytes,
+            upload_timeout_seconds=cfg.upload_timeout_seconds,
+            tmp_prefix=tmp_prefix,
+            overwrite=overwrite,
+            verify_image_decompression=verify_image_decompression,
+            pil_max_pixels=pil_max_pixels,
+        )
 
     @app.post("/api/v1/videos/uploads", status_code=201)
     async def upload_video(
@@ -3056,9 +3051,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         total_bytes = await _stream_upload_to_dest(
             request=request,
             dest=dest,
-            quota_root=in_root,
+            scope_key=f"project:{_CURRENT_PROJECT_ID.get()}",
+            quota_roots=_current_project_storage_roots(),
+            quota_limit=int(cfg.max_project_storage_bytes),
             max_file_bytes=int(cfg.max_upload_bytes),
             tmp_prefix=f".upload_{safe_stem}",
+            overwrite=overwrite,
         )
         rel = dest.relative_to(in_root).as_posix()
         return {"project_id": _CURRENT_PROJECT_ID.get(), "root_alias": "input", "relative_path": rel, "size_bytes": total_bytes}
@@ -3093,9 +3091,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         total_bytes = await _stream_upload_to_dest(
             request=request,
             dest=dest,
-            quota_root=out_root,
+            scope_key=f"project:{_CURRENT_PROJECT_ID.get()}",
+            quota_roots=_current_project_storage_roots(),
+            quota_limit=int(cfg.max_project_storage_bytes),
             max_file_bytes=int(cfg.max_upload_bytes),
             tmp_prefix=f".upload_{safe_stem}",
+            overwrite=overwrite,
             verify_image_decompression=True,
         )
         rel = dest.relative_to(out_root).as_posix() if dest.is_relative_to(out_root) else str(dest)
@@ -3289,6 +3290,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     ) -> dict:
         pid = _CURRENT_PROJECT_ID.get()
+        _enforce_project_quota_available()
         try:
             roots.resolve(req.output_root_alias, req.output_relative_dir, require_writable=True)
             for rel_src in req.source_paths:
@@ -3437,5 +3439,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     if frontend_dist is not None:
         app.mount("/", StaticFiles(directory=str(frontend_dist), html=True), name="ui")
+
+    # R01: Outermost pure-ASGI middleware enforcing running byte caps & receive deadlines
+    # BEFORE Starlette / FastAPI / BaseHTTPMiddleware ever reads request.body().
+    app.add_middleware(
+        StreamingBodyLimitMiddleware,
+        max_auth_body_bytes=MAX_AUTH_BODY_BYTES,
+        max_json_body_bytes=5 * 1024 * 1024,
+        max_upload_bytes=cfg.max_upload_bytes,
+        body_receive_timeout_seconds=cfg.body_receive_timeout_seconds,
+    )
 
     return app

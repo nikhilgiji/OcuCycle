@@ -3,6 +3,7 @@ Bounded Ring-Buffer Streaming & Multi-Node Ray Cluster Distributed Compute."""
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import json
 from pathlib import Path
@@ -12,12 +13,11 @@ import numpy as np
 from fastapi import APIRouter, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
 
-import uuid
-
 from visionops.api.auth_helpers import ensure_project_object_access
+from visionops.api.upload_guard import stream_upload_to_destination
 from visionops.config import Settings
-from visionops.core.security.guards import compute_directory_bytes
 from visionops.storage.auth import TeamAuthStore
+from visionops.storage.quota import ProjectStorageQuotaLedger
 from visionops.core.distributed.cluster import DistributedClusterManager
 from visionops.core.spatial3d.primitives import (
     generate_demo_spatial_frame,
@@ -82,8 +82,12 @@ def create_v3_stage4_router(
     ring_buffer: SensorRingBuffer,
     cluster: DistributedClusterManager,
     auth_store: TeamAuthStore | None = None,
+    quota_ledger: ProjectStorageQuotaLedger | None = None,
+    upload_semaphore: asyncio.Semaphore | None = None,
 ) -> APIRouter:
     router = APIRouter()
+    ledger = quota_ledger or ProjectStorageQuotaLedger(cfg.state_dir.resolve() / "storage_quota.db")
+    sem = upload_semaphore or asyncio.Semaphore(max(1, int(cfg.max_concurrent_uploads)))
 
     # ------------------------------------------------------------------
     # 1. 3D Point Clouds (.pcd / .ply / .las), BEV & Camera Calibration
@@ -103,35 +107,25 @@ def create_v3_stage4_router(
             raise HTTPException(status_code=400, detail=f"Unsupported 3D file extension: {ext!r} (allowed: .pcd, .ply, .las, .mcap, .json)")
         try:
             rm = catalog.get_root_manager(project_id)
+            in_root = rm.get_root("input").path.resolve()
             out_root = rm.get_root("output").path.resolve()
             out_dir = rm.resolve("output", subfolder.strip("/") or "spatial3d_uploads", require_writable=True)
             out_dir.mkdir(parents=True, exist_ok=True)
             dst = out_dir / fname
-            if dst.is_symlink():
-                raise HTTPException(status_code=400, detail="Refusing to write through symbolic link destination")
-            if dst.exists() and not overwrite:
-                raise HTTPException(status_code=409, detail=f"File {fname!r} already exists (pass overwrite=true to replace)")
             max_file_bytes = min(250 * 1024 * 1024, int(cfg.max_upload_bytes))
-            used_bytes = compute_directory_bytes(out_root)
-            tmp_dst = out_dir / f".upload_3d_{uuid.uuid4().hex}{ext}"
-            total = 0
-            try:
-                with tmp_dst.open("wb") as fh:
-                    async for chunk in request.stream():
-                        if not chunk:
-                            continue
-                        total += len(chunk)
-                        if total > max_file_bytes:
-                            raise HTTPException(status_code=413, detail=f"3D file exceeds {max_file_bytes} byte upload limit")
-                        if used_bytes + total > cfg.max_project_storage_bytes:
-                            raise HTTPException(status_code=413, detail="Project storage quota exceeded")
-                        fh.write(chunk)
-                if total == 0:
-                    raise HTTPException(status_code=400, detail="Empty upload body")
-                tmp_dst.replace(dst)
-            except Exception:
-                tmp_dst.unlink(missing_ok=True)
-                raise
+            total = await stream_upload_to_destination(
+                request=request,
+                dest=dst,
+                scope_key=f"project:{project_id}",
+                quota_roots=[in_root, out_root],
+                quota_limit=int(cfg.max_project_storage_bytes),
+                quota_ledger=ledger,
+                upload_semaphore=sem,
+                max_file_bytes=max_file_bytes,
+                upload_timeout_seconds=cfg.upload_timeout_seconds,
+                tmp_prefix=".upload_3d",
+                overwrite=overwrite,
+            )
             rel_out = f"{(subfolder.strip('/') or 'spatial3d_uploads')}/{fname}"
             return {"project_id": project_id, "relative_path": rel_out, "size_bytes": total, "format": ext.lstrip(".")}
         except PathSafetyError as exc:

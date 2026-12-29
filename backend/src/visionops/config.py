@@ -74,9 +74,11 @@ class Settings(BaseSettings):
     auth_rate_window_seconds: int = 900  # 15-minute sliding window for auth throttle (S04)
     auth_lockout_base_seconds: int = 30  # Exponential backoff base lockout in seconds (S04)
     max_diagnostic_export_bytes: int = 256 * 1024  # 256 KiB default tail cap on diagnostic export (S05)
-    max_project_storage_bytes: int = 20 * 1024 * 1024 * 1024  # 20 GiB default per-project upload quota (S08)
+    max_project_storage_bytes: int = 20 * 1024 * 1024 * 1024  # 20 GiB unified per-project storage ceiling (input + output) (S08/R03)
+    max_model_storage_bytes: int = 50 * 1024 * 1024 * 1024  # 50 GiB global shared models directory ceiling (R03)
     max_concurrent_uploads: int = 4  # Bounded concurrent upload streams (S08)
-    upload_timeout_seconds: float = 300.0  # Wall-clock upload stream deadline (S08)
+    upload_timeout_seconds: float = 300.0  # Interruptible wall-clock upload stream deadline (S08/R02)
+    body_receive_timeout_seconds: float = 15.0  # Absolute ASGI receive deadline for JSON/auth bodies (R01)
     max_concurrent_inference: int = 2  # Concurrency cap for synchronous predict endpoints (S08)
     max_predict_batch_size: int = 64  # Max frames/images per synchronous predict request (S08)
     server_mode: str = "local"  # "local" | "docker" | "team"

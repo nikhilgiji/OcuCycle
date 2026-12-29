@@ -411,15 +411,15 @@ def test_stage5_docker_supply_chain_compose_deploy_workflows_and_license_gate() 
     lock_text = uv_lock.read_text(encoding="utf-8")
     assert "sha256:" in lock_text
 
-    # 2. Dockerfiles digest-pinned, non-root, no build compilers, no secrets in ENV/ARG
+    # 2. Dockerfiles digest-pinned (Chainguard Wolfi runtime), non-root, no build compilers, no secrets in ENV/ARG
     for name in ("Dockerfile.cpu", "Dockerfile.gpu"):
         df = (REPO_ROOT / "docker" / name).read_text(encoding="utf-8")
         assert "FROM node:22-slim@sha256:" in df
-        assert "FROM python:3.12-slim@sha256:" in df
-        assert "USER ocucycle" in df
+        assert "FROM cgr.dev/chainguard/wolfi-base@sha256:" in df
+        assert "USER 10001:10001" in df
         assert "COPY LICENSE NOTICE /licenses/" in df
         assert "build-essential" not in df
-        assert "apt-get install" in df and "gcc" not in df
+        assert "apk add --no-cache" in df and "gcc" not in df
         assert "ARG HF_TOKEN" not in df and "ENV HF_TOKEN" not in df and "ENV OCUCYCLE_JWT_SECRET" not in df
 
     # 3. Hardened docker-compose.yml
@@ -568,7 +568,7 @@ def test_security_checklist_ssrf_jwt_cookies_no_dup_routes_and_sha_pinned_action
     # 4. Dockerfiles UID 10001, setuid strip, OCI version; Compose no default weak password; gitignore keys
     for name in ("Dockerfile.cpu", "Dockerfile.gpu"):
         df = (REPO_ROOT / "docker" / name).read_text(encoding="utf-8")
-        assert "--uid 10001 --gid 10001" in df
+        assert "10001" in df and "USER 10001:10001" in df
         assert "chmod a-s" in df
         assert 'org.opencontainers.image.version="4.1.0"' in df
 
