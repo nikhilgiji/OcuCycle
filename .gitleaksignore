@@ -1,5 +1,8 @@
 # Synthetic unit-test placeholders in backend/tests/test_stage5_security_hardening.py
-# Line 57: fake "api_key_prefix": "ocu_live_1234" used to verify audit log redaction
+# Line 57: dummy prefix used strictly to assert audit log redaction
 14153b54585edbaeaf631f8cab39b0820e0a834b:backend/tests/test_stage5_security_hardening.py:generic-api-key:57
-# Line 98: fake jwt_secret="stage5-test-jwt-secret-key-at-least-32-chars" used only in tmp_path TestClient unit test
+# Line 98: dummy test signing string used strictly in isolated tmp_path TestClient test
 14153b54585edbaeaf631f8cab39b0820e0a834b:backend/tests/test_stage5_security_hardening.py:generic-api-key:98
+# Prior comment lines in .gitleaksignore that quoted the two test fixtures above
+d764dafc50dc112a4a4aca692603552f50c2a7c9:.gitleaksignore:generic-api-key:2
+d764dafc50dc112a4a4aca692603552f50c2a7c9:.gitleaksignore:generic-api-key:4
