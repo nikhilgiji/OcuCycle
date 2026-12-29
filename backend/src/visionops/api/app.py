@@ -1795,7 +1795,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             if target_format in {"torchscript", "jit"}:
                 dest_name = f"{src_path.stem}.jit.pt" if target_format == "jit" else f"{src_path.stem}.torchscript"
                 dest_path = out_dir / dest_name
-                traced = torch.jit.trace(module, dummy) if not isinstance(module, torch.jit.ScriptModule) else module
+                script_mod_cls = getattr(torch.jit, "ScriptModule", None)
+                if script_mod_cls is not None and isinstance(module, script_mod_cls):
+                    traced = module
+                elif hasattr(torch.jit, "trace"):
+                    traced = torch.jit.trace(module, dummy)
+                elif hasattr(torch.jit, "script"):
+                    traced = torch.jit.script(module)
+                else:
+                    raise ValueError(
+                        "TorchScript tracing/scripting is unavailable in this PyTorch version; export to ONNX instead."
+                    )
                 traced.save(str(dest_path))
             elif target_format == "onnx":
                 dest_path = out_dir / f"{src_path.stem}.onnx"

@@ -1,5 +1,4 @@
 # Frozen version-pinned Python runtime constraints exported from uv.lock for Docker CPU & GPU images (S06).
-# Regenerate whenever uv.lock updates.
 
 aiohappyeyeballs==2.7.1
 aiohttp==3.14.5
@@ -69,15 +68,15 @@ opencv-python-headless==5.1.0.95
 opentelemetry-api==1.46.2
 packaging==26.4
 pandas==3.1.2
-pillow==11.3.0
+pillow==13.0.0
 polars==2.2.0
 polars-runtime-32==2.2.0
 progress==1.6.1
 propcache==0.5.4
 protobuf==7.37.1
 proxy-tools==0.1.0
-psycopg==3.2.6
-psycopg-binary==3.2.6
+psycopg==3.3.11
+psycopg-binary==3.3.11
 pyarrow==27.0.0
 pycparser==3.12
 pydantic==2.14.4

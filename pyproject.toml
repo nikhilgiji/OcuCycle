@@ -44,7 +44,7 @@ dependencies = [
     "alembic>=1.14.0,<2.0.0",
     "duckdb>=1.1.0",
     "pyarrow>=17.0.0",
-    "pillow>=10.4.0,<12.0.0",
+    "pillow>=13.0.0,<14.0.0",
     "httpx>=0.27.0,<1.0.0",
     "pyyaml>=6.0.0,<7.0.0",
     "static-ffmpeg>=2.7",
@@ -115,6 +115,7 @@ packages = ["backend/src/ocucycle", "backend/src/visionops"]
 "NOTICE" = "visionops/_bundled/NOTICE"
 
 [tool.hatch.build.targets.sdist]
+artifacts = ["frontend/dist/**"]
 include = [
     "backend/src/**",
     "frontend/dist/**",

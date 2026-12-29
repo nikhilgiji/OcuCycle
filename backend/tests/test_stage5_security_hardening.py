@@ -277,20 +277,24 @@ def test_safe_torch_load_blocks_untrusted_pickle_and_allows_safe_formats(tmp_pat
     assert kind == "weights_only"
     assert "w" in obj
 
-    # 2. TorchScript archive loads cleanly via torch.jit.load
-    class TinyMod(torch.nn.Module):
-        def forward(self, x):
-            return x * 2.0
+    # 2. TorchScript archive loads cleanly via torch.jit.load (when TorchScript is available in this PyTorch build)
+    if hasattr(torch.jit, "load") and (hasattr(torch.jit, "trace") or hasattr(torch.jit, "script")):
+        class TinyMod(torch.nn.Module):
+            def forward(self, x):
+                return x * 2.0
 
-    import warnings as _warnings
+        import warnings as _warnings
 
-    ts_path = tmp_path / "tiny.torchscript"
-    with _warnings.catch_warnings():
-        _warnings.filterwarnings("ignore", category=FutureWarning)
-        torch.jit.trace(TinyMod(), torch.randn(1, 3)).save(str(ts_path))
-    ts_obj, ts_kind = safe_torch_load(ts_path)
-    assert ts_kind == "torchscript"
-    assert hasattr(ts_obj, "eval")
+        ts_path = tmp_path / "tiny.torchscript"
+        with _warnings.catch_warnings():
+            _warnings.filterwarnings("ignore", category=FutureWarning)
+            if hasattr(torch.jit, "trace"):
+                torch.jit.trace(TinyMod(), torch.randn(1, 3)).save(str(ts_path))
+            else:
+                torch.jit.script(TinyMod()).save(str(ts_path))
+        ts_obj, ts_kind = safe_torch_load(ts_path)
+        assert ts_kind == "torchscript"
+        assert hasattr(ts_obj, "eval")
 
     # 3. Legacy arbitrary Python pickle is BLOCKED by default
     legacy_pt = tmp_path / "legacy_pickle.pt"

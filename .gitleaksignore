@@ -1,0 +1,5 @@
+# Synthetic unit-test placeholders in backend/tests/test_stage5_security_hardening.py
+# Line 57: fake "api_key_prefix": "ocu_live_1234" used to verify audit log redaction
+14153b54585edbaeaf631f8cab39b0820e0a834b:backend/tests/test_stage5_security_hardening.py:generic-api-key:57
+# Line 98: fake jwt_secret="stage5-test-jwt-secret-key-at-least-32-chars" used only in tmp_path TestClient unit test
+14153b54585edbaeaf631f8cab39b0820e0a834b:backend/tests/test_stage5_security_hardening.py:generic-api-key:98
