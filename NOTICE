@@ -21,8 +21,9 @@ Core & optional runtime dependencies are permissively licensed:
 - Hugging Face Transformers, Safetensors & Hugging Face Hub (Apache-2.0)
 - ONNX (Apache-2.0) & ONNX Runtime (MIT)
 - OpenCV (Apache-2.0)
-- Polars (MIT), DuckDB (MIT), FAISS (MIT), BLAKE3 (Apache-2.0 / CC0),
-  OpenCLIP (MIT), aiohttp (Apache-2.0), Ray Data (Apache-2.0)
+- Polars (MIT), DuckDB (MIT), PyArrow (Apache-2.0), FAISS (MIT), BLAKE3
+  (Apache-2.0 / CC0), OpenCLIP (MIT), aiohttp (Apache-2.0), Ray Data (Apache-2.0)
+- Official Docker runtime base: Chainguard Wolfi (Apache-2.0 packages, native glibc)
 - FFmpeg / FFprobe invoked as external CLI binaries via subprocess (not linked)
 
 ===============================================================================

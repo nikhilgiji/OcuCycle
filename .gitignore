@@ -1,19 +1,37 @@
-# Python
+# Python & Virtual Environments
 .venv/
+venv/
+ENV/
 __pycache__/
 *.py[cod]
+*.pyo
+*$py.class
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
 *.egg-info/
+.eggs/
 dist/
 build/
 
-# Node / Frontend
+# Node / Frontend Build Outputs
 frontend/node_modules/
 frontend/dist/
+frontend/tsconfig.tsbuildinfo
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
 
-# Local runtime state, data, models, caches, fixtures & credentials
+# Documentation & Scan Build Outputs
+site/
+docs/security/
+trivy-reports/
+
+# Secrets, Keys, Certificates & Environment Files
 .env
 .env.*
 !.env.example
@@ -21,18 +39,30 @@ frontend/dist/
 *.key
 *.p12
 *.pfx
+*.crt
 id_rsa*
 id_ed25519*
 .ssh/
+.aws/
+.kube/
 credentials.json
-docs/security/
+.bootstrap_token
+.jwt_secret
+
+# Local Runtime State, Media Datasets, Databases, Archives, Logs & Model Weights
 var/
 data/
 models/
 cache/
 *.db
+*.db-shm
+*.db-wal
 *.sqlite
 *.sqlite3
+*.log
+*.log.*
+*.uploading
+*.downloading
 *.onnx
 *.engine
 *.plan
@@ -45,9 +75,15 @@ cache/
 *.gguf
 *.tflite
 *.mlpackage
-*.uploading
+*.tar.gz
+*.zip
 
-# OS / Editor
+# OS & Editor Artifacts
 .DS_Store
+._*
+Thumbs.db
 .vscode/
 .idea/
+*.swp
+*.swo
+*~

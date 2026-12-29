@@ -1,31 +1,39 @@
 # OcuCycle Strict .dockerignore — prevents credentials, secrets, git metadata,
-# local datasets, model checkpoints, and large dev caches from entering image layers.
+# tests, internal scan dumps, local datasets, model checkpoints, and dev caches from entering image layers.
 
-# Version control & CI
+# Version control, CI & security audit artifacts
 .git/
 .github/
 .gitignore
 .gitleaksignore
 .trivyignore.yaml
 .readthedocs.yaml
-
-# Test suites & internal security dumps (never enter runtime image)
-backend/tests/
 docs/security/
+trivy-reports/
+site/
+
+# Test suites (never enter runtime container)
+backend/tests/
 
 # Secrets, keys & environment configs
 .env
 .env.*
 !.env.example
+docker/deploy/*.env
+!docker/deploy/*.env.example
 *.pem
 *.key
 *.p12
 *.pfx
+*.crt
 id_rsa*
 id_ed25519*
 .ssh/
 .aws/
 .kube/
+credentials.json
+.bootstrap_token
+.jwt_secret
 
 # Python / Node local dev environments & caches
 .venv/
@@ -35,19 +43,28 @@ __pycache__/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
+.coverage
+htmlcov/
+dist/
+build/
 frontend/node_modules/
 frontend/dist/
 frontend/tsconfig.tsbuildinfo
 
-# Local media datasets, databases, model weights & scratch outputs
+# Local media datasets, databases, logs, model weights & scratch outputs
 data/
 models/
 var/
+cache/
 *.db
 *.db-shm
 *.db-wal
 *.sqlite
 *.sqlite3
+*.log
+*.log.*
+*.uploading
+*.downloading
 *.pt
 *.pth
 *.safetensors
@@ -58,9 +75,13 @@ var/
 *.avi
 *.mkv
 *.tar
+*.tar.gz
 *.zip
 
 # Docs media & OS junk
 docs/assets/
 .DS_Store
+._*
 Thumbs.db
+.vscode/
+.idea/
