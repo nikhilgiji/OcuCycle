@@ -105,6 +105,12 @@ jobs:
           echo "Candidate index digest: ${CANDIDATE_DIGEST}"
           echo "Platform digests to scan: ${PLAT_DIGESTS}"
 
+      # R04: Install Trivy via immutable commit-SHA-pinned setup-trivy (zero mutable container tag)
+      - name: Set up Trivy (Immutable Commit SHA)
+        uses: aquasecurity/setup-trivy@3fb12ec12f41e471780db15c232d5dd185dcb514 # v0.2.6
+        with:
+          version: v0.70.0
+
       # S06: Scan EVERY immutable platform digest with Trivy (HIGH + CRITICAL, ignore-unfixed: false, expiring .trivyignore.yaml)
       - name: Trivy Gate on Every Immutable Platform Digest (HIGH & CRITICAL, No Blanket Unfixed Ignore)
         env:
@@ -112,31 +118,25 @@ jobs:
           VARIANT: ${{ matrix.variant }}
         run: |
           mkdir -p trivy-reports
+          trivy --version | tee "trivy-reports/trivy-version-${VARIANT}.txt"
           for d in $PLATFORM_DIGESTS; do
             SAFE_D="${d#sha256:}"
             echo "=== Scanning immutable digest ${GHCR_IMAGE}@${d} ==="
-            docker run --rm \
-              -v "$PWD/.trivyignore.yaml:/workspace/.trivyignore.yaml:ro" \
-              -v "$PWD/trivy-reports:/reports" \
-              -v "$HOME/.docker/config.json:/root/.docker/config.json:ro" \
-              ghcr.io/aquasecurity/trivy:0.58.2 image \
-                --severity HIGH,CRITICAL \
-                --vuln-type os,library \
-                --ignorefile /workspace/.trivyignore.yaml \
-                --format json \
-                --output "/reports/trivy-${VARIANT}-${SAFE_D}.json" \
-                --exit-code 0 \
-                "${GHCR_IMAGE}@${d}"
-            docker run --rm \
-              -v "$PWD/.trivyignore.yaml:/workspace/.trivyignore.yaml:ro" \
-              -v "$HOME/.docker/config.json:/root/.docker/config.json:ro" \
-              ghcr.io/aquasecurity/trivy:0.58.2 image \
-                --severity HIGH,CRITICAL \
-                --vuln-type os,library \
-                --ignorefile /workspace/.trivyignore.yaml \
-                --format table \
-                --exit-code 1 \
-                "${GHCR_IMAGE}@${d}"
+            trivy image \
+              --severity HIGH,CRITICAL \
+              --vuln-type os,library \
+              --ignorefile .trivyignore.yaml \
+              --format json \
+              --output "trivy-reports/trivy-${VARIANT}-${SAFE_D}.json" \
+              --exit-code 0 \
+              "${GHCR_IMAGE}@${d}"
+            trivy image \
+              --severity HIGH,CRITICAL \
+              --vuln-type os,library \
+              --ignorefile .trivyignore.yaml \
+              --format table \
+              --exit-code 1 \
+              "${GHCR_IMAGE}@${d}"
           done
 
       - name: Retain Per-Digest Trivy Vulnerability Reports as Release Artifacts
@@ -202,7 +202,7 @@ jobs:
           test "${PUBLISHED_DIGEST}" = "${CANDIDATE_DIGEST}"
 
       - name: Final Trivy Verification Scan on Published Immutable Digest
-        uses: aquasecurity/trivy-action@915b19bbe73b92a6cf82a1bc12b087c9a19a5fe2 # v0.28.0
+        uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # v0.35.0
         with:
           image-ref: ${{ env.GHCR_IMAGE }}@${{ steps.build-candidate.outputs.digest }}
           format: table

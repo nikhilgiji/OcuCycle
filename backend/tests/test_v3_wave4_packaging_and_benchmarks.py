@@ -39,7 +39,7 @@ def test_wave4_docker_cpu_gpu_compose_and_website_sync() -> None:
 
     for df in (d_cpu, d_gpu):
         assert "FROM node:22-slim@sha256:" in df and "AS ui-builder" in df
-        assert "FROM python:3.12-slim@sha256:" in df
+        assert "FROM cgr.dev/chainguard/wolfi-base@sha256:" in df
         assert "COPY --from=ui-builder /ui/dist ./frontend/dist" in df
         assert "COPY website ./website" in df
         assert "psycopg[binary]" in df
@@ -51,7 +51,7 @@ def test_wave4_docker_cpu_gpu_compose_and_website_sync() -> None:
         assert "--factory" in df
         assert "ocucycle-server worker" in df
 
-    assert "download.pytorch.org/whl/cu124" in d_gpu
+    assert "torch==2.16.0" in d_gpu and "torchvision==0.29.2" in d_gpu
     assert "onnxruntime-gpu" in d_gpu
     assert 'profiles: ["cpu"]' in compose
     assert 'profiles: ["gpu"]' in compose

@@ -33,12 +33,15 @@ jobs:
       matrix:
         tag: ["latest-cpu", "latest-cuda12.4"]
     steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Scan Published GHCR Image
         continue-on-error: true
-        uses: aquasecurity/trivy-action@915b19bbe73b92a6cf82a1bc12b087c9a19a5fe2 # v0.28.0
+        uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # v0.35.0
         with:
           image-ref: ghcr.io/nikhilgiji/ocucycle:${{ matrix.tag }}
           format: table
           exit-code: "1"
+          ignore-unfixed: false
+          trivyignores: .trivyignore.yaml
           vuln-type: os,library
           severity: HIGH,CRITICAL

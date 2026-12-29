@@ -1,5 +1,5 @@
 # OcuCycle V4.1 — CPU + Built React UI + Built-In Docs Portal + Pure Apache-2.0 Scale Engine
-# Base images are digest-pinned (multi-arch linux/amd64 + linux/arm64) for supply-chain reproducibility.
+# Digest-pinned multi-stage build on Chainguard Wolfi (native glibc, multi-arch amd64+arm64, zero Debian OS bloat).
 FROM node:22-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e AS ui-builder
 WORKDIR /ui
 COPY frontend/package*.json ./
@@ -7,42 +7,19 @@ RUN npm ci
 COPY frontend ./
 RUN npm run build
 
-FROM python:3.12-slim@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76
-
-LABEL org.opencontainers.image.title="OcuCycle" \
-      org.opencontainers.image.version="4.1.0" \
-      org.opencontainers.image.description="Pure Apache-2.0 Visual Data Engine & VisionOps Studio (CPU)" \
-      org.opencontainers.image.source="https://github.com/nikhilgiji/OcuCycle" \
-      org.opencontainers.image.licenses="Apache-2.0"
-
-# S07: Install required OS packages without masking apt errors, then verify executables explicitly
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    ffmpeg \
-    libgl1 \
-    libglib2.0-0 \
-    curl \
-    && rm -rf /var/lib/apt/lists/* \
-    && command -v ffmpeg \
-    && command -v ffprobe \
-    && command -v curl
-
-# S07: Strip SUID/SGID bits in an isolated layer so package installation failures can never be masked
-RUN find / -xdev -perm /6000 -type f -exec sh -c 'for p do chmod a-s "$p" 2>/dev/null || true; done' _ {} +
-
-RUN groupadd --gid 10001 ocucycle && \
-    useradd --uid 10001 --gid 10001 --create-home --shell /bin/bash ocucycle
-WORKDIR /app
-
-COPY LICENSE NOTICE /licenses/
-COPY pyproject.toml README.md LICENSE NOTICE uv.lock ./
+FROM cgr.dev/chainguard/wolfi-base@sha256:046a67617955321254c25dcffa15f1e0d237249e244286edebf0e3a4ea526a22 AS py-builder
+RUN apk add --no-cache python-3.12 py3.12-pip libstdc++ libgomp
+WORKDIR /build
+COPY pyproject.toml README.md LICENSE NOTICE uv.lock alembic.ini ./
 COPY docker/constraints.txt ./docker/constraints.txt
-COPY backend ./backend
+COPY backend/src ./backend/src
 COPY plugins ./plugins
 COPY website ./website
 COPY --from=ui-builder /ui/dist ./frontend/dist
 
-# S06: Install frozen version-pinned dependencies constrained by uv.lock export
-RUN pip install --no-cache-dir --constraint docker/constraints.txt . \
+# S06: Install frozen version-pinned dependencies constrained by uv.lock export into an isolated runtime venv
+RUN python3.12 -m venv --without-pip /opt/ocucycle-venv && \
+    python3.12 -m pip --python /opt/ocucycle-venv/bin/python install --no-cache-dir --constraint docker/constraints.txt . \
     "psycopg[binary]" \
     polars \
     duckdb \
@@ -51,17 +28,47 @@ RUN pip install --no-cache-dir --constraint docker/constraints.txt . \
     faiss-cpu \
     opencv-python-headless
 
-# S07: Verify required runtime binaries and Python imports cleanly in the final image
-RUN ffmpeg -version >/dev/null \
-    && ffprobe -version >/dev/null \
-    && curl --version >/dev/null \
-    && python -c "import ocucycle, visionops, fastapi, duckdb, polars, pyarrow, psycopg"
+FROM cgr.dev/chainguard/wolfi-base@sha256:046a67617955321254c25dcffa15f1e0d237249e244286edebf0e3a4ea526a22
 
-RUN mkdir -p /app/data/input /app/data/output /app/var/state /app/models && \
-    chown -R ocucycle:ocucycle /app
+LABEL org.opencontainers.image.title="OcuCycle" \
+      org.opencontainers.image.version="4.1.0" \
+      org.opencontainers.image.description="Pure Apache-2.0 Visual Data Engine & VisionOps Studio (CPU · Chainguard Wolfi)" \
+      org.opencontainers.image.source="https://github.com/nikhilgiji/OcuCycle" \
+      org.opencontainers.image.licenses="Apache-2.0"
 
-# Compatible with read-only container rootfs (tmpfs /tmp + mounted /app/models)
-ENV PYTHONDONTWRITEBYTECODE=1 \
+# S07: Install strictly minimal OS runtime packages (zero curl, zero X11/Mesa/libgl1, zero pip) & verify binaries
+RUN apk add --no-cache \
+    python-3.12 \
+    ffmpeg-7 \
+    libstdc++ \
+    libgomp \
+    && command -v ffmpeg \
+    && command -v ffprobe \
+    && command -v python3.12
+
+# S07: Strip SUID/SGID bits in an isolated layer so package installation failures can never be masked
+RUN find / -xdev -perm /6000 -type f -exec sh -c 'for p do chmod a-s "$p" 2>/dev/null || true; done' _ {} +
+
+# Dedicated unprivileged runtime account (UID/GID 10001)
+RUN if command -v adduser >/dev/null 2>&1; then \
+      addgroup -g 10001 ocucycle && adduser -u 10001 -G ocucycle -D -h /home/ocucycle -s /bin/sh ocucycle; \
+    else \
+      printf 'ocucycle:x:10001:\n' >> /etc/group && \
+      printf 'ocucycle:x:10001:10001:OcuCycle:/home/ocucycle:/bin/sh\n' >> /etc/passwd && \
+      mkdir -p /home/ocucycle; \
+    fi
+
+WORKDIR /app
+
+COPY LICENSE NOTICE /licenses/
+COPY LICENSE NOTICE alembic.ini ./
+COPY plugins ./plugins
+COPY website ./website
+COPY --from=ui-builder /ui/dist ./frontend/dist
+COPY --from=py-builder /opt/ocucycle-venv /opt/ocucycle-venv
+
+ENV PATH="/opt/ocucycle-venv/bin:${PATH}" \
+    PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     TMPDIR=/tmp \
     XDG_CACHE_HOME=/tmp/.cache \
@@ -71,10 +78,18 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     OCUCYCLE_SERVER_MODE=docker \
     OCUCYCLE_OPEN_IN_BROWSER=false
 
-USER ocucycle
+# S07: Verify required runtime binaries and Python imports cleanly in the final image
+RUN ffmpeg -version >/dev/null \
+    && ffprobe -version >/dev/null \
+    && python -c "import ocucycle, visionops, fastapi, duckdb, polars, pyarrow, psycopg, cv2, faiss"
+
+RUN mkdir -p /app/data/input /app/data/output /app/var/state /app/models /home/ocucycle && \
+    chown -R 10001:10001 /app /home/ocucycle
+
+USER 10001:10001
 EXPOSE 8080
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
-  CMD curl -fsS http://127.0.0.1:8080/api/v1/health/live || exit 1
+  CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/api/v1/health/live', timeout=3)" || exit 1
 
 CMD ["sh", "-c", "ocucycle-server worker & exec uvicorn visionops.api.app:create_app --factory --host 0.0.0.0 --port 8080"]

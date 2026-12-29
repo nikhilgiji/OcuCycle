@@ -20,7 +20,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from visionops.core.security.guards import compute_file_sha256, verify_file_sha256
+from visionops.core.security.guards import (
+    compute_file_sha256,
+    validate_outbound_url,
+    verify_file_sha256,
+)
 
 DEFAULT_MODELS: dict[str, dict[str, Any]] = {
     "sam2": {
@@ -140,7 +144,15 @@ def _download_file(
     print(f"[download] {url} -> {dest}")
     tmp = dest.with_name(f".{dest.name}.downloading")
     try:
-        urllib.request.urlretrieve(url, tmp)
+        safe_url = validate_outbound_url(url, allow_private_lan=False)
+        req = urllib.request.Request(safe_url, headers={"User-Agent": "OcuCycle-ModelBootstrap/4.1"})
+        # Scheme and SSRF checks are enforced by validate_outbound_url above.
+        with urllib.request.urlopen(req, timeout=120) as resp, tmp.open("wb") as out_fh:  # nosec B310
+            while True:
+                chunk = resp.read(1024 * 1024)
+                if not chunk:
+                    break
+                out_fh.write(chunk)
         if expected_sha256:
             res = verify_file_sha256(tmp, expected_sha256)
             digest = res["sha256"]

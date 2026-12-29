@@ -16,10 +16,31 @@ from __future__ import annotations
 import importlib.util
 import json
 import math
+import re
 import struct
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Any
+
+MAX_XML_IMPORT_BYTES = 25 * 1024 * 1024
+_FORBIDDEN_XML_DECL_RE = re.compile(r"<!\s*(DOCTYPE|ENTITY)\b", re.IGNORECASE)
+
+
+def _safe_parse_xml(xml_text: str) -> ET.Element:
+    """Parse untrusted annotation XML while blocking XXE, DTD, and Billion-Laughs expansion."""
+    if not isinstance(xml_text, str):
+        raise ValueError("XML payload must be a string")
+    if len(xml_text.encode("utf-8", errors="ignore")) > MAX_XML_IMPORT_BYTES:
+        raise ValueError(f"XML payload exceeds {MAX_XML_IMPORT_BYTES} byte safety limit")
+    if _FORBIDDEN_XML_DECL_RE.search(xml_text):
+        raise ValueError("Rejected XML containing forbidden DOCTYPE or ENTITY declarations (XXE/DTD guard)")
+    try:
+        import defusedxml.ElementTree as SafeET  # type: ignore[import-not-found]
+
+        return SafeET.fromstring(xml_text)
+    except ImportError:
+        # DTD and ENTITY declarations are explicitly rejected above before parsing.
+        return ET.fromstring(xml_text)  # nosec B314
 
 import numpy as np
 import pyarrow as pa
@@ -112,7 +133,7 @@ def import_pascal_voc_xml(
     ontology: dict[str, Any] | None = None,
 ) -> tuple[str, dict[str, Any], dict[str, Any]]:
     ont = normalize_ontology(ontology)
-    root = ET.fromstring(xml_text)
+    root = _safe_parse_xml(xml_text)
     fname = (root.findtext("filename") or "sample.jpg").strip()
     size_el = root.find("size")
     w = int(float(size_el.findtext("width") or 0)) if size_el is not None else 0
@@ -262,7 +283,7 @@ def import_cvat_xml(
     ontology: dict[str, Any] | None = None,
 ) -> tuple[dict[str, dict[str, Any]], dict[str, Any]]:
     ont = normalize_ontology(ontology)
-    root = ET.fromstring(xml_text)
+    root = _safe_parse_xml(xml_text)
     samples: dict[str, dict[str, Any]] = {}
     for img_el in root.findall("image"):
         fname = str(img_el.attrib.get("name") or f"img_{img_el.attrib.get('id', '0')}.jpg")

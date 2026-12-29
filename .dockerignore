@@ -5,7 +5,13 @@
 .git/
 .github/
 .gitignore
+.gitleaksignore
+.trivyignore.yaml
 .readthedocs.yaml
+
+# Test suites & internal security dumps (never enter runtime image)
+backend/tests/
+docs/security/
 
 # Secrets, keys & environment configs
 .env
