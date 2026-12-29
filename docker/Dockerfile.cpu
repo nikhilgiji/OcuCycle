@@ -15,26 +15,34 @@ LABEL org.opencontainers.image.title="OcuCycle" \
       org.opencontainers.image.source="https://github.com/nikhilgiji/OcuCycle" \
       org.opencontainers.image.licenses="Apache-2.0"
 
+# S07: Install required OS packages without masking apt errors, then verify executables explicitly
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ffmpeg \
     libgl1 \
     libglib2.0-0 \
     curl \
     && rm -rf /var/lib/apt/lists/* \
-    && find / -xdev -perm /6000 -type f -exec chmod a-s {} + 2>/dev/null || true
+    && command -v ffmpeg \
+    && command -v ffprobe \
+    && command -v curl
+
+# S07: Strip SUID/SGID bits in an isolated layer so package installation failures can never be masked
+RUN find / -xdev -perm /6000 -type f -exec sh -c 'for p do chmod a-s "$p" 2>/dev/null || true; done' _ {} +
 
 RUN groupadd --gid 10001 ocucycle && \
     useradd --uid 10001 --gid 10001 --create-home --shell /bin/bash ocucycle
 WORKDIR /app
 
 COPY LICENSE NOTICE /licenses/
-COPY pyproject.toml README.md LICENSE NOTICE ./
+COPY pyproject.toml README.md LICENSE NOTICE uv.lock ./
+COPY docker/constraints.txt ./docker/constraints.txt
 COPY backend ./backend
 COPY plugins ./plugins
 COPY website ./website
 COPY --from=ui-builder /ui/dist ./frontend/dist
 
-RUN pip install --no-cache-dir . \
+# S06: Install frozen version-pinned dependencies constrained by uv.lock export
+RUN pip install --no-cache-dir --constraint docker/constraints.txt . \
     "psycopg[binary]" \
     polars \
     duckdb \
@@ -42,6 +50,12 @@ RUN pip install --no-cache-dir . \
     blake3 \
     faiss-cpu \
     opencv-python-headless
+
+# S07: Verify required runtime binaries and Python imports cleanly in the final image
+RUN ffmpeg -version >/dev/null \
+    && ffprobe -version >/dev/null \
+    && curl --version >/dev/null \
+    && python -c "import ocucycle, visionops, fastapi, duckdb, polars, pyarrow, psycopg"
 
 RUN mkdir -p /app/data/input /app/data/output /app/var/state /app/models && \
     chown -R ocucycle:ocucycle /app

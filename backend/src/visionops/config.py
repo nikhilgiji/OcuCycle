@@ -61,12 +61,24 @@ class Settings(BaseSettings):
     cache_evict_interval_seconds: int = 300  # Periodic background LRU sweep interval
     catalog_scan_batch_size: int = 2500  # Rows per transaction during streaming indexing (V3.0)
     allow_local_absolute_paths: bool = False  # Opt-in for local desktop absolute output paths
-    # Team Collaboration, RBAC & Deployment Mode (V3.5)
+    # Team Collaboration, RBAC & Deployment Mode (V3.5 / V4.1 Security Hardening)
     auth_mode: str = "off"  # "off" (single-user local) | "local" (built-in accounts + JWT/API keys) | "proxy" (SSO header)
     jwt_secret: str | None = None
+    bootstrap_token: str | None = None  # Out-of-band single-use secret for first admin bootstrap (S02)
     session_ttl_hours: int = 72
     proxy_user_header: str = "X-Forwarded-User"
     proxy_email_header: str = "X-Forwarded-Email"
+    trusted_proxy_cidrs: str = "127.0.0.1/32,::1/128"  # Peer CIDR allowlist for auth_mode=proxy & XFF (S03)
+    proxy_shared_secret: str | None = None  # Optional X-OcuCycle-Proxy-Secret checked in proxy mode (S03)
+    auth_max_failed_attempts: int = 5  # Failed login/bootstrap attempts before lockout (S04)
+    auth_rate_window_seconds: int = 900  # 15-minute sliding window for auth throttle (S04)
+    auth_lockout_base_seconds: int = 30  # Exponential backoff base lockout in seconds (S04)
+    max_diagnostic_export_bytes: int = 256 * 1024  # 256 KiB default tail cap on diagnostic export (S05)
+    max_project_storage_bytes: int = 20 * 1024 * 1024 * 1024  # 20 GiB default per-project upload quota (S08)
+    max_concurrent_uploads: int = 4  # Bounded concurrent upload streams (S08)
+    upload_timeout_seconds: float = 300.0  # Wall-clock upload stream deadline (S08)
+    max_concurrent_inference: int = 2  # Concurrency cap for synchronous predict endpoints (S08)
+    max_predict_batch_size: int = 64  # Max frames/images per synchronous predict request (S08)
     server_mode: str = "local"  # "local" | "docker" | "team"
     sam2_checkpoint: Path = Path("./models/sam2.1_hiera_large.pt")
     sam2_config: str = "configs/sam2.1/sam2.1_hiera_l.yaml"

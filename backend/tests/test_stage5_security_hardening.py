@@ -96,6 +96,7 @@ def test_security_audit_rest_hooks_and_cli_gates(tmp_path: Path) -> None:
         models_dir=tmp_path / "models",
         auth_mode="local",
         jwt_secret="stage5-test-jwt-secret-key-at-least-32-chars",
+        bootstrap_token="ocu_boot_stage5_audit_test_token",
     )
     cfg.ensure_local_dirs()
     # Create a tiny test image in output/ for PII redaction + VCS
@@ -108,7 +109,12 @@ def test_security_audit_rest_hooks_and_cli_gates(tmp_path: Path) -> None:
     # 1. Bootstrap admin + create member + create & revoke API key + assign RBAC member
     r_boot = client.post(
         "/api/v1/auth/bootstrap",
-        json={"username": "admin", "email": "admin@ocucycle.dev", "password": "AdminPassword123!"},
+        json={
+            "username": "admin",
+            "email": "admin@ocucycle.dev",
+            "password": "AdminPassword123!",
+            "bootstrap_token": "ocu_boot_stage5_audit_test_token",
+        },
     )
     assert r_boot.status_code == 201, r_boot.text
     admin_tok = r_boot.json()["token"]
@@ -517,6 +523,7 @@ def test_security_checklist_ssrf_jwt_cookies_no_dup_routes_and_sha_pinned_action
         models_dir=tmp_path / "models",
         auth_mode="local",
         jwt_secret="stage5-https-cookie-test-secret-32-chars",
+        bootstrap_token="ocu_boot_stage5_cookie_test_token",
     )
     cfg.ensure_local_dirs()
     app = create_app(cfg)
@@ -534,7 +541,12 @@ def test_security_checklist_ssrf_jwt_cookies_no_dup_routes_and_sha_pinned_action
     r_boot = client.post(
         "/api/v1/auth/bootstrap",
         headers={"X-Forwarded-Proto": "https"},
-        json={"username": "secadmin", "email": "sec@ocucycle.dev", "password": "StrongPassword123!"},
+        json={
+            "username": "secadmin",
+            "email": "sec@ocucycle.dev",
+            "password": "StrongPassword123!",
+            "bootstrap_token": "ocu_boot_stage5_cookie_test_token",
+        },
     )
     assert r_boot.status_code == 201
     set_cookie = r_boot.headers.get("set-cookie", "")

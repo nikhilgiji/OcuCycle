@@ -9,7 +9,9 @@ from typing import Any, Literal
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 
+from visionops.api.auth_helpers import ensure_project_object_access
 from visionops.config import Settings
+from visionops.storage.auth import TeamAuthStore
 from visionops.core.pipelines.runner import run_sequential_pipeline
 from visionops.storage.catalog import DEFAULT_PROJECT_ID, AssetQueryFilter, MediaCatalog
 from visionops.storage.roots import PathSafetyError
@@ -92,8 +94,28 @@ def create_v3_versioning_router(
     cfg: Settings,
     catalog: MediaCatalog,
     versioning: VersioningStore,
+    auth_store: TeamAuthStore | None = None,
 ) -> APIRouter:
     router = APIRouter()
+
+    def _check_dataset_access(dataset_id: str, min_role: str = "viewer") -> dict:
+        ds = versioning.get_dataset(dataset_id)
+        if not ds:
+            raise HTTPException(status_code=404, detail="Dataset not found")
+        ensure_project_object_access(
+            auth_store,
+            str(ds.get("project_id") or DEFAULT_PROJECT_ID),
+            min_role,
+            not_found_detail="Dataset not found",
+        )
+        return ds
+
+    def _check_pipeline_access(pipeline_id: str, min_role: str = "viewer") -> str:
+        pid = versioning.get_pipeline_project_id(pipeline_id)
+        if pid is None:
+            raise HTTPException(status_code=404, detail="Pipeline not found")
+        ensure_project_object_access(auth_store, pid, min_role, not_found_detail="Pipeline not found")
+        return pid
 
     # ==================================================================
     # Dataset & Independent Split Versioning (Area 4)
@@ -118,18 +140,14 @@ def create_v3_versioning_router(
 
     @router.get("/api/v1/v3/datasets/{dataset_id}")
     def get_dataset(dataset_id: str) -> dict:
-        ds = versioning.get_dataset(dataset_id)
-        if not ds:
-            raise HTTPException(status_code=404, detail="Dataset not found")
+        ds = _check_dataset_access(dataset_id, "viewer")
         splits = versioning.list_split_versions(dataset_id)
         snapshots = versioning.list_snapshots(dataset_id)
         return {"dataset": ds, "split_versions": splits, "snapshots": snapshots}
 
     @router.post("/api/v1/v3/datasets/{dataset_id}/splits", status_code=201)
     def create_split_version(dataset_id: str, req: SplitVersionCreatePayload) -> dict:
-        ds = versioning.get_dataset(dataset_id)
-        if not ds:
-            raise HTTPException(status_code=404, detail="Dataset not found")
+        ds = _check_dataset_access(dataset_id, "editor")
         flt = (
             None
             if req.items is not None
@@ -158,9 +176,7 @@ def create_v3_versioning_router(
 
     @router.post("/api/v1/v3/datasets/{dataset_id}/partition", status_code=201)
     def auto_partition_dataset(dataset_id: str, req: AutoPartitionPayload) -> dict:
-        ds = versioning.get_dataset(dataset_id)
-        if not ds:
-            raise HTTPException(status_code=404, detail="Dataset not found")
+        ds = _check_dataset_access(dataset_id, "editor")
         flt = AssetQueryFilter(
             project_id=ds["project_id"],
             root_alias=req.root_alias,
@@ -191,6 +207,7 @@ def create_v3_versioning_router(
         dataset_id: str,
         split_name: Literal["train", "val", "test"] | None = Query(default=None),
     ) -> dict:
+        _check_dataset_access(dataset_id, "viewer")
         items = versioning.list_split_versions(dataset_id, split_name=split_name)
         return {"dataset_id": dataset_id, "count": len(items), "items": items}
 
@@ -200,6 +217,10 @@ def create_v3_versioning_router(
         cursor: str | None = Query(default=None),
         limit: int = Query(default=100, ge=1, le=500),
     ) -> dict:
+        owner_pid = versioning.get_split_version_project_id(split_version_id)
+        if owner_pid is None:
+            raise HTTPException(status_code=404, detail="Split version not found")
+        ensure_project_object_access(auth_store, owner_pid, "viewer", not_found_detail="Split version not found")
         try:
             return versioning.list_split_items_keyset(split_version_id, cursor=cursor, limit=limit)
         except ValueError as exc:
@@ -211,6 +232,11 @@ def create_v3_versioning_router(
         to_version_id: str = Query(...),
         sample_limit: int = Query(default=50, ge=1, le=500),
     ) -> dict:
+        for svid in (from_version_id, to_version_id):
+            owner_pid = versioning.get_split_version_project_id(svid)
+            if owner_pid is None:
+                raise HTTPException(status_code=404, detail="Split version not found")
+            ensure_project_object_access(auth_store, owner_pid, "viewer", not_found_detail="Split version not found")
         try:
             return versioning.diff_split_versions(from_version_id, to_version_id, sample_limit=sample_limit)
         except ValueError as exc:
@@ -218,6 +244,7 @@ def create_v3_versioning_router(
 
     @router.post("/api/v1/v3/datasets/{dataset_id}/snapshots", status_code=201)
     def create_snapshot(dataset_id: str, req: SnapshotCreatePayload) -> dict:
+        _check_dataset_access(dataset_id, "editor")
         try:
             snap = versioning.create_snapshot(
                 dataset_id,
@@ -233,11 +260,16 @@ def create_v3_versioning_router(
 
     @router.get("/api/v1/v3/datasets/{dataset_id}/snapshots")
     def list_snapshots(dataset_id: str) -> dict:
+        _check_dataset_access(dataset_id, "viewer")
         items = versioning.list_snapshots(dataset_id)
         return {"dataset_id": dataset_id, "count": len(items), "items": items}
 
     @router.post("/api/v1/v3/snapshots/{snapshot_id}/export", status_code=201)
     def export_snapshot(snapshot_id: str, req: SnapshotExportPayload) -> dict:
+        owner_pid = versioning.get_snapshot_project_id(snapshot_id)
+        if owner_pid is None:
+            raise HTTPException(status_code=404, detail="Snapshot not found")
+        ensure_project_object_access(auth_store, owner_pid, "editor", not_found_detail="Snapshot not found")
         try:
             return versioning.export_snapshot_manifest(snapshot_id, req.output_relative_dir)
         except (ValueError, PathSafetyError) as exc:
@@ -268,6 +300,7 @@ def create_v3_versioning_router(
 
     @router.get("/api/v1/v3/pipelines/{pipeline_id}/versions")
     def list_pipeline_versions(pipeline_id: str) -> dict:
+        _check_pipeline_access(pipeline_id, "viewer")
         items = versioning.list_pipeline_versions(pipeline_id)
         return {"pipeline_id": pipeline_id, "count": len(items), "items": items}
 
@@ -276,6 +309,11 @@ def create_v3_versioning_router(
         from_version_id: str = Query(...),
         to_version_id: str = Query(...),
     ) -> dict:
+        for pvid in (from_version_id, to_version_id):
+            owner_pid = versioning.get_pipeline_version_project_id(pvid)
+            if owner_pid is None:
+                raise HTTPException(status_code=404, detail="Pipeline version not found")
+            ensure_project_object_access(auth_store, owner_pid, "viewer", not_found_detail="Pipeline version not found")
         try:
             return versioning.diff_pipeline_versions(from_version_id, to_version_id)
         except ValueError as exc:
@@ -283,6 +321,7 @@ def create_v3_versioning_router(
 
     @router.post("/api/v1/v3/pipelines/{pipeline_id}/rollback")
     def rollback_pipeline(pipeline_id: str, req: PipelineRollbackPayload) -> dict:
+        _check_pipeline_access(pipeline_id, "editor")
         try:
             return versioning.rollback_pipeline(pipeline_id, req.target_version_number)
         except ValueError as exc:
@@ -290,11 +329,13 @@ def create_v3_versioning_router(
 
     @router.get("/api/v1/v3/pipelines/{pipeline_id}/runs")
     def list_pipeline_runs(pipeline_id: str, limit: int = Query(default=50, ge=1, le=200)) -> dict:
+        _check_pipeline_access(pipeline_id, "viewer")
         items = versioning.list_pipeline_runs(pipeline_id, limit=limit)
         return {"pipeline_id": pipeline_id, "count": len(items), "items": items}
 
     @router.post("/api/v1/v3/pipelines/{pipeline_id}/execute", status_code=201)
     def execute_versioned_pipeline(pipeline_id: str, req: PipelineExecutePayload) -> dict:
+        _check_pipeline_access(pipeline_id, "editor")
         versions = versioning.list_pipeline_versions(pipeline_id)
         if not versions:
             raise HTTPException(status_code=404, detail="Pipeline or versions not found")

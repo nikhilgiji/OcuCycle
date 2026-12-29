@@ -348,6 +348,36 @@ class VersioningStore:
         configure_sqlite_pragmas(self.engine)
         V3Base.metadata.create_all(self.engine)
 
+    # Ownership lookup helpers for object-level RBAC (S01)
+    def get_split_version_project_id(self, split_version_id: str) -> str | None:
+        with Session(self.engine) as session:
+            sv = session.get(SplitVersionRow, split_version_id)
+            if sv is None:
+                return None
+            ds = session.get(DatasetRow, sv.dataset_id)
+            return ds.project_id if ds is not None else None
+
+    def get_snapshot_project_id(self, snapshot_id: str) -> str | None:
+        with Session(self.engine) as session:
+            snap = session.get(DatasetSnapshotRow, snapshot_id)
+            if snap is None:
+                return None
+            ds = session.get(DatasetRow, snap.dataset_id)
+            return ds.project_id if ds is not None else None
+
+    def get_pipeline_project_id(self, pipeline_id: str) -> str | None:
+        with Session(self.engine) as session:
+            p = session.get(PipelineDefinitionRow, pipeline_id)
+            return p.project_id if p is not None else None
+
+    def get_pipeline_version_project_id(self, version_id: str) -> str | None:
+        with Session(self.engine) as session:
+            pv = session.get(PipelineVersionRow, version_id)
+            if pv is None:
+                return None
+            p = session.get(PipelineDefinitionRow, pv.pipeline_id)
+            return p.project_id if p is not None else None
+
     # ------------------------------------------------------------------
     # Dataset & Independent Split Versioning (Area 4)
     # ------------------------------------------------------------------

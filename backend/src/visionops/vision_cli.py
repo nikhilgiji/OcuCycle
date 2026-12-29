@@ -413,6 +413,15 @@ def build_parser() -> argparse.ArgumentParser:
     cl_d.add_argument("--partitions", type=int, default=4)
     cl_d.add_argument("--ray-address", default=None)
 
+    # Stage 5 / S02: Local Out-of-Band Team Auth Bootstrap CLI
+    auth_p = sub.add_parser("auth", help="Local out-of-band Team Server authentication administration")
+    auth_sub = auth_p.add_subparsers(dest="auth_cmd", required=True)
+    ab_p = auth_sub.add_parser("bootstrap", help="Atomically initialize the first Global Admin account locally (S02)")
+    ab_p.add_argument("--username", required=True, help="Admin username (min 2 chars)")
+    ab_p.add_argument("--email", required=True, help="Admin email address")
+    ab_p.add_argument("--password", default=None, help="Strong password (>=12 chars, 3+ classes; or set OCUCYCLE_ADMIN_PASSWORD)")
+    ab_p.add_argument("--display-name", default=None, help="Optional display name")
+
     # Stage 5: Security Audit Trail & Cryptographic Chain Verification CLI
     sec_p = sub.add_parser("security", help="Inspect and cryptographically verify OcuCycle's append-only Security Audit Log")
     sec_sub = sec_p.add_subparsers(dest="sec_cmd", required=True)
@@ -1086,6 +1095,35 @@ def run_cli(argv: list[str] | None = None) -> int:
                     ray_address=args.ray_address,
                 )
             )
+            return 0
+
+    if args.command == "auth":
+        from visionops.storage.audit_log import SecurityAuditLog
+        from visionops.storage.auth import AlreadyInitializedError, TeamAuthStore
+
+        if args.auth_cmd == "bootstrap":
+            pw = args.password or os.environ.get("OCUCYCLE_ADMIN_PASSWORD") or ""
+            if not pw:
+                raise SystemExit("Pass --password or set OCUCYCLE_ADMIN_PASSWORD (>=12 chars, 3+ character classes).")
+            auth_store = TeamAuthStore(cfg, catalog.engine)
+            alog = SecurityAuditLog(cfg.state_dir.resolve() / "security_audit.jsonl")
+            try:
+                user = auth_store.bootstrap_initial_admin(
+                    username=args.username,
+                    email=args.email,
+                    display_name=args.display_name,
+                    password=pw,
+                    require_token=False,
+                )
+            except AlreadyInitializedError as exc:
+                _emit({"ok": False, "error": str(exc)})
+                return 2
+            alog.append(
+                "auth.bootstrap.cli",
+                actor=user["email"],
+                details={"user_id": user["id"], "username": user["username"], "global_role": user["global_role"]},
+            )
+            _emit({"ok": True, "user": user})
             return 0
 
     if args.command == "security":

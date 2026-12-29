@@ -22,6 +22,7 @@ export function TeamLoginScreen({ initialized, onAuthenticated }: TeamLoginScree
   const [username, setUsername] = useState('admin');
   const [email, setEmail] = useState('');
   const [displayName, setDisplayName] = useState('');
+  const [bootstrapToken, setBootstrapToken] = useState('');
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -37,6 +38,7 @@ export function TeamLoginScreen({ initialized, onAuthenticated }: TeamLoginScree
           email: email.trim(),
           display_name: displayName.trim() || username.trim(),
           password,
+          bootstrap_token: bootstrapToken.trim(),
         });
       } else {
         await api.authLogin({ identifier: identifier.trim(), password });
@@ -104,6 +106,20 @@ export function TeamLoginScreen({ initialized, onAuthenticated }: TeamLoginScree
                   placeholder="Alex Chen"
                 />
               </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-300">One-Time Bootstrap Token</label>
+                <input
+                  required
+                  type="password"
+                  value={bootstrapToken}
+                  onChange={(e) => setBootstrapToken(e.target.value)}
+                  className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-sm text-white focus:border-indigo-500 focus:outline-none"
+                  placeholder="From var/state/.bootstrap_token or OCUCYCLE_BOOTSTRAP_TOKEN"
+                />
+                <p className="mt-1 text-[11px] text-slate-400">
+                  Delivered out of band on the server host, or initialize locally with <code className="text-cyan-300">ocucycle auth bootstrap</code>.
+                </p>
+              </div>
             </>
           ) : (
             <div>
@@ -123,11 +139,11 @@ export function TeamLoginScreen({ initialized, onAuthenticated }: TeamLoginScree
             <input
               required
               type="password"
-              minLength={6}
+              minLength={initialized ? 1 : 12}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white focus:border-indigo-500 focus:outline-none"
-              placeholder="Minimum 6 characters"
+              placeholder={initialized ? 'Enter your password' : 'Min 12 chars (3+ of upper/lower/digit/symbol)'}
             />
           </div>
 
@@ -442,10 +458,10 @@ export function TeamWorkspaceModal({
                   <input
                     required
                     type="password"
-                    minLength={6}
+                    minLength={12}
                     value={newPassword}
                     onChange={(e) => setNewPassword(e.target.value)}
-                    placeholder="Initial Password (6+ chars)"
+                    placeholder="Initial Password (12+ chars, 3+ classes)"
                     className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
                   />
                   <select

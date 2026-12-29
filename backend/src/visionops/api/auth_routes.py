@@ -1,4 +1,4 @@
-"""FastAPI Router for Self-Hosted Team Authentication, Project RBAC & API Keys (V3.5)."""
+"""FastAPI Router for Self-Hosted Team Authentication, Project RBAC & API Keys (V4.1 Hardened)."""
 
 from __future__ import annotations
 
@@ -8,21 +8,28 @@ from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
 from visionops.config import Settings
+from visionops.core.security.guards import is_trusted_proxy_peer
 from visionops.storage.audit_log import SecurityAuditLog
 from visionops.storage.auth import (
+    MIN_PASSWORD_LENGTH,
     SESSION_COOKIE_NAME,
+    AlreadyInitializedError,
+    BootstrapTokenError,
     TeamAuthStore,
     get_current_actor,
     get_current_user,
 )
 from visionops.storage.catalog import MediaCatalog
 
+MAX_AUTH_BODY_BYTES = 16 * 1024  # 16 KiB cap on auth JSON bodies (S04)
+
 
 class BootstrapAdminPayload(BaseModel):
     username: str = Field(min_length=2, max_length=64)
     email: str = Field(min_length=5, max_length=160)
     display_name: str | None = Field(default=None, max_length=120)
-    password: str = Field(min_length=6, max_length=128)
+    password: str = Field(min_length=MIN_PASSWORD_LENGTH, max_length=128)
+    bootstrap_token: str | None = Field(default=None, max_length=256)
 
 
 class LoginPayload(BaseModel):
@@ -34,7 +41,7 @@ class CreateUserPayload(BaseModel):
     username: str = Field(min_length=2, max_length=64)
     email: str = Field(min_length=5, max_length=160)
     display_name: str | None = Field(default=None, max_length=120)
-    password: str = Field(min_length=6, max_length=128)
+    password: str = Field(min_length=MIN_PASSWORD_LENGTH, max_length=128)
     global_role: Literal["admin", "member"] = "member"
 
 
@@ -70,6 +77,19 @@ def _set_session_cookie(response: Response, token: str, ttl_hours: int, request:
     )
 
 
+def _extract_client_ip(request: Request, cfg: Settings) -> str:
+    """Resolve client IP without trusting spoofable X-Forwarded-For from untrusted peers (S03/S04)."""
+    peer = (request.client.host if request.client else "") or "unknown"
+    if is_trusted_proxy_peer(peer, cfg.trusted_proxy_cidrs):
+        xff = (request.headers.get("x-forwarded-for") or "").split(",")[0].strip()
+        if xff:
+            return xff[:64]
+        xri = (request.headers.get("x-real-ip") or "").strip()
+        if xri:
+            return xri[:64]
+    return peer[:64]
+
+
 def create_auth_router(
     cfg: Settings,
     auth_store: TeamAuthStore,
@@ -95,34 +115,58 @@ def create_auth_router(
             if cookie_tok:
                 user = auth_store.resolve_session_token(cookie_tok)
         count = auth_store.user_count()
+        initialized = auth_store.is_initialized()
         roles = auth_store.user_project_roles(user["id"]) if user else {}
         return {
             "auth_mode": auth_store.auth_mode,
             "server_mode": cfg.server_mode,
-            "initialized": count > 0,
+            "initialized": initialized,
             "user_count": count,
             "requires_login": auth_store.auth_mode == "local" and user is None,
+            "bootstrap_token_required": not initialized,
+            "min_password_length": MIN_PASSWORD_LENGTH,
             "user": user,
             "project_roles": roles,
         }
 
     @router.post("/api/v1/auth/bootstrap", status_code=201)
     def bootstrap_first_admin(payload: BootstrapAdminPayload, request: Request, response: Response) -> dict:
-        if auth_store.user_count() > 0:
+        client_ip = _extract_client_ip(request, cfg)
+        rl_keys = [f"boot_ip:{client_ip}"]
+        retry_after = auth_store.check_rate_limit(rl_keys)
+        if retry_after > 0:
             raise HTTPException(
-                status_code=409,
-                detail="Workspace already initialized. Sign in with an existing admin account.",
+                status_code=429,
+                detail=f"Too many failed bootstrap attempts. Retry in {retry_after}s.",
+                headers={"Retry-After": str(retry_after)},
             )
+
+        supplied_token = (
+            payload.bootstrap_token
+            or request.headers.get("x-ocucycle-bootstrap-token")
+            or request.headers.get("x-bootstrap-token")
+            or ""
+        ).strip()
+
         try:
-            user = auth_store.create_user(
+            user = auth_store.bootstrap_initial_admin(
                 username=payload.username,
                 email=payload.email,
                 display_name=payload.display_name,
                 password=payload.password,
-                global_role="admin",
+                bootstrap_token=supplied_token,
+                require_token=True,
             )
+        except AlreadyInitializedError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        except BootstrapTokenError as exc:
+            lock_s = auth_store.record_auth_failure(rl_keys)
+            _audit("auth.bootstrap.rejected", actor=client_ip, details={"reason": "invalid_bootstrap_token", "locked_seconds": lock_s})
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+        auth_store.clear_auth_failures(rl_keys)
         token = auth_store.issue_session_token(user)
         _set_session_cookie(response, token, cfg.session_ttl_hours, request=request)
         _audit(
@@ -134,9 +178,34 @@ def create_auth_router(
 
     @router.post("/api/v1/auth/login")
     def login_user(payload: LoginPayload, request: Request, response: Response) -> dict:
+        client_ip = _extract_client_ip(request, cfg)
+        ident_norm = payload.identifier.strip().lower()
+        rl_keys = [f"login_ip:{client_ip}", f"login_acct:{ident_norm}"]
+
+        retry_after = auth_store.check_rate_limit(rl_keys)
+        if retry_after > 0:
+            _audit(
+                "auth.login.rate_limited",
+                actor=ident_norm,
+                details={"client_ip": client_ip, "retry_after_seconds": retry_after},
+            )
+            raise HTTPException(
+                status_code=429,
+                detail=f"Too many failed login attempts. Retry in {retry_after}s.",
+                headers={"Retry-After": str(retry_after)},
+            )
+
         user = auth_store.authenticate_password(payload.identifier, payload.password)
         if user is None:
+            lock_s = auth_store.record_auth_failure(rl_keys)
+            _audit(
+                "auth.login.failed",
+                actor=ident_norm,
+                details={"client_ip": client_ip, "locked_seconds": lock_s},
+            )
             raise HTTPException(status_code=401, detail="Invalid username/email or password.")
+
+        auth_store.clear_auth_failures([f"login_acct:{ident_norm}"])
         token = auth_store.issue_session_token(user)
         _set_session_cookie(response, token, cfg.session_ttl_hours, request=request)
         _audit(
@@ -268,7 +337,7 @@ def create_auth_router(
             if user is None:
                 raise HTTPException(status_code=401, detail="Authentication required.")
             if not auth_store.has_project_role(user, project_id, "viewer"):
-                raise HTTPException(status_code=403, detail="You do not have access to this project.")
+                raise HTTPException(status_code=404, detail=f"Unknown project: {project_id!r}")
         members = auth_store.list_project_members(project_id)
         return {"project_id": project_id, "count": len(members), "items": members}
 

@@ -228,6 +228,11 @@ class ExternalTrainingDispatcher:
         configure_sqlite_pragmas(self.engine)
         V3Base.metadata.create_all(self.engine)
 
+    def get_dispatch_project_id(self, dispatch_id: str) -> str | None:
+        with Session(self.engine) as session:
+            row = session.get(TrainingDispatchRow, dispatch_id)
+            return row.project_id if row is not None else None
+
     def _resolve_vcs_commit(self, project_id: str, vcs_ref: str) -> str | None:
         base = (
             self.settings.state_dir.resolve()

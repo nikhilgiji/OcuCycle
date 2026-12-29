@@ -9,13 +9,14 @@ from typing import Any, Literal
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 
+from visionops.api.auth_helpers import ensure_project_object_access
 from visionops.config import Settings
 from visionops.core.collaboration.review_engine import MakerCheckerReviewStore
 from visionops.core.plugins.registry import PluginRegistry
 from visionops.core.training.dispatcher import SUPPORTED_TRAINING_PROVIDERS, ExternalTrainingDispatcher
 from visionops.core.video.sync_extract import extract_multicam_sync_hard_frames
 from visionops.jobs.store import JobStore
-from visionops.storage.auth import get_current_actor
+from visionops.storage.auth import TeamAuthStore, get_current_actor
 from visionops.storage.catalog import DEFAULT_PROJECT_ID, MediaCatalog
 from visionops.storage.roots import PathSafetyError
 
@@ -110,8 +111,16 @@ def create_v3_stage3_router(
     reviews: MakerCheckerReviewStore,
     trainer: ExternalTrainingDispatcher,
     plugins: PluginRegistry,
+    auth_store: TeamAuthStore | None = None,
 ) -> APIRouter:
     router = APIRouter()
+
+    def _require_review_item_access(item_id: str, min_role: str) -> str:
+        owner_pid = reviews.get_item_project_id(item_id)
+        if owner_pid is None:
+            raise HTTPException(status_code=404, detail="Review item not found")
+        ensure_project_object_access(auth_store, owner_pid, min_role, not_found_detail="Review item not found")
+        return owner_pid
 
     def _project_artifacts_dir(project_id: str) -> Path:
         if project_id == DEFAULT_PROJECT_ID:
@@ -189,6 +198,7 @@ def create_v3_stage3_router(
 
     @router.patch("/api/v1/v3/review/items/{item_id}")
     def update_review_item(item_id: str, req: ReviewUpdatePayload) -> dict[str, Any]:
+        _require_review_item_access(item_id, "editor")
         try:
             return {
                 "item": reviews.update_item(
@@ -208,6 +218,7 @@ def create_v3_stage3_router(
 
     @router.post("/api/v1/v3/review/items/{item_id}/undo")
     def undo_review_item(item_id: str) -> dict[str, Any]:
+        _require_review_item_access(item_id, "editor")
         try:
             return {"item": reviews.undo(item_id, actor=get_current_actor())}
         except KeyError as exc:
@@ -217,6 +228,7 @@ def create_v3_stage3_router(
 
     @router.post("/api/v1/v3/review/items/{item_id}/redo")
     def redo_review_item(item_id: str) -> dict[str, Any]:
+        _require_review_item_access(item_id, "editor")
         try:
             return {"item": reviews.redo(item_id, actor=get_current_actor())}
         except KeyError as exc:
@@ -226,15 +238,17 @@ def create_v3_stage3_router(
 
     @router.get("/api/v1/v3/review/items/{item_id}/comments")
     def get_review_comments(item_id: str) -> dict[str, Any]:
+        _require_review_item_access(item_id, "viewer")
         items = reviews.list_comments(item_id)
         return {"count": len(items), "items": items}
 
     @router.post("/api/v1/v3/review/items/{item_id}/comments", status_code=201)
     def post_review_comment(item_id: str, req: ReviewCommentPayload) -> dict[str, Any]:
+        owner_pid = _require_review_item_access(item_id, "editor")
         try:
             return {
                 "comment": reviews.add_comment(
-                    project_id=req.project_id,
+                    project_id=owner_pid,
                     review_item_id=item_id,
                     author=(req.author or get_current_actor()),
                     body=req.body,
@@ -249,6 +263,10 @@ def create_v3_stage3_router(
 
     @router.patch("/api/v1/v3/review/comments/{comment_id}/resolve")
     def resolve_review_comment(comment_id: str, req: ReviewCommentResolvePayload) -> dict[str, Any]:
+        owner_pid = reviews.get_comment_project_id(comment_id)
+        if owner_pid is None:
+            raise HTTPException(status_code=404, detail="Review comment not found")
+        ensure_project_object_access(auth_store, owner_pid, "editor", not_found_detail="Review comment not found")
         try:
             return {"comment": reviews.resolve_comment(comment_id, resolved=req.resolved)}
         except KeyError as exc:
@@ -256,10 +274,11 @@ def create_v3_stage3_router(
 
     @router.post("/api/v1/v3/review/items/{item_id}/judgments", status_code=201)
     def post_review_judgment(item_id: str, req: ReviewJudgmentPayload) -> dict[str, Any]:
+        owner_pid = _require_review_item_access(item_id, "editor")
         try:
             return {
                 "judgment": reviews.record_judgment(
-                    project_id=req.project_id,
+                    project_id=owner_pid,
                     review_item_id=item_id,
                     reviewer=(req.reviewer or get_current_actor()),
                     decision=req.decision,
@@ -310,6 +329,10 @@ def create_v3_stage3_router(
 
     @router.post("/api/v1/v3/training/dispatches/{dispatch_id}/ingest-predictions")
     def ingest_training_predictions(dispatch_id: str, req: TrainingIngestPredsPayload) -> dict[str, Any]:
+        owner_pid = trainer.get_dispatch_project_id(dispatch_id)
+        if owner_pid is None:
+            raise HTTPException(status_code=404, detail="Training dispatch not found")
+        ensure_project_object_access(auth_store, owner_pid, "editor", not_found_detail="Training dispatch not found")
         try:
             return trainer.ingest_predictions(
                 dispatch_id,
@@ -334,6 +357,7 @@ def create_v3_stage3_router(
 
     @router.post("/api/v1/v3/plugins/{operator_name}/run")
     def run_plugin_operator(operator_name: str, req: PluginRunPayload) -> dict[str, Any]:
+        ensure_project_object_access(auth_store, req.project_id, "editor", not_found_detail=f"Unknown project: {req.project_id!r}")
         op = plugins.get_operator(operator_name)
         if op is None:
             raise HTTPException(status_code=404, detail=f"Unknown plugin operator: {operator_name!r}")

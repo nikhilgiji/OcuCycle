@@ -16,11 +16,11 @@ import secrets
 import time
 import uuid
 from contextvars import ContextVar
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import Boolean, DateTime, String, Text, UniqueConstraint, func, select
+from sqlalchemy import Boolean, DateTime, Integer, String, Text, UniqueConstraint, func, select, update
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column
 
 from visionops.config import Settings
@@ -28,16 +28,38 @@ from visionops.storage.catalog import DEFAULT_PROJECT_ID
 
 SESSION_COOKIE_NAME = "ocucycle_session"
 PBKDF2_ITERATIONS = 260_000
+MIN_PASSWORD_LENGTH = 12
 VALID_GLOBAL_ROLES = {"admin", "member"}
 VALID_PROJECT_ROLES = {"admin", "editor", "viewer"}
 ROLE_RANK = {"viewer": 1, "editor": 2, "admin": 3}
 
-# Request-scoped active user context for automatic audit/VCS/RLHF attribution.
+# Request-scoped active user & API key scope contexts.
 _CURRENT_USER: ContextVar[dict[str, Any] | None] = ContextVar("ocucycle_current_user", default=None)
+_CURRENT_API_KEY_SCOPE: ContextVar[str | None] = ContextVar("ocucycle_current_api_key_scope", default=None)
+
+
+class BootstrapTokenError(PermissionError):
+    """Raised when first-admin bootstrap is attempted without a valid out-of-band bootstrap token (S02)."""
+
+
+class AlreadyInitializedError(RuntimeError):
+    """Raised when first-admin bootstrap is attempted after initialization has already completed (S02)."""
 
 
 def get_current_user() -> dict[str, Any] | None:
     return _CURRENT_USER.get()
+
+
+def get_current_api_key_scope() -> str | None:
+    return _CURRENT_API_KEY_SCOPE.get()
+
+
+def set_current_api_key_scope(scope: str | None):
+    return _CURRENT_API_KEY_SCOPE.set(scope)
+
+
+def reset_current_api_key_scope(token: Any) -> None:
+    _CURRENT_API_KEY_SCOPE.reset(token)
 
 
 def get_current_actor(default: str = "local") -> str:
@@ -68,9 +90,28 @@ def _b64url_decode(data: str) -> bytes:
     return base64.urlsafe_b64decode(data + pad)
 
 
+def validate_password_strength(password: str) -> None:
+    """Enforce strong password policy (>=12 chars and at least 3 character classes) (S04)."""
+    if not isinstance(password, str) or len(password) < MIN_PASSWORD_LENGTH:
+        raise ValueError(f"Password must be at least {MIN_PASSWORD_LENGTH} characters long.")
+    if len(password) > 128:
+        raise ValueError("Password must be at most 128 characters long.")
+    classes = sum(
+        [
+            any(c.islower() for c in password),
+            any(c.isupper() for c in password),
+            any(c.isdigit() for c in password),
+            any(not c.isalnum() for c in password),
+        ]
+    )
+    if classes < 3:
+        raise ValueError(
+            "Password must include at least 3 of: lowercase letters, uppercase letters, digits, and symbols."
+        )
+
+
 def hash_password(password: str) -> str:
-    if len(password) < 6:
-        raise ValueError("Password must be at least 6 characters long.")
+    validate_password_strength(password)
     salt = secrets.token_bytes(16)
     dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, PBKDF2_ITERATIONS)
     return f"pbkdf2_sha256${PBKDF2_ITERATIONS}${_b64url_encode(salt)}${_b64url_encode(dk)}"
@@ -193,6 +234,30 @@ class ApiKeyRow(AuthBase):
         }
 
 
+class AuthBootstrapRow(AuthBase):
+    """Singleton transactional gate for out-of-band first-admin bootstrap (S02)."""
+
+    __tablename__ = "auth_bootstrap"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    initialized: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    bootstrap_token_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    consumed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    initialized_by: Mapped[str | None] = mapped_column(String(160), nullable=True)
+
+
+class AuthRateLimitRow(AuthBase):
+    """DB-backed sliding-window login/bootstrap throttle shared across workers (S04)."""
+
+    __tablename__ = "auth_rate_limits"
+
+    key: Mapped[str] = mapped_column(String(192), primary_key=True)
+    failures: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    window_started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)
+    locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)
+
+
 class TeamAuthStore:
     """SQLAlchemy-backed Team Auth, Project RBAC & Personal API Key store."""
 
@@ -201,6 +266,236 @@ class TeamAuthStore:
         self.engine = engine
         AuthBase.metadata.create_all(self.engine)
         self._jwt_secret = self._load_or_create_secret()
+        self._bootstrap_token_path = self.settings.state_dir.resolve() / ".bootstrap_token"
+        self._ensure_bootstrap_state()
+
+    @property
+    def bootstrap_token_path(self) -> Path:
+        return self._bootstrap_token_path
+
+    def _ensure_bootstrap_state(self) -> None:
+        """Initialize singleton bootstrap token hash out-of-band (never exposed via HTTP) (S02)."""
+        with Session(self.engine) as s:
+            existing_users = int(s.scalar(select(func.count()).select_from(UserRow)) or 0)
+            row = s.get(AuthBootstrapRow, "singleton")
+            if existing_users > 0:
+                if row is None:
+                    s.add(AuthBootstrapRow(id="singleton", initialized=True, consumed_at=_utcnow()))
+                elif not row.initialized:
+                    row.initialized = True
+                    row.bootstrap_token_hash = None
+                    row.consumed_at = _utcnow()
+                s.commit()
+                self._bootstrap_token_path.unlink(missing_ok=True)
+                return
+
+            env_token = (self.settings.bootstrap_token or "").strip()
+            if env_token:
+                token_hash = hashlib.sha256(env_token.encode("utf-8")).hexdigest()
+                if row is None:
+                    s.add(AuthBootstrapRow(id="singleton", initialized=False, bootstrap_token_hash=token_hash))
+                else:
+                    row.bootstrap_token_hash = token_hash
+                s.commit()
+                return
+
+            if row is not None and row.bootstrap_token_hash:
+                return
+
+            raw_token = f"ocu_boot_{secrets.token_urlsafe(24)}"
+            token_hash = hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+            if row is None:
+                s.add(AuthBootstrapRow(id="singleton", initialized=False, bootstrap_token_hash=token_hash))
+            else:
+                row.bootstrap_token_hash = token_hash
+            s.commit()
+            if self.auth_mode == "local":
+                self._bootstrap_token_path.parent.mkdir(parents=True, exist_ok=True)
+                self._bootstrap_token_path.write_text(raw_token + "\n", encoding="utf-8")
+                try:
+                    os.chmod(self._bootstrap_token_path, 0o600)
+                except Exception:
+                    pass
+
+    def is_initialized(self) -> bool:
+        with Session(self.engine) as s:
+            row = s.get(AuthBootstrapRow, "singleton")
+            if row is not None and row.initialized:
+                return True
+            return int(s.scalar(select(func.count()).select_from(UserRow)) or 0) > 0
+
+    def bootstrap_initial_admin(
+        self,
+        *,
+        username: str,
+        email: str,
+        password: str,
+        display_name: str | None = None,
+        bootstrap_token: str | None = None,
+        require_token: bool = True,
+    ) -> dict[str, Any]:
+        """Atomically consume singleton bootstrap state and create the first Global Admin (S02)."""
+        uname = username.strip().lower()
+        mail = email.strip().lower()
+        if not uname or len(uname) < 2:
+            raise ValueError("Username must be at least 2 characters.")
+        if "@" not in mail or "." not in mail.split("@")[-1]:
+            raise ValueError("Please provide a valid email address.")
+
+        # Validate password strength before touching DB state
+        pw_hash = hash_password(password)
+
+        provided_hash: str | None = None
+        if require_token:
+            tok = (bootstrap_token or "").strip()
+            if not tok:
+                raise BootstrapTokenError(
+                    "Out-of-band bootstrap token is required. Supply OCUCYCLE_BOOTSTRAP_TOKEN, "
+                    "read var/state/.bootstrap_token on the server host, or run `ocucycle auth bootstrap` locally."
+                )
+            provided_hash = hashlib.sha256(tok.encode("utf-8")).hexdigest()
+
+        now = _utcnow()
+        uid = uuid.uuid4().hex[:16]
+
+        with Session(self.engine) as s:
+            boot_row = s.get(AuthBootstrapRow, "singleton")
+            if boot_row is None:
+                boot_row = AuthBootstrapRow(id="singleton", initialized=False)
+                s.add(boot_row)
+                s.flush()
+
+            if boot_row.initialized or int(s.scalar(select(func.count()).select_from(UserRow)) or 0) > 0:
+                raise AlreadyInitializedError(
+                    "Workspace already initialized. Sign in with an existing admin account."
+                )
+
+            if require_token:
+                expected_hash = boot_row.bootstrap_token_hash or ""
+                if not expected_hash or not provided_hash or not hmac.compare_digest(provided_hash, expected_hash):
+                    raise BootstrapTokenError("Invalid bootstrap token.")
+
+            # Atomic single-initializer CAS update: only one concurrent caller can flip initialized 0 -> 1
+            stmt = (
+                update(AuthBootstrapRow)
+                .where(AuthBootstrapRow.id == "singleton", AuthBootstrapRow.initialized.is_(False))
+                .values(
+                    initialized=True,
+                    bootstrap_token_hash=None,
+                    consumed_at=now,
+                    initialized_by=mail,
+                )
+            )
+            if require_token and provided_hash is not None:
+                stmt = stmt.where(AuthBootstrapRow.bootstrap_token_hash == provided_hash)
+
+            res = s.execute(stmt)
+            if (res.rowcount or 0) != 1:
+                s.rollback()
+                raise AlreadyInitializedError(
+                    "Workspace already initialized. Sign in with an existing admin account."
+                )
+
+            # Double-check zero users inside same transaction before inserting
+            if int(s.scalar(select(func.count()).select_from(UserRow)) or 0) > 0:
+                s.rollback()
+                raise AlreadyInitializedError(
+                    "Workspace already initialized. Sign in with an existing admin account."
+                )
+
+            row = UserRow(
+                id=uid,
+                username=uname,
+                email=mail,
+                display_name=(display_name or uname).strip(),
+                password_hash=pw_hash,
+                global_role="admin",
+                is_active=True,
+            )
+            s.add(row)
+            s.add(
+                ProjectMemberRow(
+                    id=uuid.uuid4().hex[:16],
+                    project_id=DEFAULT_PROJECT_ID,
+                    user_id=uid,
+                    role="admin",
+                    added_by="bootstrap",
+                )
+            )
+            s.commit()
+            s.refresh(row)
+            user_dict = row.to_dict()
+
+        self._bootstrap_token_path.unlink(missing_ok=True)
+        return user_dict
+
+    @staticmethod
+    def _ensure_utc(dt: datetime | None) -> datetime | None:
+        if dt is None:
+            return None
+        if dt.tzinfo is None:
+            return dt.replace(tzinfo=timezone.utc)
+        return dt.astimezone(timezone.utc)
+
+    def check_rate_limit(self, keys: list[str]) -> int:
+        """Return remaining lockout seconds (>0) if any rate-limit key is currently throttled (S04)."""
+        clean_keys = [k[:192] for k in dict.fromkeys(keys) if k]
+        if not clean_keys:
+            return 0
+        now = _utcnow()
+        retry_after = 0
+        with Session(self.engine) as s:
+            rows = s.scalars(select(AuthRateLimitRow).where(AuthRateLimitRow.key.in_(clean_keys))).all()
+            for r in rows:
+                lu = self._ensure_utc(r.locked_until)
+                if lu is not None and lu > now:
+                    retry_after = max(retry_after, max(1, int((lu - now).total_seconds()) + 1))
+        return retry_after
+
+    def record_auth_failure(self, keys: list[str]) -> int:
+        """Record a failed login/bootstrap attempt across keys; returns lockout seconds if triggered (S04)."""
+        clean_keys = [k[:192] for k in dict.fromkeys(keys) if k]
+        if not clean_keys:
+            return 0
+        now = _utcnow()
+        max_attempts = max(1, int(self.settings.auth_max_failed_attempts))
+        window_secs = max(60, int(self.settings.auth_rate_window_seconds))
+        base_lock = max(5, int(self.settings.auth_lockout_base_seconds))
+        triggered_lock = 0
+
+        with Session(self.engine) as s:
+            for k in clean_keys:
+                row = s.get(AuthRateLimitRow, k)
+                if row is None:
+                    row = AuthRateLimitRow(key=k, failures=1, window_started_at=now, updated_at=now)
+                    s.add(row)
+                else:
+                    ws = self._ensure_utc(row.window_started_at) or now
+                    if (now - ws).total_seconds() > window_secs:
+                        row.failures = 1
+                        row.window_started_at = now
+                        row.locked_until = None
+                    else:
+                        row.failures += 1
+                    row.updated_at = now
+
+                if row.failures >= max_attempts:
+                    over = row.failures - max_attempts
+                    lock_secs = min(900, base_lock * (2 ** min(over, 5)))
+                    row.locked_until = now + timedelta(seconds=lock_secs)
+                    triggered_lock = max(triggered_lock, lock_secs)
+            s.commit()
+        return triggered_lock
+
+    def clear_auth_failures(self, keys: list[str]) -> None:
+        clean_keys = [k[:192] for k in dict.fromkeys(keys) if k]
+        if not clean_keys:
+            return
+        with Session(self.engine) as s:
+            rows = s.scalars(select(AuthRateLimitRow).where(AuthRateLimitRow.key.in_(clean_keys))).all()
+            for r in rows:
+                s.delete(r)
+            s.commit()
 
     def _load_or_create_secret(self) -> str:
         if self.settings.jwt_secret and len(self.settings.jwt_secret.strip()) >= 16:

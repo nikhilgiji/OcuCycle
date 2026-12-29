@@ -15,29 +15,36 @@ LABEL org.opencontainers.image.title="OcuCycle" \
       org.opencontainers.image.source="https://github.com/nikhilgiji/OcuCycle" \
       org.opencontainers.image.licenses="Apache-2.0"
 
+# S07: Install required OS packages without masking apt errors, then verify executables explicitly
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ffmpeg \
     libgl1 \
     libglib2.0-0 \
     curl \
     && rm -rf /var/lib/apt/lists/* \
-    && find / -xdev -perm /6000 -type f -exec chmod a-s {} + 2>/dev/null || true
+    && command -v ffmpeg \
+    && command -v ffprobe \
+    && command -v curl
+
+# S07: Strip SUID/SGID bits in an isolated layer so package installation failures can never be masked
+RUN find / -xdev -perm /6000 -type f -exec sh -c 'for p do chmod a-s "$p" 2>/dev/null || true; done' _ {} +
 
 RUN groupadd --gid 10001 ocucycle && \
     useradd --uid 10001 --gid 10001 --create-home --shell /bin/bash ocucycle
 WORKDIR /app
 
 COPY LICENSE NOTICE /licenses/
-COPY pyproject.toml README.md LICENSE NOTICE ./
+COPY pyproject.toml README.md LICENSE NOTICE uv.lock ./
+COPY docker/constraints.txt ./docker/constraints.txt
 COPY backend ./backend
 COPY plugins ./plugins
 COPY website ./website
 COPY --from=ui-builder /ui/dist ./frontend/dist
 
-# Install CUDA 12.4 PyTorch + pure Apache-2.0/MIT/BSD AI & Scale stack (zero AGPL dependencies)
+# S06: Install CUDA 12.4 PyTorch + frozen version-pinned pure Apache-2.0/MIT/BSD AI & Scale stack (zero AGPL)
 RUN pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cu124 \
-    torch torchvision && \
-    pip install --no-cache-dir . \
+    "torch==2.6.0+cu124" "torchvision==0.21.0+cu124" && \
+    pip install --no-cache-dir --constraint docker/constraints.txt . \
     "psycopg[binary]" \
     transformers \
     safetensors \
@@ -50,6 +57,12 @@ RUN pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cu12
     aiohttp \
     blake3 \
     faiss-cpu
+
+# S07: Verify required runtime binaries and Python imports cleanly in the final image
+RUN ffmpeg -version >/dev/null \
+    && ffprobe -version >/dev/null \
+    && curl --version >/dev/null \
+    && python -c "import ocucycle, visionops, fastapi, duckdb, polars, pyarrow, psycopg, torch, transformers"
 
 RUN mkdir -p /app/data/input /app/data/output /app/var/state /app/models && \
     chown -R ocucycle:ocucycle /app

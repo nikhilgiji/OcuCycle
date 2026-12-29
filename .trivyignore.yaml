@@ -1,0 +1,10 @@
+# Documented, time-bounded Trivy vulnerability exceptions for OcuCycle (S06).
+# Every entry MUST include an explicit reachability justification and expiration date.
+# Blanket `ignore-unfixed: true` is disabled in CI and Docker release gates.
+vulnerabilities:
+  - id: CVE-2026-137940
+    expired_at: 2027-03-31
+    statement: >-
+      Pillow ImageMath signed 32-bit integer divide/modulo overflow (no upstream fix at
+      review time). Verified 0 imports or calls to PIL.ImageMath across backend/src,
+      plugins, and scripts. Re-evaluate when an upstream Pillow fix releases.

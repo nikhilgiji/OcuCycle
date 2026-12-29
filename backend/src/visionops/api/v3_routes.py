@@ -9,6 +9,7 @@ from fastapi import APIRouter, Header, HTTPException, Query, Response
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
+from visionops.api.auth_helpers import ensure_project_object_access
 from visionops.config import Settings
 from visionops.core.media.thumbnails import ShardedMediaCache
 from visionops.core.video.extract import probe_video
@@ -205,11 +206,26 @@ def create_v3_router(
         proj = catalog.get_project(project_id)
         if not proj:
             raise HTTPException(status_code=404, detail=f"Project {project_id!r} not found")
+        ensure_project_object_access(
+            auth_store,
+            str(proj["id"]),
+            "viewer",
+            not_found_detail=f"Project {project_id!r} not found",
+        )
         stats = catalog.get_stats(project_id)
         return {"project": proj, "stats": stats}
 
     @router.patch("/api/v1/v3/projects/{project_id}/root")
     def relocate_project_root(project_id: str, req: ProjectRelocatePayload) -> dict:
+        proj = catalog.get_project(project_id)
+        if not proj:
+            raise HTTPException(status_code=404, detail=f"Project {project_id!r} not found")
+        ensure_project_object_access(
+            auth_store,
+            str(proj["id"]),
+            "admin",
+            not_found_detail=f"Project {project_id!r} not found",
+        )
         try:
             return catalog.relocate_project_root(project_id, req.root_dir, mode=req.mode)
         except ValueError as exc:
@@ -220,6 +236,15 @@ def create_v3_router(
 
     @router.delete("/api/v1/v3/projects/{project_id}")
     def delete_project(project_id: str) -> dict:
+        proj = catalog.get_project(project_id)
+        if not proj:
+            raise HTTPException(status_code=404, detail=f"Project {project_id!r} not found")
+        ensure_project_object_access(
+            auth_store,
+            str(proj["id"]),
+            "admin",
+            not_found_detail=f"Project {project_id!r} not found",
+        )
         try:
             deleted = catalog.delete_project(project_id)
         except ValueError as exc:
@@ -275,6 +300,12 @@ def create_v3_router(
         scan = catalog.get_scan(scan_id)
         if not scan:
             raise HTTPException(status_code=404, detail="Scan record not found")
+        ensure_project_object_access(
+            auth_store,
+            str(scan.get("project_id") or DEFAULT_PROJECT_ID),
+            "viewer",
+            not_found_detail="Scan record not found",
+        )
         return {"scan": scan}
 
     @router.get("/api/v1/v3/catalog/assets")
@@ -529,6 +560,15 @@ def create_v3_router(
 
     @router.delete("/api/v1/v3/cloud/mounts/{mount_id}")
     def delete_cloud_mount(mount_id: str) -> dict:
+        mount = catalog.get_cloud_mount(mount_id)
+        if not mount:
+            raise HTTPException(status_code=404, detail=f"Cloud mount {mount_id!r} not found")
+        ensure_project_object_access(
+            auth_store,
+            str(mount.get("project_id") or DEFAULT_PROJECT_ID),
+            "editor",
+            not_found_detail=f"Cloud mount {mount_id!r} not found",
+        )
         deleted = catalog.delete_cloud_mount(mount_id)
         if not deleted:
             raise HTTPException(status_code=404, detail=f"Cloud mount {mount_id!r} not found")
@@ -536,6 +576,15 @@ def create_v3_router(
 
     @router.post("/api/v1/v3/cloud/mounts/{mount_id}/scan")
     def scan_cloud_mount(mount_id: str, req: CloudMountScanPayload | None = None) -> dict:
+        mount = catalog.get_cloud_mount(mount_id)
+        if not mount:
+            raise HTTPException(status_code=404, detail=f"Cloud mount {mount_id!r} not found")
+        ensure_project_object_access(
+            auth_store,
+            str(mount.get("project_id") or DEFAULT_PROJECT_ID),
+            "editor",
+            not_found_detail=f"Cloud mount {mount_id!r} not found",
+        )
         body = req or CloudMountScanPayload()
         try:
             scan = catalog.scan_cloud_mount_streaming(
