@@ -409,17 +409,24 @@ def export_webdataset_shards(
         for row in manifest_rows:
             jfh.write(json.dumps(row, sort_keys=True) + "\n")
 
-    # Write Apache Parquet manifest (Polars fast columnar Rust writer)
+    # Write Apache Parquet manifest (Polars fast columnar Rust writer, with PyArrow fallback)
     parquet_path: Path | None = None
     if export_parquet and manifest_rows:
+        pq = output_dir / "metadata.parquet"
         try:
             import polars as pl  # type: ignore[import-not-found]
 
-            pq = output_dir / "metadata.parquet"
             pl.DataFrame(manifest_rows).write_parquet(str(pq))
             parquet_path = pq
         except ImportError:
-            parquet_path = None
+            try:
+                import pyarrow as pa
+                import pyarrow.parquet as pq_writer
+
+                pq_writer.write_table(pa.Table.from_pylist(manifest_rows), str(pq))
+                parquet_path = pq
+            except ImportError:
+                parquet_path = None
 
     # Write RFC-4180 formula-injection-safe CSV
     csv_path: Path | None = None
