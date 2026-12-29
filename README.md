@@ -7,7 +7,8 @@
 [![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-3776AB.svg)](https://www.python.org/)
 [![Docker](https://img.shields.io/badge/Deploy-PyPI_%7C_Docker_%7C_Source-2496ED.svg)](docker/docker-compose.yml)
 [![Release](https://img.shields.io/badge/version-v4.1.0-emerald.svg)](CHANGELOG.md)
-[![Tests](https://img.shields.io/badge/tests-111%2F111_passing-10b981.svg)](backend/tests)
+[![Tests](https://img.shields.io/badge/tests-123%2F123_passing-10b981.svg)](backend/tests)
+[![Container](https://img.shields.io/badge/Wolfi_Docker-0_CVEs-0ea5e9.svg)](docker/Dockerfile.cpu)
 [![Medium](https://img.shields.io/badge/Medium-Architecture_Deep_Dive-000000?logo=medium&logoColor=white)](https://medium.com/@nikhilfrancisgiji/inside-ocucycle-building-a-self-hosted-mcp-native-computer-vision-workspace-with-safe-c1abae9925bb)
 
 **OcuCycle** is a pure **Apache-2.0**, self-hosted, inference-only **End-to-End Computer Vision Studio** for solo vision engineers and multi-engineer AI teams. It closes the complete computer vision data loop — from raw video ingestion, 1M+ SQLite WAL + embedded DuckDB cataloging, Git-style dataset versioning (**VisionVCS**), 8-format interop & multimodal Lance, WebGL 1M embeddings, and foundation auto-labeling to Maker-Checker team review queues, WebGL2 3D LiDAR inspection, live video telemetry, multi-task evaluation, Safe Deterministic RSI, edge conversion, and multimodal **SFT / RLHF / GRPO** post-training.
@@ -17,11 +18,11 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/ocucycle-overview-dark.png">
   <source media="(prefers-color-scheme: light)" srcset="docs/assets/dashboard-ui.png">
-  <img alt="OcuCycle V3.5 — Isolated Projects Workspace Overview" src="docs/assets/dashboard-ui.png">
+  <img alt="OcuCycle V4.1 — Isolated Projects Workspace Overview" src="docs/assets/dashboard-ui.png">
 </picture>
 
 <details>
-<summary><strong>Preview V3.5 Studios (Dataset Catalog, Git VisionVCS Diff, One-Shot Canvas & Team RBAC)</strong></summary>
+<summary><strong>Preview V4.1 Studios (Dataset Catalog, Git VisionVCS Diff, One-Shot Canvas & Team RBAC)</strong></summary>
 
 | Dataset Catalog (1M+ · Light / Dark) | Git-Style VisionVCS Semantic Diff |
 |---|---|
@@ -37,9 +38,15 @@
 
 OcuCycle V4.1 ships via **three clean, reliable paths** — zero monolithic `.exe` or `.dmg` installers:
 
+| Your Use Case | Recommended Option | Folder Browsing & GPU Behavior |
+|---|---|---|
+| **Solo Laptop / Mac (Apple Silicon MPS) / Full Local Folder Access** | **PyPI (`pip install ocucycle`)** or **Build from Source** | Opens real native **macOS Finder / Windows Explorer** on any local folder + unlocks **Apple Silicon Metal/MPS** or local CUDA GPU |
+| **Solo Zero-Setup Docker Workstation (No Login, No Postgres)** | **`docker/compose.solo.yml`** (`0-CVE` Chainguard Wolfi) | Strictly `127.0.0.1:8080`, zero `.env` needed — browses any local dataset folder you mount via `OCUCYCLE_INPUT_HOST` / `OCUCYCLE_OUTPUT_HOST` |
+| **Company / Lab Multi-Engineer Team Server** | **`docker/docker-compose.yml` (`--profile team-cpu` / `team-gpu`)** | Shared PostgreSQL 16 + Built-In Accounts/RBAC or Enterprise SSO + 1-click Private/Shared projects; teammates open the server URL in their browser and work over mounted **NAS / NFS / S3** storage |
+
 1. **PyPI (`pip install ocucycle`) + 60-Second Instant Demo** *(Fastest local start)* — Includes the bundled React UI, Built-In Docs Portal, embedded DuckDB/PyArrow engine, `ocucycle demo`, 4 dataset migrators, and `OcuCycleDataset` Jupyter/PyTorch SDK.
-2. **Docker & Docker Compose** *(Recommended for Teams & NVIDIA CUDA GPUs)* — Hardened multi-arch CPU, NVIDIA CUDA 12.4 GPU, or **Self-Hosted Team Server** (PostgreSQL 16 + Built-In Accounts + Project RBAC + Cosign signatures on GHCR & Docker Hub).
-3. **Build & Run from Source** *(Recommended for macOS Apple Silicon MPS & Contributors)* — Native Python 3.12 + React/Vite local workstation.
+2. **Docker & Docker Compose** *(Recommended for Teams, NAS/NFS & NVIDIA CUDA GPUs)* — **0-CVE Chainguard Wolfi** multi-arch CPU (`amd64`/`arm64`), NVIDIA CUDA GPU, or **Self-Hosted Team Server** (PostgreSQL 16 + Built-In Accounts + 1-Click Private/Shared Project Visibility + RBAC + Cosign signatures on GHCR & Docker Hub).
+3. **Build & Run from Source** *(Recommended for macOS Apple Silicon MPS, Native Finder Browsing & Contributors)* — Native Python 3.12 + React/Vite local workstation.
 
 ### Instant 60-Second Quickstart (PyPI)
 ```bash
@@ -59,18 +66,25 @@ OCUCYCLE_OPEN_IN_BROWSER=1 python -m visionops.desktop
 
 ## Option 1: Run with Docker & Docker Compose
 
-### A. Solo Local Workstation (CPU or NVIDIA CUDA 12.4 GPU)
+### A. Solo Local Workstation (`docker/compose.solo.yml` — Zero `.env` / Zero Postgres Required)
 
-#### CPU Profile (macOS, Linux, Windows Docker Desktop)
+> **Folder Access Note:** Because Docker runs in an isolated Linux container, OcuCycle inside Docker can only see host directories you explicitly mount via `OCUCYCLE_INPUT_HOST` / `OCUCYCLE_OUTPUT_HOST` (for security). If you want native **macOS Finder / Windows Explorer** browsing across arbitrary local folders or Apple Silicon Metal/MPS GPU acceleration, use **PyPI (`pip install ocucycle`)** or **Option 2 (Build from Source)**.
+
+#### CPU Solo Workstation (macOS, Linux, Windows Docker Desktop)
 ```bash
 git clone https://github.com/nikhilgiji/OcuCycle.git
 cd OcuCycle
 
-# Build & launch OcuCycle Studio + Built-In Docs Portal on http://127.0.0.1:8080
-docker compose -f docker/docker-compose.yml --profile cpu up --build
+# Zero-config local solo launch (127.0.0.1:8080, no login, no Postgres)
+docker compose -f docker/compose.solo.yml up --build
+
+# Or mount your own local videos & datasets folders straight into OcuCycle's Browse picker:
+OCUCYCLE_INPUT_HOST=~/Videos \
+OCUCYCLE_OUTPUT_HOST=~/Datasets \
+docker compose -f docker/compose.solo.yml up --build
 ```
 
-#### NVIDIA CUDA 12.4 GPU Profile (Linux / WSL2 with NVIDIA Container Toolkit)
+#### NVIDIA CUDA GPU Solo Workstation (Linux / WSL2 with NVIDIA Container Toolkit)
 **Prerequisites on the host:**
 1. NVIDIA GPU with working host drivers (`nvidia-smi`).
 2. [Docker Engine](https://docs.docker.com/engine/install/) + [Docker Compose v2](https://docs.docker.com/compose/install/).
@@ -80,20 +94,20 @@ docker compose -f docker/docker-compose.yml --profile cpu up --build
 # Verify Docker GPU access
 docker run --rm --gpus all nvidia/cuda:12.4.1-base-ubuntu22.04 nvidia-smi
 
-# Launch OcuCycle with CUDA 12.4 PyTorch, ONNX Runtime GPU, FFmpeg, Polars & FAISS
-docker compose -f docker/docker-compose.yml --profile gpu up --build
+# Launch OcuCycle Solo GPU with locked PyTorch 2.16 CUDA, ONNX Runtime GPU, FFmpeg, Polars & FAISS
+docker compose -f docker/compose.solo.yml --profile gpu up --build
 
 # (Optional) Pre-download open-source foundation weights into host ./models/
-docker compose -f docker/docker-compose.yml exec ocucycle-gpu \
+docker compose -f docker/compose.solo.yml exec ocucycle-solo-gpu \
   ocucycle-download-models --models-dir /app/models --only all
 ```
 
-**Mount custom host/NAS storage paths:**
+**Mount custom local or NAS storage paths:**
 ```bash
 OCUCYCLE_INPUT_HOST=/mnt/nas/videos \
 OCUCYCLE_OUTPUT_HOST=/mnt/nas/ocucycle_out \
 OCUCYCLE_MODELS_HOST=/mnt/fast_ssd/models \
-docker compose -f docker/docker-compose.yml --profile gpu up --build
+docker compose -f docker/compose.solo.yml --profile gpu up --build
 ```
 
 ---
@@ -248,7 +262,7 @@ Copy `.env.example` to `.env` to configure storage, database, or Team mode:
 
 ## Verify Container Signatures, Provenance & Checksums
 
-Published OcuCycle container images on **GHCR** (`ghcr.io/nikhilgiji/ocucycle`) and **Docker Hub** (`docker.io/<user>/ocucycle`) are built once from digest-pinned base images, attach CycloneDX/SPDX SBOM + SLSA build provenance attestations, and are signed keyless via **Sigstore Cosign (OIDC)**:
+Published OcuCycle container images on **GHCR** (`ghcr.io/nikhilgiji/ocucycle`) and **Docker Hub** (`docker.io/<user>/ocucycle`) are built once as 3-stage isolated-venv images on digest-pinned **Chainguard Wolfi** (`0` HIGH/CRITICAL OS & Python CVEs verified with Trivy `--ignore-unfixed=false`), attach CycloneDX/SPDX SBOM + SLSA build provenance attestations, and are signed keyless via **Sigstore Cosign (OIDC)**:
 
 ```bash
 # 1. Verify immutable Cosign OIDC signature (GHCR)

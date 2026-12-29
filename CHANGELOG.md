@@ -2,10 +2,15 @@
 
 All notable changes to **OcuCycle** are documented in this file.
 
-## [4.1.0] - 2026-12-28
+## [4.1.0] - 2026-12-29
 
 ### Added
 - **Full OcuCycle Rebrand (Pure Apache-2.0):** First-class `ocucycle` Python package & SDK (`OcuCycle`, `AsyncOcuCycle`, `OcuCycleView`, `@ocucycle_operator`), `ocucycle` CLI entry point, `OCUCYCLE_*` environment variables (with backward-compatible `VISIONOPS_*` aliases), and unified OcuCycle docs, UI, and Docker branding.
+- **Pre-Publication Security & Zero-CVE Container Hardening (123/123 Tests):**
+  - **Object-Level RBAC & Team Visibility:** Enforced stored-owner `project_id` authorization across all object-ID routes (`404` on foreign access), added 1-click **Private / Shared (Editor) / Shared (Viewer)** project visibility and Docker/Team-aware server folder auto-paths in `+ New Project`.
+  - **Auth & Proxy Hardening:** Atomic single-initializer first-admin bootstrap requiring host possession proof (`OCUCYCLE_BOOTSTRAP_TOKEN` / `0600` token file or `ocucycle auth bootstrap` CLI), 12+ character multi-class password policy, persistent DB-backed login rate limiting (`429`), reverse-proxy peer CIDR allowlist + `X-OcuCycle-Proxy-Secret`, and Global-Admin-only redacted diagnostic log export.
+  - **Streaming Body Limits, Interruptible Uploads, Cross-Process Quotas & XXE Guard:** Outermost pure-ASGI `StreamingBodyLimitMiddleware` enforcing running byte caps (`16 KiB` auth / `5 MiB` JSON) & receive deadlines, interruptible per-chunk upload deadlines (`408`), atomic cross-process SQLite WAL `ProjectStorageQuotaLedger` unifying `input/` + `output/` (with pre-flight job/predict checks), and `DOCTYPE`/`ENTITY` XXE blocking on Pascal VOC & CVAT XML imports.
+  - **0-CVE Chainguard Wolfi Containers & Supply Chain:** Rebuilt `docker/Dockerfile.cpu` and `docker/Dockerfile.gpu` as 3-stage isolated-venv builds on digest-pinned `cgr.dev/chainguard/wolfi-base` (`0` HIGH/CRITICAL OS & Python CVEs verified with Trivy `--ignore-unfixed=false`), upgraded Trivy CI actions to post-CVE-2026-33634 immutable commit SHAs (`setup-trivy@v0.2.6`, `trivy-action@v0.35.0`), and implemented build-once per-digest Trivy scanning + exact digest promotion to GHCR & Docker Hub + Cosign OIDC signing.
 - **Stage 1 — Storage & Scale Foundations:** Versioned Alembic schema migrations (`SQLite WAL` + `PostgreSQL 16`, `ocucycle db status|upgrade|downgrade`) and configurable global LRU disk cache eviction (`OCUCYCLE_CACHE_MAX_GB`, `ocucycle cache status|evict`).
 - **Stage 2 — Core SOTA Visual & Query Engine:**
   - Toggleable GT, Model A, and Model B bounding-box/polygon overlays + TP/FP/FN coloring inside Dataset Catalog & Lightbox, backed by versioned per-sample prediction tables and clickable TIDE / Confusion Matrix / Slice Regression drill-down.

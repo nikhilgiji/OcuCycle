@@ -5,6 +5,14 @@
 !!! note "Hard Scope & License Boundary"
     OcuCycle **never runs in-process neural network training** and ships with **zero AGPL-3.0 / GPL / SSPL dependencies**. Curate, version, auto-label, review, evaluate, and export deterministic snapshots in OcuCycle — then dispatch or hand off cleanly to external trainers (PyTorch, RF-DETR, Hugging Face, TRL, Qwen-VL, LLaMA-Factory) and ingest resulting predictions back for evaluated run-vs-run comparison.
 
+## Which Installation Option Should I Pick?
+
+| Scenario | Recommended Option | Folder Access & GPU |
+| :--- | :--- | :--- |
+| **Solo Laptop / Apple Silicon Mac / Full Local Folder Browsing** | **Option 1 (PyPI)** or **Option 3 (Build from Source)** | Opens native **macOS Finder / Windows Explorer** on any local folder + unlocks **Apple Silicon Metal/MPS** or local CUDA GPU |
+| **Solo Zero-Setup Docker Workstation** *(no login, no Postgres)* | **Option 2A (`docker/compose.solo.yml`)** | Strictly `127.0.0.1:8080`, zero `.env` needed — browses any local dataset folders you mount via `OCUCYCLE_INPUT_HOST` / `OCUCYCLE_OUTPUT_HOST` |
+| **Company / Lab Multi-Engineer Team Server** | **Option 2B (`docker/docker-compose.yml` `team-cpu` / `team-gpu`)** | Shared PostgreSQL 16 + RBAC/SSO + 1-click Private/Shared projects; teammates connect via browser over shared **NAS / NFS / S3** mounts (and upload laptop files via browser/CLI) |
+
 ---
 
 ## Option 1: Install from PyPI + 60-Second Instant Demo
@@ -45,42 +53,44 @@ ocucycle import-from cvat ./exports/cvat_annotations.xml --project-name "CVAT Mi
 
 ---
 
-## Option 2: Docker & Docker Compose (Teams & NVIDIA CUDA 12.4 GPUs)
+## Option 2: Docker & Docker Compose (Solo Workstation & Team Server)
 
-OcuCycle publishes identical multi-arch (`linux/amd64`, `linux/arm64`) CPU and NVIDIA CUDA 12.4 GPU container digests to both **GHCR** (`ghcr.io/nikhilgiji/ocucycle`) and **Docker Hub**, hardened with digest-pinned base images, non-root `UID 10001`, `read_only: true`, `cap_drop: [ALL]`, `no-new-privileges:true`, and isolated internal database networks.
+OcuCycle publishes identical multi-arch (`linux/amd64`, `linux/arm64`) CPU and NVIDIA CUDA GPU container digests to both **GHCR** (`ghcr.io/nikhilgiji/ocucycle`) and **Docker Hub**, built as 3-stage isolated-venv images on digest-pinned **Chainguard Wolfi** (`0` HIGH/CRITICAL OS & Python CVEs under Trivy `--ignore-unfixed=false`), non-root `UID 10001`, `read_only: true`, `cap_drop: [ALL]`, `no-new-privileges:true`, and isolated internal database networks.
 
-### A. Solo Workstation (CPU or NVIDIA CUDA 12.4 GPU)
+!!! tip "Docker Folder Access vs. Native Finder"
+    Inside Docker (both Solo and Team modes), OcuCycle runs in an isolated Linux container and can only browse host directories explicitly mounted into `/app/data/...`. For native **macOS Finder / Windows Explorer** browsing across arbitrary laptop folders (or Apple Silicon MPS GPU), use **Option 1 (PyPI)** or **Option 3 (Build from Source)**.
+
+### A. Solo Workstation (`docker/compose.solo.yml` — Zero `.env`, No Postgres, No Login)
 ```bash
 git clone https://github.com/nikhilgiji/OcuCycle.git && cd OcuCycle
 
-# CPU Profile (macOS, Linux, Windows Docker Desktop)
-docker compose -f docker/docker-compose.yml --profile cpu up --build
+# CPU Solo Workstation (127.0.0.1:8080, zero .env required)
+docker compose -f docker/compose.solo.yml up --build
 
-# NVIDIA CUDA 12.4 GPU Profile (Linux / WSL2 with NVIDIA Container Toolkit)
-docker compose -f docker/docker-compose.yml --profile gpu up --build
+# Mount your own local videos & datasets folders into OcuCycle's Folder Picker:
+OCUCYCLE_INPUT_HOST=~/Videos \
+OCUCYCLE_OUTPUT_HOST=~/Datasets \
+docker compose -f docker/compose.solo.yml up --build
+
+# NVIDIA CUDA GPU Solo Workstation (Linux / WSL2 with NVIDIA Container Toolkit)
+docker compose -f docker/compose.solo.yml --profile gpu up --build
 ```
 
-Mount custom host or NAS volumes directly:
-```bash
-OCUCYCLE_INPUT_HOST=/mnt/nas/videos \
-OCUCYCLE_OUTPUT_HOST=/mnt/nas/ocucycle_out \
-OCUCYCLE_MODELS_HOST=/mnt/fast_ssd/models \
-docker compose -f docker/docker-compose.yml --profile gpu up --build
-```
-
-### B. Multi-Engineer Team Server (PostgreSQL 16 + Built-In Accounts & Project RBAC)
+### B. Multi-Engineer Team Server (`docker/docker-compose.yml` — PostgreSQL 16 + RBAC + NAS/NFS)
+Deploy once on a shared GPU server or lab VM; teammates open the URL in Chrome/Safari without installing Docker or Python:
 ```bash
 cp .env.example .env
-# REQUIRED in Team mode: set strong POSTGRES_PASSWORD and OCUCYCLE_JWT_SECRET in .env
+# REQUIRED in Team mode: set strong POSTGRES_PASSWORD, OCUCYCLE_JWT_SECRET, and OCUCYCLE_BOOTSTRAP_TOKEN in .env
+# Mount shared company NAS / NFS drives via OCUCYCLE_INPUT_HOST and OCUCYCLE_OUTPUT_HOST
 
-# Team Server with NVIDIA CUDA 12.4 GPU + PostgreSQL 16 + RBAC
+# Team Server with NVIDIA CUDA GPU + PostgreSQL 16 + Built-In Accounts & RBAC
 docker compose -f docker/docker-compose.yml --profile team-gpu up --build
 
 # Or CPU-only Team Server
 docker compose -f docker/docker-compose.yml --profile team-cpu up --build
 ```
 
-Production reverse-proxy templates (auto-HTTPS **Caddy**, **Nginx**, and **Cloudflare Access / Authentik** SSO header pass-through) are included under `docker/deploy/`.
+When creating a project in Team Server mode, OcuCycle auto-suggests `/app/data/output/projects/<slug>` inside the server's mounted storage and lets you pick **Private** (creator & invited members), **Shared (Editor)**, or **Shared (Viewer)** in one click. Production reverse-proxy templates (auto-HTTPS **Caddy**, **Nginx**, and **Cloudflare Access / Authentik** SSO header pass-through) are included under `docker/deploy/`.
 
 ---
 

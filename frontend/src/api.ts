@@ -17,6 +17,8 @@ export interface V3Project {
   output_root_path: string;
   artifacts_root_path: string;
   is_default: boolean;
+  visibility?: 'private' | 'team_viewer' | 'team_editor';
+  my_role?: 'admin' | 'editor' | 'viewer';
   image_count: number;
   video_count: number;
   jobs_count?: number;
@@ -862,8 +864,14 @@ export const api = {
 
   // V3.0 Multi-Project & Million-Scale Catalog APIs
   v3Projects: () => req<{ count: number; items: V3Project[] }>('/api/v1/v3/projects'),
-  v3CreateProject: (payload: { name: string; slug?: string; description?: string; root_dir?: string }) =>
-    req<{ project: V3Project }>('/api/v1/v3/projects', {
+  v3CreateProject: (payload: {
+    name: string;
+    slug?: string;
+    description?: string;
+    root_dir?: string;
+    visibility?: 'private' | 'team_viewer' | 'team_editor';
+  }) =>
+    req<{ project: V3Project; shared_with_count?: number }>('/api/v1/v3/projects', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),

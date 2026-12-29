@@ -338,7 +338,7 @@ class MediaCatalog:
                         id=DEFAULT_PROJECT_ID,
                         slug=DEFAULT_PROJECT_ID,
                         name="Default Workspace",
-                        description="Primary local VisionOps Studio workspace",
+                        description="Primary local OcuCycle workspace",
                         input_root_path=str(in_dir),
                         output_root_path=str(out_dir),
                         artifacts_root_path=str(art_dir),

@@ -158,26 +158,33 @@ ocucycle-download-models --only grounding-dino</code></pre>
     keywords: 'docker nvidia cuda gpu team server postgres rbac auth accounts sso proxy source linux macos wsl2',
     lead: 'OcuCycle V4.1 ships via PyPI (pip install ocucycle), hardened dual-registry Docker (Solo CPU, NVIDIA CUDA 12.4 GPU, or Multi-Engineer Team Server with PostgreSQL & RBAC), and Build from Source.',
     html: `
-      <h2 id="two-official-paths">Official Distribution Paths (Zero Fragile .exe / .dmg Installers)</h2>
-      <p>Packaging PyTorch, CUDA drivers, SAM 2/3, Depth Anything V2, ONNX Runtime, FFmpeg, Polars, and FAISS inside a single monolithic <code>.exe</code> or <code>.dmg</code> creates fragile driver mismatches across machines. OcuCycle V4.1 ships cleanly via:</p>
-      <ul>
-        <li><strong>Option 1 — PyPI Wheel (<code>pip install ocucycle</code>):</strong> Fastest way to try the Studio UI, DuckDB/PyArrow engine, <code>ocucycle demo</code>, and Python SDK on macOS, Linux, or WSL2.</li>
-        <li><strong>Option 2 — Hardened Docker &amp; Docker Compose:</strong> Ideal for NVIDIA CUDA 12.4 Linux/WSL2 servers, reproducible CI environments, and shared multi-engineer Team Servers (signed with Sigstore Cosign on GHCR &amp; Docker Hub).</li>
-        <li><strong>Option 3 — Build &amp; Run from Source:</strong> Ideal for Apple Silicon Macs (native Metal/MPS acceleration), contributors, and custom workstation setups.</li>
-      </ul>
+      <h2 id="two-official-paths">Which Installation Option Should I Pick?</h2>
+      <p>Packaging PyTorch, CUDA drivers, SAM 2/3, Depth Anything V2, ONNX Runtime, FFmpeg, Polars, and FAISS inside a single monolithic <code>.exe</code> or <code>.dmg</code> creates fragile driver mismatches across machines. Choose the path that matches how you work:</p>
+      <div class="data-table-wrap">
+        <table class="data-table">
+          <thead><tr><th>Use Case</th><th>Recommended Option</th><th>Folder Browsing &amp; GPU</th></tr></thead>
+          <tbody>
+            <tr><td><strong>Solo Laptop / Apple Silicon Mac</strong></td><td><strong>PyPI (<code>pip install ocucycle</code>)</strong> or <strong>Build from Source</strong></td><td>Opens real native <strong>macOS Finder / Windows Explorer</strong> on any local folder + unlocks <strong>Apple Metal/MPS</strong> or local CUDA GPU</td></tr>
+            <tr><td><strong>Solo Zero-Setup Docker</strong></td><td><strong><code>docker/compose.solo.yml</code></strong> (no login, no Postgres, no <code>.env</code>)</td><td>Strictly <code>127.0.0.1:8080</code> — browses whichever local folders you mount via <code>OCUCYCLE_INPUT_HOST</code> / <code>OCUCYCLE_OUTPUT_HOST</code></td></tr>
+            <tr><td><strong>Company / Lab Team Server</strong></td><td><strong><code>docker/docker-compose.yml</code></strong> (<code>--profile team-cpu</code> / <code>team-gpu</code>)</td><td>Shared PostgreSQL 16 + RBAC/SSO + 1-click Private/Shared projects; teammates open the server URL in Chrome/Safari over shared <strong>NAS / NFS / S3</strong> mounts</td></tr>
+          </tbody>
+        </table>
+      </div>
 
-      <h2 id="solo-docker">1. Solo Docker (CPU &amp; NVIDIA CUDA 12.4 GPU)</h2>
-      <p>Both <code>docker/Dockerfile.cpu</code> and <code>docker/Dockerfile.gpu</code> compile the React UI, bundle this built-in Docs Portal at <code>/docs-portal/docs.html</code>, and pre-wire FFmpeg, PostgreSQL drivers, Polars, FAISS, and BLAKE3:</p>
+      <h2 id="solo-docker">1. Solo Docker (<code>docker/compose.solo.yml</code> — Zero .env / Zero Postgres)</h2>
+      <p>Both <code>docker/Dockerfile.cpu</code> and <code>docker/Dockerfile.gpu</code> are 3-stage builds on digest-pinned <strong>Chainguard Wolfi</strong> (native <code>glibc</code>, <code>0</code> HIGH/CRITICAL OS &amp; Python CVEs under Trivy <code>--ignore-unfixed=false</code>) with an isolated runtime venv, React UI, built-in Docs Portal at <code>/docs-portal/docs.html</code>, FFmpeg, PostgreSQL drivers, Polars, FAISS, and BLAKE3. Because Docker runs in an isolated Linux container, pass your local datasets folder via <code>OCUCYCLE_INPUT_HOST</code> / <code>OCUCYCLE_OUTPUT_HOST</code>:</p>
       <div class="code-card">
-        <div class="code-card-head"><span>docker/docker-compose.yml · Solo Profiles</span><button type="button" class="copy-btn" data-copy-code>Copy</button></div>
-        <pre><code># Launch with NVIDIA Container Toolkit (CUDA 12.4 GPU + AI + Scale Accelerators)
-docker compose -f docker/docker-compose.yml --profile gpu up --build
+        <div class="code-card-head"><span>docker/compose.solo.yml · Zero-Config Solo Profiles</span><button type="button" class="copy-btn" data-copy-code>Copy</button></div>
+        <pre><code># Solo CPU (macOS, Linux, Windows Docker Desktop — no .env or Postgres required)
+docker compose -f docker/compose.solo.yml up --build
 
-# Or run the CPU-only profile on macOS, Linux, or Windows Docker Desktop
-docker compose -f docker/docker-compose.yml --profile cpu up --build
+# Mount your own local folders directly into OcuCycle's Browse picker
+OCUCYCLE_INPUT_HOST=~/Videos \\
+OCUCYCLE_OUTPUT_HOST=~/Datasets \\
+docker compose -f docker/compose.solo.yml up --build
 
-# Verify GPU visibility inside the container
-docker compose -f docker/docker-compose.yml exec ocucycle-gpu python -c "import torch; print(torch.cuda.is_available())"</code></pre>
+# Solo NVIDIA CUDA GPU (Linux / WSL2 with NVIDIA Container Toolkit)
+docker compose -f docker/compose.solo.yml --profile gpu up --build</code></pre>
       </div>
 
       <h2 id="team-server-docker">2. Shared Team Server (PostgreSQL 16 + Accounts + RBAC)</h2>
@@ -196,8 +203,9 @@ OCUCYCLE_OUTPUT_HOST=/mnt/nas/ocucycle_out \\
 docker compose -f docker/docker-compose.yml --profile team-cpu up --build</code></pre>
       </div>
       <ul>
-        <li><strong>Docker-Safe Server Folder Browser:</strong> Inside Docker and Team modes (<code>OCUCYCLE_SERVER_MODE=docker|team</code>), every <strong>Browse</strong> button automatically opens a secure in-browser Server Directory Picker scoped strictly to approved workspace roots (<code>output/</code>, <code>input/</code>, <code>project/</code>, <code>models/</code>) — so remote teammates never hit broken OS dialogs.</li>
-        <li><strong>Enterprise Proxy SSO Option:</strong> Already running Cloudflare Access, Authelia, Authentik, or Nginx OAuth2-Proxy? Set <code>OCUCYCLE_AUTH_MODE=proxy</code> to trust <code>X-Forwarded-User</code> / <code>X-Forwarded-Email</code> headers automatically.</li>
+        <li><strong>Docker-Safe Server Folder Browser &amp; Auto-Paths:</strong> Inside Docker and Team modes (<code>OCUCYCLE_SERVER_MODE=docker|team</code>), the Create Project modal automatically suggests clean server paths (<code>/app/data/output/projects/&lt;slug&gt;</code>) and every <strong>Browse</strong> button opens a secure in-browser Server Directory Picker scoped strictly to approved workspace mounts.</li>
+        <li><strong>1-Click Project Visibility (Private vs. Team Shared):</strong> Choose <strong>Private</strong> (creator &amp; invited members only), <strong>Shared (Editor)</strong>, or <strong>Shared (Viewer)</strong> right when creating a project, and manage granular roles anytime in the <strong>Team</strong> modal.</li>
+        <li><strong>Enterprise Proxy SSO Option:</strong> Already running Cloudflare Access, Authelia, Authentik, or Nginx OAuth2-Proxy? Set <code>OCUCYCLE_AUTH_MODE=proxy</code> with <code>OCUCYCLE_TRUSTED_PROXY_CIDRS</code> and <code>OCUCYCLE_PROXY_SHARED_SECRET</code> to trust verified identity headers strictly behind your reverse proxy.</li>
       </ul>
 
       <h2 id="build-from-source">3. Build &amp; Run from Source</h2>
@@ -1985,12 +1993,14 @@ ocucycle cluster dispatch --op quality_score --root output --partitions 16 --ray
         <table class="data-table">
           <thead><tr><th>Layer</th><th>Concrete Protection Enforced in V4.1</th></tr></thead>
           <tbody>
+            <tr><td><strong>Object-Level Auth &amp; Bootstrap</strong></td><td>Every object-ID route authorizes strictly against stored owner <code>project_id</code> (<code>404</code> on foreign access). First-admin bootstrap requires host possession proof (<code>OCUCYCLE_BOOTSTRAP_TOKEN</code> / <code>0600</code> file or <code>ocucycle auth bootstrap</code> CLI) with 12+ char passwords and DB-backed rate limiting.</td></tr>
+            <tr><td><strong>ASGI Streaming &amp; Atomic Quotas</strong></td><td>Outermost ASGI middleware enforces streaming byte limits (<code>16 KiB</code> auth, <code>5 MiB</code> JSON) &amp; receive deadlines before buffering; uploads enforce interruptible per-chunk deadlines, atomic <code>os.link</code> overwrite checks, and cross-process SQLite WAL storage quotas across <code>input/</code> + <code>output/</code>.</td></tr>
             <tr><td><strong>Model Deserialization</strong></td><td><code>safe_torch_load()</code> enforces <code>torch.load(..., weights_only=True)</code> everywhere by default, blocking malicious pickle RCE. Open weights default to <code>safetensors</code> and <code>ONNX</code>.</td></tr>
-            <tr><td><strong>Archive &amp; Image Parsing</strong></td><td><code>safe_extract_archive()</code> blocks Zip-Slip / Tar-Slip path traversal, symlinks, and archive bombs; <code>PIL.Image.MAX_IMAGE_PIXELS</code> blocks decompression bombs.</td></tr>
+            <tr><td><strong>Archive, XML &amp; Image Parsing</strong></td><td><code>safe_extract_archive()</code> blocks Zip-Slip / Tar-Slip path traversal, symlinks, and archive bombs; Pascal VOC &amp; CVAT XML importers reject <code>DOCTYPE</code>/<code>ENTITY</code> (XXE guard); <code>PIL.Image.MAX_IMAGE_PIXELS</code> blocks decompression bombs.</td></tr>
             <tr><td><strong>Outbound Network (SSRF)</strong></td><td><code>validate_outbound_url()</code> blocks non-HTTP(S) schemes, cloud metadata IP <code>169.254.169.254</code>, private/loopback targets unless allowlisted, and disables blind redirects.</td></tr>
             <tr><td><strong>SQL &amp; Plugin Sandboxing</strong></td><td>DuckDB queries run in read-only connections behind an AST/keyword firewall; <code>@ocucycle_operator</code> plugins run in secret-stripped child subprocesses with wall-clock timeouts.</td></tr>
             <tr><td><strong>Tamper-Evident Audit Log</strong></td><td><code>storage/audit_log.py</code> chains RBAC changes, API key events, PII redaction SHA-256 receipts, VisionVCS merges/resets, and exports via SHA-256 hashes (<code>event_hash = sha256(prev_hash || payload)</code>).</td></tr>
-            <tr><td><strong>Dual-Registry Hardened Docker</strong></td><td>Base images pinned by SHA-256 digest, non-root <code>UID 10001</code>, SUID stripped, <code>read_only: true</code>, <code>cap_drop: [ALL]</code>, <code>no-new-privileges:true</code>, internal DB network, Trivy CRITICAL blocker, Cosign OIDC signatures, CycloneDX/SPDX SBOM, and automated pure Apache-2.0 license gate.</td></tr>
+            <tr><td><strong>0-CVE Chainguard Wolfi Docker</strong></td><td>3-stage isolated-venv builds on digest-pinned <code>cgr.dev/chainguard/wolfi-base</code> (<code>0</code> HIGH/CRITICAL OS &amp; Python CVEs), non-root <code>UID 10001</code>, SUID stripped, <code>read_only: true</code>, <code>cap_drop: [ALL]</code>, <code>no-new-privileges:true</code>, internal DB network, build-once per-digest Trivy gates (commit-SHA pinned), 90-day JSON scan artifacts, Cosign OIDC signatures, SBOM/SLSA provenance, and automated pure Apache-2.0 license gate.</td></tr>
           </tbody>
         </table>
       </div>

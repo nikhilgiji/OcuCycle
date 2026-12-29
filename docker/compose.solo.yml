@@ -1,0 +1,88 @@
+# OcuCycle V4.1 — Zero-Config Solo Workstation Docker Compose (No PostgreSQL, No Login, No .env Required)
+#
+# Quickstart (CPU — macOS, Linux, Windows Docker Desktop):
+#   docker compose -f docker/compose.solo.yml up --build
+#
+# Mount your own local datasets & videos folders directly into the browser Folder Picker:
+#   OCUCYCLE_INPUT_HOST=~/Videos OCUCYCLE_OUTPUT_HOST=~/Datasets \
+#   docker compose -f docker/compose.solo.yml up --build
+#
+# NVIDIA CUDA GPU (Linux / WSL2 with NVIDIA Container Toolkit):
+#   docker compose -f docker/compose.solo.yml --profile gpu up --build
+#
+# Need native macOS Finder / Windows Explorer browsing on arbitrary folders or Apple Silicon MPS GPU?
+# Run natively via `pip install ocucycle` or Build from Source (`OCUCYCLE_OPEN_IN_BROWSER=1 python -m visionops.desktop`).
+#
+# Deploying for a multi-engineer company/lab team with PostgreSQL 16, NAS/NFS mounts & RBAC?
+# Use `docker/docker-compose.yml` (`--profile team-cpu` or `--profile team-gpu`).
+
+services:
+  ocucycle-solo-cpu:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.cpu
+    image: ocucycle:v4.1-cpu
+    container_name: ocucycle-solo-cpu
+    ports:
+      - "127.0.0.1:${OCUCYCLE_PORT:-8080}:8080"
+    environment:
+      OCUCYCLE_HOST: "0.0.0.0"
+      OCUCYCLE_PORT: "8080"
+      OCUCYCLE_SERVER_MODE: "docker"
+      OCUCYCLE_AUTH_MODE: "off"
+      HF_TOKEN: "${HF_TOKEN:-}"
+    volumes:
+      - ${OCUCYCLE_INPUT_HOST:-../data/input}:/app/data/input
+      - ${OCUCYCLE_OUTPUT_HOST:-../data/output}:/app/data/output
+      - ${OCUCYCLE_MODELS_HOST:-../models}:/app/models
+      - ${OCUCYCLE_STATE_HOST:-../var/state}:/app/var/state
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=512m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: "${OCUCYCLE_MEM_LIMIT:-8g}"
+    pids_limit: 256
+    restart: unless-stopped
+
+  ocucycle-solo-gpu:
+    profiles: ["gpu"]
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.gpu
+    image: ocucycle:v4.1-gpu
+    container_name: ocucycle-solo-gpu
+    ports:
+      - "127.0.0.1:${OCUCYCLE_PORT:-8080}:8080"
+    environment:
+      OCUCYCLE_HOST: "0.0.0.0"
+      OCUCYCLE_PORT: "8080"
+      OCUCYCLE_SERVER_MODE: "docker"
+      OCUCYCLE_AUTH_MODE: "off"
+      NVIDIA_VISIBLE_DEVICES: "all"
+      NVIDIA_DRIVER_CAPABILITIES: "compute,utility,video"
+      HF_TOKEN: "${HF_TOKEN:-}"
+    volumes:
+      - ${OCUCYCLE_INPUT_HOST:-../data/input}:/app/data/input
+      - ${OCUCYCLE_OUTPUT_HOST:-../data/output}:/app/data/output
+      - ${OCUCYCLE_MODELS_HOST:-../models}:/app/models
+      - ${OCUCYCLE_STATE_HOST:-../var/state}:/app/var/state
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=1g
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: "${OCUCYCLE_GPU_MEM_LIMIT:-16g}"
+    pids_limit: 512
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    restart: unless-stopped
