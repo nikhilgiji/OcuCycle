@@ -25,6 +25,7 @@ id_rsa*
 id_ed25519*
 .ssh/
 credentials.json
+docs/security/
 var/
 data/
 models/
