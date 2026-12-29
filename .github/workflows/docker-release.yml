@@ -1,4 +1,4 @@
-name: Dual-Registry Docker Release (GHCR + Docker Hub · Cosign · SBOM · Trivy)
+name: Dual-Registry Docker Release (Build Once · Scan Every Digest · Promote Exact Manifest · Cosign)
 
 on:
   push:
@@ -18,8 +18,8 @@ env:
   GHCR_IMAGE: ghcr.io/nikhilgiji/ocucycle
 
 jobs:
-  build-scan-sign-push:
-    name: Build Once, Trivy Gate, Push Identical Digest & Cosign (${{ matrix.variant }})
+  build-scan-promote-sign:
+    name: Build Once, Scan All Platform Digests, Promote Exact Manifest & Sign (${{ matrix.variant }})
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -52,26 +52,6 @@ jobs:
           pip install -e .
           python3 scripts/check_licenses.py
 
-      - name: Build Local Image Once for Trivy Vulnerability Gate
-        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
-        with:
-          context: .
-          file: ${{ matrix.dockerfile }}
-          load: true
-          tags: ocucycle:scan-${{ matrix.variant }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
-
-      - name: Trivy CRITICAL Vulnerability Gate (Fails Build on Unfixed CRITICAL CVEs)
-        uses: aquasecurity/trivy-action@915b19bbe73b92a6cf82a1bc12b087c9a19a5fe2 # v0.28.0
-        with:
-          image-ref: ocucycle:scan-${{ matrix.variant }}
-          format: table
-          exit-code: "1"
-          ignore-unfixed: true
-          vuln-type: os,library
-          severity: CRITICAL
-
       - name: Log in to GitHub Container Registry (Least-Privilege GITHUB_TOKEN)
         uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
         with:
@@ -86,7 +66,88 @@ jobs:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
-      - name: Compute Dual-Registry SemVer Tags (Identical Digest to GHCR + Docker Hub)
+      # S06: Build ONCE and push to an unpromoted staging candidate digest (with SBOM + SLSA provenance)
+      - name: Build Once & Push Candidate Multi-Arch Digest (SBOM + SLSA Provenance)
+        id: build-candidate
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: .
+          file: ${{ matrix.dockerfile }}
+          platforms: ${{ matrix.platforms }}
+          push: true
+          tags: ${{ env.GHCR_IMAGE }}:candidate-${{ github.sha }}-${{ matrix.variant }}
+          sbom: true
+          provenance: mode=max
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      # S06: Resolve EVERY platform child digest from the exact built candidate manifest list
+      - name: Resolve All Platform Digests from Candidate Manifest
+        id: digests
+        env:
+          CANDIDATE_DIGEST: ${{ steps.build-candidate.outputs.digest }}
+        run: |
+          RAW=$(docker buildx imagetools inspect --raw "${GHCR_IMAGE}@${CANDIDATE_DIGEST}")
+          PLAT_DIGESTS=$(echo "$RAW" | jq -r '
+            if .manifests then
+              .manifests[]
+              | select((.annotations["vnd.docker.reference.type"] // "") != "attestation-manifest")
+              | select((.platform.architecture // "unknown") != "unknown")
+              | .digest
+            else
+              env.CANDIDATE_DIGEST
+            end
+          ' | tr '\n' ' ' | xargs)
+          if [ -z "$PLAT_DIGESTS" ]; then
+            PLAT_DIGESTS="$CANDIDATE_DIGEST"
+          fi
+          echo "platform_digests=${PLAT_DIGESTS}" >> "$GITHUB_OUTPUT"
+          echo "Candidate index digest: ${CANDIDATE_DIGEST}"
+          echo "Platform digests to scan: ${PLAT_DIGESTS}"
+
+      # S06: Scan EVERY immutable platform digest with Trivy (HIGH + CRITICAL, ignore-unfixed: false, expiring .trivyignore.yaml)
+      - name: Trivy Gate on Every Immutable Platform Digest (HIGH & CRITICAL, No Blanket Unfixed Ignore)
+        env:
+          PLATFORM_DIGESTS: ${{ steps.digests.outputs.platform_digests }}
+          VARIANT: ${{ matrix.variant }}
+        run: |
+          mkdir -p trivy-reports
+          for d in $PLATFORM_DIGESTS; do
+            SAFE_D="${d#sha256:}"
+            echo "=== Scanning immutable digest ${GHCR_IMAGE}@${d} ==="
+            docker run --rm \
+              -v "$PWD/.trivyignore.yaml:/workspace/.trivyignore.yaml:ro" \
+              -v "$PWD/trivy-reports:/reports" \
+              -v "$HOME/.docker/config.json:/root/.docker/config.json:ro" \
+              ghcr.io/aquasecurity/trivy:0.58.2 image \
+                --severity HIGH,CRITICAL \
+                --vuln-type os,library \
+                --ignorefile /workspace/.trivyignore.yaml \
+                --format json \
+                --output "/reports/trivy-${VARIANT}-${SAFE_D}.json" \
+                --exit-code 0 \
+                "${GHCR_IMAGE}@${d}"
+            docker run --rm \
+              -v "$PWD/.trivyignore.yaml:/workspace/.trivyignore.yaml:ro" \
+              -v "$HOME/.docker/config.json:/root/.docker/config.json:ro" \
+              ghcr.io/aquasecurity/trivy:0.58.2 image \
+                --severity HIGH,CRITICAL \
+                --vuln-type os,library \
+                --ignorefile /workspace/.trivyignore.yaml \
+                --format table \
+                --exit-code 1 \
+                "${GHCR_IMAGE}@${d}"
+          done
+
+      - name: Retain Per-Digest Trivy Vulnerability Reports as Release Artifacts
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: trivy-image-reports-${{ matrix.variant }}
+          path: trivy-reports/
+          retention-days: 90
+
+      - name: Compute Final Dual-Registry SemVer Tags
         id: tags
         env:
           DOCKERHUB_USER: ${{ secrets.DOCKERHUB_USERNAME }}
@@ -103,35 +164,60 @@ jobs:
             MINOR="${BASH_REMATCH[2]}"
             TAG_LIST+=("${MAJOR}.${MINOR}-${VARIANT}" "${MAJOR}-${VARIANT}")
           fi
-          TAGS=""
+          GHCR_ARGS=""
+          DHUB_ARGS=""
           for t in "${TAG_LIST[@]}"; do
-            TAGS="${TAGS:+${TAGS},}${GHCR_IMAGE}:${t}"
+            GHCR_ARGS="${GHCR_ARGS} --tag ${GHCR_IMAGE}:${t}"
             if [ -n "$DOCKERHUB_USER" ]; then
-              TAGS="${TAGS},docker.io/${DOCKERHUB_USER}/ocucycle:${t}"
+              DHUB_ARGS="${DHUB_ARGS} --tag docker.io/${DOCKERHUB_USER}/ocucycle:${t}"
             fi
           done
-          echo "tags=${TAGS}" >> "$GITHUB_OUTPUT"
+          echo "ghcr_tag_args=${GHCR_ARGS}" >> "$GITHUB_OUTPUT"
+          echo "dhub_tag_args=${DHUB_ARGS}" >> "$GITHUB_OUTPUT"
           echo "primary_tag=${TAG}-${VARIANT}" >> "$GITHUB_OUTPUT"
 
-      - name: Push Identical Digest + Attach CycloneDX/SPDX SBOM & SLSA Provenance
-        id: build-push
-        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+      # S06: Promote the EXACT scanned immutable manifest digest (zero second build!) to GHCR & Docker Hub
+      - name: Promote Exact Tested Digest to GHCR & Docker Hub (Zero Rebuild)
+        env:
+          CANDIDATE_DIGEST: ${{ steps.build-candidate.outputs.digest }}
+          GHCR_TAG_ARGS: ${{ steps.tags.outputs.ghcr_tag_args }}
+          DHUB_TAG_ARGS: ${{ steps.tags.outputs.dhub_tag_args }}
+          DOCKERHUB_USER: ${{ secrets.DOCKERHUB_USERNAME }}
+        run: |
+          # shellcheck disable=SC2086
+          docker buildx imagetools create ${GHCR_TAG_ARGS} "${GHCR_IMAGE}@${CANDIDATE_DIGEST}"
+          if [ -n "$DOCKERHUB_USER" ] && [ -n "$DHUB_TAG_ARGS" ]; then
+            # shellcheck disable=SC2086
+            docker buildx imagetools create ${DHUB_TAG_ARGS} "${GHCR_IMAGE}@${CANDIDATE_DIGEST}"
+          fi
+
+      - name: Final Digest Binding Check on Published Tag
+        env:
+          CANDIDATE_DIGEST: ${{ steps.build-candidate.outputs.digest }}
+          PRIMARY_TAG: ${{ steps.tags.outputs.primary_tag }}
+        run: |
+          PUBLISHED_DIGEST=$(docker buildx imagetools inspect "${GHCR_IMAGE}:${PRIMARY_TAG}" --format '{{json .Manifest.Digest}}' | tr -d '"')
+          echo "Expected scanned digest: ${CANDIDATE_DIGEST}"
+          echo "Published digest:        ${PUBLISHED_DIGEST}"
+          test "${PUBLISHED_DIGEST}" = "${CANDIDATE_DIGEST}"
+
+      - name: Final Trivy Verification Scan on Published Immutable Digest
+        uses: aquasecurity/trivy-action@915b19bbe73b92a6cf82a1bc12b087c9a19a5fe2 # v0.28.0
         with:
-          context: .
-          file: ${{ matrix.dockerfile }}
-          platforms: ${{ matrix.platforms }}
-          push: true
-          tags: ${{ steps.tags.outputs.tags }}
-          sbom: true
-          provenance: mode=max
-          cache-from: type=gha
+          image-ref: ${{ env.GHCR_IMAGE }}@${{ steps.build-candidate.outputs.digest }}
+          format: table
+          exit-code: "1"
+          ignore-unfixed: false
+          trivyignores: .trivyignore.yaml
+          vuln-type: os,library
+          severity: HIGH,CRITICAL
 
       - name: Install Cosign (Sigstore Keyless OIDC)
         uses: sigstore/cosign-installer@398d4b0eeef1380460a10c8013a76f728fb906ac # v3
 
-      - name: Sign Immutable Digest on GHCR & Docker Hub with Cosign
+      - name: Sign Immutable Promoted Digest on GHCR & Docker Hub with Cosign
         env:
-          DIGEST: ${{ steps.build-push.outputs.digest }}
+          DIGEST: ${{ steps.build-candidate.outputs.digest }}
           DOCKERHUB_USER: ${{ secrets.DOCKERHUB_USERNAME }}
           HAS_DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN != '' }}
         run: |

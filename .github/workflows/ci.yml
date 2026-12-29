@@ -90,9 +90,10 @@ jobs:
           scan-ref: .
           format: table
           exit-code: "1"
-          ignore-unfixed: true
+          ignore-unfixed: false
+          trivyignores: .trivyignore.yaml
           vuln-type: library
-          severity: CRITICAL
+          severity: HIGH,CRITICAL
 
       - name: Setup Node.js 22
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4

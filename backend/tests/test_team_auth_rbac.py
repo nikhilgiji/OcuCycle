@@ -23,22 +23,24 @@ def _make_settings(tmp_path: Path, **overrides) -> Settings:
 
 
 def test_local_team_auth_bootstrap_rbac_attribution_and_api_keys(tmp_path: Path) -> None:
-    cfg = _make_settings(tmp_path, auth_mode="local", server_mode="team")
+    boot_tok = "ocu_boot_test_team_rbac_secret_token_2026"
+    cfg = _make_settings(tmp_path, auth_mode="local", server_mode="team", bootstrap_token=boot_tok)
     app = create_app(cfg)
     anon = TestClient(app)
 
-    # 1. Public auth status reports uninitialized & requires_login
+    # 1. Public auth status reports uninitialized & requires_login (and requires out-of-band bootstrap token)
     st = anon.get("/api/v1/auth/status")
     assert st.status_code == 200
     assert st.json()["auth_mode"] == "local"
     assert st.json()["initialized"] is False
     assert st.json()["requires_login"] is True
+    assert st.json()["bootstrap_token_required"] is True
 
     # 2. Protected routes reject unauthenticated requests with 401
     assert anon.get("/api/v1/v3/projects").status_code == 401
     assert anon.get("/api/v1/sources").status_code == 401
 
-    # 3. Bootstrap first Global Admin (sets HttpOnly cookie + returns JWT)
+    # 3. Bootstrap first Global Admin with out-of-band bootstrap token & strong password (S02/S04)
     admin_client = TestClient(app)
     boot = admin_client.post(
         "/api/v1/auth/bootstrap",
@@ -46,7 +48,8 @@ def test_local_team_auth_bootstrap_rbac_attribution_and_api_keys(tmp_path: Path)
             "username": "lead",
             "email": "lead@visionlab.ai",
             "display_name": "Lead Admin",
-            "password": "supersecurepassword",
+            "password": "SuperSecure!Password2026",
+            "bootstrap_token": boot_tok,
         },
     )
     assert boot.status_code == 201, boot.text
@@ -56,7 +59,12 @@ def test_local_team_auth_bootstrap_rbac_attribution_and_api_keys(tmp_path: Path)
     assert (
         anon.post(
             "/api/v1/auth/bootstrap",
-            json={"username": "hacker", "email": "h@x.ai", "password": "password123"},
+            json={
+                "username": "hacker",
+                "email": "h@x.ai",
+                "password": "AnotherStrong!Pass2026",
+                "bootstrap_token": boot_tok,
+            },
         ).status_code
         == 409
     )
@@ -73,11 +81,11 @@ def test_local_team_auth_bootstrap_rbac_attribution_and_api_keys(tmp_path: Path)
 
     ed_u = admin_client.post(
         "/api/v1/auth/users",
-        json={"username": "priya", "email": "priya@visionlab.ai", "password": "password123", "global_role": "member"},
+        json={"username": "priya", "email": "priya@visionlab.ai", "password": "EditorPass!2026", "global_role": "member"},
     )
     vw_u = admin_client.post(
         "/api/v1/auth/users",
-        json={"username": "sam", "email": "sam@visionlab.ai", "password": "password123", "global_role": "member"},
+        json={"username": "sam", "email": "sam@visionlab.ai", "password": "ViewerPass!2026", "global_role": "member"},
     )
     assert ed_u.status_code == 201 and vw_u.status_code == 201
     editor_id = ed_u.json()["user"]["id"]
@@ -89,7 +97,7 @@ def test_local_team_auth_bootstrap_rbac_attribution_and_api_keys(tmp_path: Path)
 
     # 5. Viewer can read project & run read-only evaluations, but CANNOT mutate or delete
     viewer_client = TestClient(app)
-    assert viewer_client.post("/api/v1/auth/login", json={"identifier": "sam@visionlab.ai", "password": "password123"}).status_code == 200
+    assert viewer_client.post("/api/v1/auth/login", json={"identifier": "sam@visionlab.ai", "password": "ViewerPass!2026"}).status_code == 200
     vh = {"X-VisionOps-Project": pid}
     assert viewer_client.get("/api/v1/sources", headers=vh).status_code == 200
     assert (
@@ -108,7 +116,7 @@ def test_local_team_auth_bootstrap_rbac_attribution_and_api_keys(tmp_path: Path)
 
     # 6. Editor can write, commit VisionVCS (auto-attributed to priya@visionlab.ai!), and vote in RLHF Arena
     editor_client = TestClient(app)
-    assert editor_client.post("/api/v1/auth/login", json={"identifier": "priya", "password": "password123"}).status_code == 200
+    assert editor_client.post("/api/v1/auth/login", json={"identifier": "priya", "password": "EditorPass!2026"}).status_code == 200
     eh = {"X-VisionOps-Project": pid}
     assert editor_client.post("/api/v1/system/mkdir", json={"root": "output", "rel": "", "name": "batch_a"}, headers=eh).status_code == 201
 
@@ -144,7 +152,7 @@ def test_local_team_auth_bootstrap_rbac_attribution_and_api_keys(tmp_path: Path)
     assert (
         editor_client.post(
             "/api/v1/auth/users",
-            json={"username": "alex2", "email": "alex2@visionlab.ai", "password": "password123"},
+            json={"username": "alex2", "email": "alex2@visionlab.ai", "password": "AnotherUser!2026"},
         ).status_code
         == 403
     )
@@ -166,7 +174,8 @@ def test_local_team_auth_bootstrap_rbac_attribution_and_api_keys(tmp_path: Path)
 
 def test_proxy_sso_auth_and_docker_safe_browse_fs(tmp_path: Path) -> None:
     cfg = _make_settings(tmp_path, auth_mode="proxy", server_mode="docker")
-    client = TestClient(create_app(cfg))
+    # S03: Requests from trusted loopback proxy peer (127.0.0.1) are accepted
+    client = TestClient(create_app(cfg), client=("127.0.0.1", 50000))
 
     # Without proxy header -> 401
     assert client.get("/api/v1/sources").status_code == 401

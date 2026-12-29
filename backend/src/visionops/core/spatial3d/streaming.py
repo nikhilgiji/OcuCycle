@@ -248,6 +248,7 @@ class SensorRingBuffer:
         frames: list[dict[str, Any]],
         topics: list[str] | None = None,
         source_path: str | None = None,
+        project_id: str = "default",
     ) -> dict[str, Any]:
         stream_id = f"s3d_{uuid.uuid4().hex[:12]}"
         bounded_frames = frames[: self.max_frames_per_stream]
@@ -277,6 +278,7 @@ class SensorRingBuffer:
         with self._lock:
             self._streams[stream_id] = {
                 "stream_id": stream_id,
+                "project_id": project_id,
                 "name": name,
                 "source_format": source_format,
                 "source_path": source_path,
@@ -293,6 +295,11 @@ class SensorRingBuffer:
                 self._streams.popitem(last=False)
             return self.get_status(stream_id)
 
+    def get_stream_project_id(self, stream_id: str) -> str | None:
+        with self._lock:
+            st = self._streams.get(stream_id)
+            return str(st.get("project_id") or "default") if st is not None else None
+
     def get_status(self, stream_id: str) -> dict[str, Any]:
         with self._lock:
             st = self._streams.get(stream_id)
@@ -300,6 +307,7 @@ class SensorRingBuffer:
                 raise KeyError(f"Unknown 3D stream: {stream_id!r}")
             return {
                 "stream_id": st["stream_id"],
+                "project_id": st.get("project_id", "default"),
                 "name": st["name"],
                 "source_format": st["source_format"],
                 "source_path": st["source_path"],

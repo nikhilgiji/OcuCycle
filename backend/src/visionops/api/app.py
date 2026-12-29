@@ -2,11 +2,17 @@
 
 from __future__ import annotations
 
+import asyncio
+import hmac
 import json
 import logging
+from logging.handlers import RotatingFileHandler
 import os
 import shutil
 import sys
+import threading
+import time
+import uuid
 from contextvars import ContextVar
 from dataclasses import asdict
 from pathlib import Path
@@ -19,7 +25,8 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from visionops import __version__
-from visionops.api.auth_routes import create_auth_router
+from visionops.api.auth_helpers import ensure_global_admin, ensure_project_object_access
+from visionops.api.auth_routes import MAX_AUTH_BODY_BYTES, create_auth_router
 from visionops.api.v3_analytics_routes import create_v3_analytics_router
 from visionops.api.v3_frontier_routes import create_v3_frontier_router
 from visionops.api.v3_intel_routes import create_v3_intel_router
@@ -37,7 +44,13 @@ from visionops.core.collaboration.review_engine import MakerCheckerReviewStore
 from visionops.core.distributed.cluster import DistributedClusterManager
 from visionops.core.media.thumbnails import ShardedMediaCache
 from visionops.core.plugins.registry import PluginRegistry
-from visionops.core.security.guards import configure_pil_decompression_guard, safe_torch_load
+from visionops.core.security.guards import (
+    compute_directory_bytes,
+    configure_pil_decompression_guard,
+    is_trusted_proxy_peer,
+    redact_sensitive_text,
+    safe_torch_load,
+)
 from visionops.core.similarity.engine import SimilarityEngine
 from visionops.core.spatial3d.streaming import SensorRingBuffer
 from visionops.core.training.dispatcher import ExternalTrainingDispatcher
@@ -47,7 +60,9 @@ from visionops.storage.auth import (
     TeamAuthStore,
     get_current_actor,
     get_current_user,
+    reset_current_api_key_scope,
     reset_current_user,
+    set_current_api_key_scope,
     set_current_user,
 )
 from visionops.storage.catalog import DEFAULT_PROJECT_ID, MediaCatalog
@@ -244,6 +259,44 @@ class VisualSearchRequest(BaseModel):
     top_k: int = Field(default=5, ge=1, le=50)
 
 
+class DepthPredictRequest(BaseModel):
+    input_root_alias: str = Field(default="output", max_length=64)
+    relative_paths: list[str] = Field(min_length=1, max_length=256)
+    model_id: str = Field(default="depth-anything-v2-large", min_length=1, max_length=160)
+    output_relative_dir: str = Field(default="depth_maps", min_length=1, max_length=240)
+    colormap: Literal["inferno", "viridis", "plasma", "magma", "turbo", "grayscale"] = "inferno"
+    input_mode: Literal["videos", "images"] = "videos"
+    save_frames: bool | None = None
+    save_video: bool | None = None
+
+
+class DetectionPredictRequest(BaseModel):
+    input_root_alias: str = Field(default="output", max_length=64)
+    relative_paths: list[str] = Field(min_length=1, max_length=256)
+    model_id: str = Field(default="grounding-dino-tiny", min_length=1, max_length=160)
+    output_relative_dir: str = Field(default="grounding_dino_boxes", min_length=1, max_length=240)
+    text_prompt: str = Field(default="person. car. phone. cup.", min_length=1, max_length=512)
+    box_threshold: float = Field(default=0.3, ge=0.01, le=1.0)
+    max_boxes: int = Field(default=50, ge=1, le=500)
+    input_mode: Literal["videos", "images"] = "videos"
+    save_frames: bool | None = None
+    save_video: bool | None = None
+
+
+class SegmentationPredictRequest(BaseModel):
+    input_root_alias: str = Field(default="output", max_length=64)
+    relative_paths: list[str] = Field(min_length=1, max_length=256)
+    model_id: str = Field(default="sam2", min_length=1, max_length=160)
+    output_relative_dir: str = Field(default="sam2_predictions", min_length=1, max_length=240)
+    label: str = Field(default="Object", max_length=256)
+    labels: list[str] | str | None = None
+    max_polygons: int = Field(default=20, ge=1, le=200)
+    max_points_per_polygon: int = Field(default=24, ge=3, le=256)
+    input_mode: Literal["videos", "images"] = "videos"
+    save_frames: bool | None = None
+    save_video: bool | None = None
+
+
 class TideEvalRequest(BaseModel):
     ground_truth: list[dict]
     predictions: list[dict]
@@ -390,17 +443,19 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return d
 
     app = FastAPI(title=cfg.app_name, version=__version__)
+    upload_semaphore = asyncio.Semaphore(max(1, int(cfg.max_concurrent_uploads)))
+    inference_semaphore = threading.Semaphore(max(1, int(cfg.max_concurrent_inference)))
     app.include_router(create_auth_router(cfg, auth_store, catalog, audit_log=audit_log))
     app.include_router(create_v3_router(cfg, store, catalog, media_cache, auth_store=auth_store))
-    app.include_router(create_v3_versioning_router(cfg, catalog, versioning))
+    app.include_router(create_v3_versioning_router(cfg, catalog, versioning, auth_store=auth_store))
     app.include_router(create_v3_intel_router(cfg, store, catalog, similarity))
     app.include_router(create_v3_frontier_router(cfg, catalog, versioning, similarity, audit_log=audit_log))
     app.include_router(create_v3_vcs_router(cfg, catalog, audit_log=audit_log))
     app.include_router(create_v3_scale_router(cfg, catalog, similarity))
     app.include_router(create_v3_analytics_router(analytics, store))
     app.include_router(create_v3_interop_router(cfg, catalog, similarity, audit_log=audit_log))
-    app.include_router(create_v3_stage3_router(cfg, store, catalog, reviews, trainer, plugins))
-    app.include_router(create_v3_stage4_router(cfg, catalog, spatial_ring, distributed_cluster))
+    app.include_router(create_v3_stage3_router(cfg, store, catalog, reviews, trainer, plugins, auth_store=auth_store))
+    app.include_router(create_v3_stage4_router(cfg, catalog, spatial_ring, distributed_cluster, auth_store=auth_store))
     app.include_router(create_v3_onboarding_router(cfg, catalog, similarity, analytics, reviews, audit_log=audit_log))
 
     @app.get("/api/v1/security/status")
@@ -441,12 +496,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         allow_headers=["*"],
     )
 
-    # Persistent diagnostic log file (var/state/visionops_diagnostics.log)
+    # Persistent rotating diagnostic log file (var/state/visionops_diagnostics.log) (S05)
     diag_log_path = cfg.state_dir.resolve() / "visionops_diagnostics.log"
     diag_log_path.parent.mkdir(parents=True, exist_ok=True)
     diag_logger = logging.getLogger("visionops.diagnostics")
     if not any(isinstance(h, logging.FileHandler) and Path(getattr(h, "baseFilename", "")) == diag_log_path for h in diag_logger.handlers):
-        fh = logging.FileHandler(diag_log_path, encoding="utf-8")
+        fh = RotatingFileHandler(diag_log_path, maxBytes=5 * 1024 * 1024, backupCount=3, encoding="utf-8")
         fh.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
         diag_logger.addHandler(fh)
         diag_logger.setLevel(logging.INFO)
@@ -498,14 +553,58 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         from fastapi.responses import JSONResponse
 
         req_path = request.url.path
-        req_pid = (
-            request.headers.get("x-ocucycle-project")
-            or request.headers.get("x-visionops-project")
-            or request.query_params.get("project_id")
-            or DEFAULT_PROJECT_ID
-        ).strip() or DEFAULT_PROJECT_ID
+        method = request.method.upper()
 
-        # Team Auth & Project RBAC (strictly opt-in via VISIONOPS_AUTH_MODE=local|proxy)
+        # S04: Enforce strict payload size cap on /api/v1/auth/* endpoints to prevent PBKDF2/JSON DoS
+        if req_path.startswith("/api/v1/auth/") and method in {"POST", "PUT", "PATCH"}:
+            cl = (request.headers.get("content-length") or "").strip()
+            if cl.isdigit() and int(cl) > MAX_AUTH_BODY_BYTES:
+                return JSONResponse(status_code=413, content={"detail": "Auth request payload too large."})
+            raw_auth_body = await request.body()
+            if len(raw_auth_body) > MAX_AUTH_BODY_BYTES:
+                return JSONResponse(status_code=413, content={"detail": "Auth request payload too large."})
+
+        # S01: Collect all explicitly provided project IDs across headers, query params, and JSON body
+        explicit_pids: list[str] = []
+        for hdr_key in ("x-ocucycle-project", "x-visionops-project"):
+            hv = (request.headers.get(hdr_key) or "").strip()
+            if hv:
+                explicit_pids.append(hv)
+        qp_pid = (request.query_params.get("project_id") or "").strip()
+        if qp_pid:
+            explicit_pids.append(qp_pid)
+
+        body_pid = ""
+        if (
+            auth_store.auth_mode != "off"
+            and req_path.startswith("/api/")
+            and not req_path.startswith("/api/v1/auth/")
+            and method in {"POST", "PUT", "PATCH", "DELETE"}
+            and "application/json" in (request.headers.get("content-type") or "").lower()
+        ):
+            cl_str = (request.headers.get("content-length") or "").strip()
+            if not cl_str.isdigit() or int(cl_str) <= 5 * 1024 * 1024:
+                raw_json_body = await request.body()
+                if raw_json_body and len(raw_json_body) <= 5 * 1024 * 1024:
+                    try:
+                        parsed_body = json.loads(raw_json_body)
+                        if isinstance(parsed_body, dict) and isinstance(parsed_body.get("project_id"), str):
+                            body_pid = parsed_body["project_id"].strip()
+                            if body_pid:
+                                explicit_pids.append(body_pid)
+                    except Exception:
+                        pass
+
+        unique_explicit_pids = list(dict.fromkeys(explicit_pids))
+        if auth_store.auth_mode != "off" and len(unique_explicit_pids) > 1:
+            return JSONResponse(
+                status_code=403,
+                content={"detail": "Conflicting project_id across headers, query parameters, and request body."},
+            )
+
+        req_pid = unique_explicit_pids[0] if unique_explicit_pids else DEFAULT_PROJECT_ID
+
+        # Team Auth & Project RBAC (strictly opt-in via OCUCYCLE_AUTH_MODE=local|proxy)
         resolved_user: dict | None = None
         api_key_scope: str | None = None
         if auth_store.auth_mode == "local":
@@ -527,11 +626,29 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 if resolved_user is None:
                     return JSONResponse(status_code=401, content={"detail": "Authentication required. Sign in or supply a Bearer API key."})
         elif auth_store.auth_mode == "proxy":
-            p_user = (request.headers.get(cfg.proxy_user_header) or "").strip()
-            p_email = (request.headers.get(cfg.proxy_email_header) or "").strip()
-            if p_user or p_email:
-                resolved_user = auth_store.ensure_proxy_user(p_user or p_email.split("@")[0], p_email or None)
-            elif req_path.startswith("/api/") and req_path not in _PUBLIC_AUTH_PATHS:
+            peer_host = request.client.host if request.client else None
+            if req_path.startswith("/api/") and req_path not in _PUBLIC_AUTH_PATHS:
+                # S03: Enforce trusted reverse-proxy peer CIDR allowlist + optional shared secret
+                if not is_trusted_proxy_peer(peer_host, cfg.trusted_proxy_cidrs):
+                    return JSONResponse(
+                        status_code=403,
+                        content={"detail": "Direct access rejected: proxy identity headers are only trusted from allowlisted reverse-proxy peers."},
+                    )
+                if cfg.proxy_shared_secret:
+                    supplied_ps = (request.headers.get("x-ocucycle-proxy-secret") or "").strip()
+                    if not supplied_ps or not hmac.compare_digest(supplied_ps, cfg.proxy_shared_secret.strip()):
+                        return JSONResponse(
+                            status_code=403,
+                            content={"detail": "Invalid or missing reverse-proxy shared secret header."},
+                        )
+            if is_trusted_proxy_peer(peer_host, cfg.trusted_proxy_cidrs):
+                p_user = (request.headers.get(cfg.proxy_user_header) or "").strip()
+                p_email = (request.headers.get(cfg.proxy_email_header) or "").strip()
+                if any(ch in (p_user + p_email) for ch in ("\r", "\n", "\x00")) or len(p_user) > 160 or len(p_email) > 160:
+                    return JSONResponse(status_code=400, content={"detail": "Malformed reverse-proxy identity header."})
+                if p_user or p_email:
+                    resolved_user = auth_store.ensure_proxy_user(p_user or p_email.split("@")[0], p_email or None)
+            if resolved_user is None and req_path.startswith("/api/") and req_path not in _PUBLIC_AUTH_PATHS:
                 return JSONResponse(status_code=401, content={"detail": f"Missing reverse-proxy identity header ({cfg.proxy_user_header})."})
 
         if (
@@ -551,15 +668,20 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             and req_path not in _PUBLIC_AUTH_PATHS
             and not req_path.startswith("/api/v1/auth/")
         ):
-            method = request.method.upper()
             is_read = method in {"GET", "HEAD", "OPTIONS"} or req_path in _READ_ONLY_POST_PATHS
             if api_key_scope == "read" and not is_read:
                 return JSONResponse(status_code=403, content={"detail": "This Personal API Key is read-only."})
 
-            if req_path.startswith("/api/v1/v3/projects/") and "/members" not in req_path and method == "DELETE":
+            if req_path.startswith("/api/v1/v3/projects/") and "/members" not in req_path:
                 target_pid = req_path.split("/api/v1/v3/projects/", 1)[1].split("/", 1)[0]
-                if not auth_store.has_project_role(resolved_user, target_pid, "admin"):
-                    return JSONResponse(status_code=403, content={"detail": "Project Admin role required to delete a project."})
+                if method in {"DELETE", "PATCH"}:
+                    if auth_store.effective_project_role(resolved_user, target_pid) is None:
+                        return JSONResponse(status_code=404, content={"detail": f"Project {target_pid!r} not found"})
+                    if not auth_store.has_project_role(resolved_user, target_pid, "admin"):
+                        return JSONResponse(status_code=403, content={"detail": "Project Admin role required to modify or delete a project."})
+                elif method == "GET":
+                    if not auth_store.has_project_role(resolved_user, target_pid, "viewer"):
+                        return JSONResponse(status_code=404, content={"detail": f"Project {target_pid!r} not found"})
             elif req_path == "/api/v1/v3/projects" and method == "POST":
                 # Creating a project requires at least editor on default or global admin
                 if not auth_store.has_project_role(resolved_user, DEFAULT_PROJECT_ID, "editor"):
@@ -576,27 +698,45 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
         tok = _CURRENT_PROJECT_ID.set(req_pid)
         utok = set_current_user(resolved_user)
+        ktok = set_current_api_key_scope(api_key_scope)
         t0 = _time.perf_counter()
         try:
             response = await call_next(request)
             elapsed_ms = round((_time.perf_counter() - t0) * 1000.0, 1)
             if req_path.startswith("/api/"):
                 lvl = logging.ERROR if response.status_code >= 500 else (logging.WARNING if response.status_code >= 400 else logging.INFO)
-                diag_logger.log(lvl, "%s %s -> %s (%.1f ms)", request.method, req_path, response.status_code, elapsed_ms)
+                diag_logger.log(lvl, "%s %s -> %s (%.1f ms)", method, redact_sensitive_text(req_path), response.status_code, elapsed_ms)
             return response
         except Exception as exc:  # noqa: BLE001
             elapsed_ms = round((_time.perf_counter() - t0) * 1000.0, 1)
-            diag_logger.error("UNHANDLED %s %s (%.1f ms): %s\n%s", request.method, req_path, elapsed_ms, exc, _tb.format_exc())
+            safe_exc = redact_sensitive_text(f"{type(exc).__name__}: {exc}")
+            safe_tb = redact_sensitive_text(_tb.format_exc())
+            diag_logger.error("UNHANDLED %s %s (%.1f ms): %s\n%s", method, redact_sensitive_text(req_path), elapsed_ms, safe_exc, safe_tb)
             raise
         finally:
+            reset_current_api_key_scope(ktok)
             reset_current_user(utok)
             _CURRENT_PROJECT_ID.reset(tok)
 
     @app.get("/api/v1/diagnostics/logs/export")
-    def export_diagnostic_logs():
+    def export_diagnostic_logs(
+        max_bytes: int = Query(default=cfg.max_diagnostic_export_bytes, ge=1024, le=1_048_576),
+    ):
         from fastapi.responses import PlainTextResponse
 
-        content = diag_log_path.read_text(encoding="utf-8", errors="replace") if diag_log_path.exists() else "No logs recorded yet.\n"
+        # S05: Global diagnostic logs are strictly restricted to Global Admins
+        ensure_global_admin(auth_store, detail="Global Admin role required to export diagnostic logs.")
+
+        if not diag_log_path.exists():
+            content = "No logs recorded yet.\n"
+        else:
+            raw_bytes = diag_log_path.read_bytes()
+            truncated = len(raw_bytes) > max_bytes
+            tail_bytes = raw_bytes[-max_bytes:] if truncated else raw_bytes
+            body_text = redact_sensitive_text(tail_bytes.decode("utf-8", errors="replace"))
+            prefix = f"# Truncated to last {max_bytes} bytes of {len(raw_bytes)} total bytes\n" if truncated else ""
+            content = prefix + body_text
+
         return PlainTextResponse(
             content=content,
             media_type="text/plain",
@@ -1072,16 +1212,30 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return {"models": get_depth_model_registry(cfg.models_dir)}
 
     @app.post("/api/v1/depth/predict", status_code=201)
-    def depth_predict(payload: dict) -> dict:
+    def depth_predict(req: DepthPredictRequest) -> dict:
         from PIL import Image
 
-        root_alias = str(payload.get("input_root_alias") or "output")
-        rel_paths = payload.get("relative_paths") or []
-        model_choice = str(payload.get("model_id") or "depth-anything-v2-large").strip()
-        out_rel = str(payload.get("output_relative_dir") or "depth_maps").strip() or "depth_maps"
-        colormap_name = str(payload.get("colormap") or "inferno").lower()
-        if not rel_paths:
-            raise HTTPException(status_code=422, detail="relative_paths must be a non-empty list")
+        if len(req.relative_paths) > cfg.max_predict_batch_size:
+            raise HTTPException(
+                status_code=422,
+                detail=f"Batch size {len(req.relative_paths)} exceeds max_predict_batch_size ({cfg.max_predict_batch_size}).",
+            )
+        if not inference_semaphore.acquire(blocking=False):
+            raise HTTPException(
+                status_code=429,
+                detail="Inference concurrency budget reached. Wait for active inference to finish or submit a background job.",
+            )
+        try:
+            return _depth_predict_impl(req, Image)
+        finally:
+            inference_semaphore.release()
+
+    def _depth_predict_impl(req: DepthPredictRequest, Image) -> dict:
+        root_alias = req.input_root_alias
+        rel_paths = req.relative_paths
+        model_choice = req.model_id.strip()
+        out_rel = req.output_relative_dir.strip() or "depth_maps"
+        colormap_name = req.colormap.lower()
         try:
             out_dir = roots.resolve("output", out_rel, require_writable=True)
             resolved = [(roots.resolve(root_alias, p, require_writable=False), p) for p in rel_paths]
@@ -1131,10 +1285,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             ) from exc
 
         out_dir.mkdir(parents=True, exist_ok=True)
-        input_mode = str(payload.get("input_mode") or "videos").strip().lower()
+        input_mode = req.input_mode
         is_image_mode = input_mode == "images"
-        save_frames = bool(payload["save_frames"]) if "save_frames" in payload and payload["save_frames"] is not None else is_image_mode
-        save_video = bool(payload["save_video"]) if "save_video" in payload and payload["save_video"] is not None else (not is_image_mode)
+        save_frames = bool(req.save_frames) if req.save_frames is not None else is_image_mode
+        save_video = bool(req.save_video) if req.save_video is not None else (not is_image_mode)
         if not save_frames and not save_video:
             save_frames = True
         preview_rel_paths: list[str] = []
@@ -1217,7 +1371,23 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return {"models": get_detection_model_registry(cfg.models_dir)}
 
     @app.post("/api/v1/detection/predict", status_code=201)
-    def detection_predict(payload: dict) -> dict:
+    def detection_predict(req: DetectionPredictRequest) -> dict:
+        if len(req.relative_paths) > cfg.max_predict_batch_size:
+            raise HTTPException(
+                status_code=422,
+                detail=f"Batch size {len(req.relative_paths)} exceeds max_predict_batch_size ({cfg.max_predict_batch_size}).",
+            )
+        if not inference_semaphore.acquire(blocking=False):
+            raise HTTPException(
+                status_code=429,
+                detail="Inference concurrency budget reached. Wait for active inference to finish or submit a background job.",
+            )
+        try:
+            return _detection_predict_impl(req)
+        finally:
+            inference_semaphore.release()
+
+    def _detection_predict_impl(req: DetectionPredictRequest) -> dict:
         try:
             import cv2
             import numpy as np
@@ -1229,21 +1399,19 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 detail=f"Detection runtime dependency missing ({exc}). Install optional [ai] dependencies.",
             ) from exc
 
-        root_alias = str(payload.get("input_root_alias") or "output")
-        rel_paths = payload.get("relative_paths") or []
-        model_choice = str(payload.get("model_id") or "grounding-dino-tiny").strip()
-        out_rel = str(payload.get("output_relative_dir") or "grounding_dino_boxes").strip() or "grounding_dino_boxes"
-        raw_prompt = str(payload.get("text_prompt") or "person. car. phone. cup.").strip()
+        root_alias = req.input_root_alias
+        rel_paths = req.relative_paths
+        model_choice = req.model_id.strip()
+        out_rel = req.output_relative_dir.strip() or "grounding_dino_boxes"
+        raw_prompt = req.text_prompt.strip()
         # Support both quoted comma-separated ("person", "car") and dot-separated (person. car.)
         if "," in raw_prompt or '"' in raw_prompt:
             parts = [p.strip().strip('"').strip("'").strip() for p in raw_prompt.split(",") if p.strip().strip('"').strip("'").strip()]
             text_prompt = ". ".join(parts) + "." if parts else "object."
         else:
             text_prompt = raw_prompt if raw_prompt.endswith(".") else (raw_prompt + ".")
-        box_threshold = float(payload.get("box_threshold", 0.3))
-        max_boxes = max(1, int(payload.get("max_boxes", 50)))
-        if not rel_paths:
-            raise HTTPException(status_code=422, detail="relative_paths must be a non-empty list")
+        box_threshold = float(req.box_threshold)
+        max_boxes = max(1, int(req.max_boxes))
         try:
             out_dir = roots.resolve("output", out_rel, require_writable=True)
             resolved = [(roots.resolve(root_alias, p, require_writable=False), p) for p in rel_paths]
@@ -1285,10 +1453,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             )
         resolved = resolved_existing
 
-        input_mode = str(payload.get("input_mode") or "videos").strip().lower()
+        input_mode = req.input_mode
         is_image_mode = input_mode == "images"
-        save_frames = bool(payload["save_frames"]) if "save_frames" in payload and payload["save_frames"] is not None else is_image_mode
-        save_video = bool(payload["save_video"]) if "save_video" in payload and payload["save_video"] is not None else (not is_image_mode)
+        save_frames = bool(req.save_frames) if req.save_frames is not None else is_image_mode
+        save_video = bool(req.save_video) if req.save_video is not None else (not is_image_mode)
         if not save_frames and not save_video:
             save_frames = True
         out_dir.mkdir(parents=True, exist_ok=True)
@@ -1675,7 +1843,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         }
 
     @app.post("/api/v1/inference/configs/upload", status_code=201)
-    async def upload_inference_config(request: Request, filename: str = Query(..., min_length=1)) -> dict:
+    async def upload_inference_config(
+        request: Request,
+        filename: str = Query(..., min_length=1),
+        overwrite: bool = Query(default=False),
+    ) -> dict:
         clean_name = Path(filename).name
         if not clean_name or clean_name in {".", ".."} or "\x00" in clean_name:
             raise HTTPException(status_code=400, detail="Invalid config filename")
@@ -1688,26 +1860,26 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         models_dir = cfg.models_dir.resolve()
         models_dir.mkdir(parents=True, exist_ok=True)
         dest = (models_dir / clean_name).resolve()
-        if dest.parent != models_dir:
+        if dest.parent != models_dir or dest.is_symlink():
             raise HTTPException(status_code=400, detail="Invalid config destination path")
-        tmp_dest = dest.with_name(f".{dest.name}.uploading")
-        total = 0
-        try:
-            with tmp_dest.open("wb") as fh:
-                async for chunk in request.stream():
-                    if not chunk:
-                        continue
-                    total += len(chunk)
-                    fh.write(chunk)
-            tmp_dest.replace(dest)
-        except Exception as exc:  # noqa: BLE001
-            if tmp_dest.exists():
-                tmp_dest.unlink(missing_ok=True)
-            raise HTTPException(status_code=499, detail=f"Model upload interrupted: {exc}") from exc
+        if dest.exists() and not overwrite:
+            raise HTTPException(status_code=409, detail=f"Config file {clean_name!r} already exists (pass overwrite=true to replace)")
+        max_cfg_bytes = min(int(cfg.max_upload_bytes), 2 * 1024 * 1024)
+        total = await _stream_upload_to_dest(
+            request=request,
+            dest=dest,
+            quota_root=models_dir,
+            max_file_bytes=max_cfg_bytes,
+            tmp_prefix=f".cfg_{uuid.uuid4().hex}",
+        )
         return {"name": dest.name, "size_bytes": total, "format": ext.lstrip(".")}
 
     @app.post("/api/v1/inference/models/upload", status_code=201)
-    async def upload_inference_model(request: Request, filename: str = Query(..., min_length=1)) -> dict:
+    async def upload_inference_model(
+        request: Request,
+        filename: str = Query(..., min_length=1),
+        overwrite: bool = Query(default=False),
+    ) -> dict:
         clean_name = Path(filename).name
         if not clean_name or clean_name in {".", ".."} or "\x00" in clean_name:
             raise HTTPException(status_code=400, detail="Invalid model filename")
@@ -1720,22 +1892,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         models_dir = cfg.models_dir.resolve()
         models_dir.mkdir(parents=True, exist_ok=True)
         dest = (models_dir / clean_name).resolve()
-        if dest.parent != models_dir:
+        if dest.parent != models_dir or dest.is_symlink():
             raise HTTPException(status_code=400, detail="Invalid model destination path")
-        tmp_dest = dest.with_name(f".{dest.name}.uploading")
-        total = 0
-        try:
-            with tmp_dest.open("wb") as fh:
-                async for chunk in request.stream():
-                    if not chunk:
-                        continue
-                    total += len(chunk)
-                    fh.write(chunk)
-            tmp_dest.replace(dest)
-        except Exception as exc:  # noqa: BLE001
-            if tmp_dest.exists():
-                tmp_dest.unlink(missing_ok=True)
-            raise HTTPException(status_code=499, detail=f"Model upload interrupted: {exc}") from exc
+        if dest.exists() and not overwrite:
+            raise HTTPException(status_code=409, detail=f"Model file {clean_name!r} already exists (pass overwrite=true to replace)")
+        total = await _stream_upload_to_dest(
+            request=request,
+            dest=dest,
+            quota_root=models_dir,
+            max_file_bytes=int(cfg.max_upload_bytes),
+            tmp_prefix=f".mdl_{uuid.uuid4().hex}",
+        )
         return {
             "name": dest.name,
             "size_bytes": total,
@@ -1972,25 +2139,39 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         }
 
     @app.post("/api/v1/segmentation/predict")
-    def segmentation_predict(payload: dict) -> dict:
-        root_alias = str(payload.get("input_root_alias") or "output")
-        rel_paths: list[str] = payload.get("relative_paths") or []
-        model_choice = str(payload.get("model_id") or "sam2").strip()
-        out_rel = str(payload.get("output_relative_dir") or "sam2_predictions")
-        raw_labels = payload.get("labels")
+    def segmentation_predict(req: SegmentationPredictRequest) -> dict:
+        if len(req.relative_paths) > cfg.max_predict_batch_size:
+            raise HTTPException(
+                status_code=422,
+                detail=f"Batch size {len(req.relative_paths)} exceeds max_predict_batch_size ({cfg.max_predict_batch_size}).",
+            )
+        if not inference_semaphore.acquire(blocking=False):
+            raise HTTPException(
+                status_code=429,
+                detail="Inference concurrency budget reached. Wait for active inference to finish or submit a background job.",
+            )
+        try:
+            return _segmentation_predict_impl(req)
+        finally:
+            inference_semaphore.release()
+
+    def _segmentation_predict_impl(req: SegmentationPredictRequest) -> dict:
+        root_alias = req.input_root_alias
+        rel_paths: list[str] = req.relative_paths
+        model_choice = req.model_id.strip()
+        out_rel = req.output_relative_dir
+        raw_labels = req.labels
         if isinstance(raw_labels, list):
             class_labels = [str(x).strip() for x in raw_labels if str(x).strip()]
         elif isinstance(raw_labels, str) and raw_labels.strip():
             class_labels = [x.strip() for x in raw_labels.split(",") if x.strip()]
         else:
-            class_labels = [x.strip() for x in str(payload.get("label") or "Object").split(",") if x.strip()]
+            class_labels = [x.strip() for x in req.label.split(",") if x.strip()]
         if not class_labels:
             class_labels = ["Object"]
         label = class_labels[0]
-        max_polygons = max(1, min(200, int(payload.get("max_polygons", 20))))
-        max_points = max(3, min(256, int(payload.get("max_points_per_polygon", 24))))
-        if not rel_paths:
-            raise HTTPException(status_code=422, detail="relative_paths is required")
+        max_polygons = max(1, min(200, int(req.max_polygons)))
+        max_points = max(3, min(256, int(req.max_points_per_polygon)))
         try:
             out_dir = roots.resolve("output", out_rel, require_writable=True)
             resolved = [(roots.resolve(root_alias, p, require_writable=False), p) for p in rel_paths]
@@ -2067,10 +2248,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             (14, 165, 233),
             (168, 85, 247),
         ]
-        input_mode = str(payload.get("input_mode") or "videos").strip().lower()
+        input_mode = req.input_mode
         is_image_mode = input_mode == "images"
-        save_frames = bool(payload["save_frames"]) if "save_frames" in payload and payload["save_frames"] is not None else is_image_mode
-        save_video = bool(payload["save_video"]) if "save_video" in payload and payload["save_video"] is not None else (not is_image_mode)
+        save_frames = bool(req.save_frames) if req.save_frames is not None else is_image_mode
+        save_video = bool(req.save_video) if req.save_video is not None else (not is_image_mode)
         if not save_frames and not save_video:
             save_frames = True
         out_dir.mkdir(parents=True, exist_ok=True)
@@ -2171,6 +2352,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.delete("/api/v1/presets/{preset_id}")
     def delete_preset(preset_id: str) -> dict:
+        ensure_global_admin(auth_store, detail="Global Admin role required to delete global presets.")
         try:
             deleted = store.delete_preset(preset_id)
         except ValueError as exc:
@@ -2764,10 +2946,85 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         return {"root_alias": root_alias, "count": len(entries), "items": [asdict(e) for e in entries]}
 
+    async def _stream_upload_to_dest(
+        *,
+        request: Request,
+        dest: Path,
+        quota_root: Path,
+        max_file_bytes: int,
+        tmp_prefix: str,
+        verify_image_decompression: bool = False,
+    ) -> int:
+        """Bounded, race-safe streaming upload with concurrency cap, deadline, quota & symlink checks (S08)."""
+        if dest.is_symlink() or dest.parent.is_symlink():
+            raise HTTPException(status_code=400, detail="Refusing to write through symbolic link destination")
+
+        try:
+            await asyncio.wait_for(upload_semaphore.acquire(), timeout=0.05)
+        except asyncio.TimeoutError as exc:
+            raise HTTPException(
+                status_code=429,
+                detail="Too many concurrent uploads in progress. Retry shortly.",
+            ) from exc
+
+        tmp_dest = dest.parent / f"{tmp_prefix}_{uuid.uuid4().hex}{dest.suffix}"
+        total_bytes = 0
+        deadline = time.monotonic() + max(1.0, float(cfg.upload_timeout_seconds))
+        quota_limit = max(1, int(cfg.max_project_storage_bytes))
+        existing_used = compute_directory_bytes(quota_root)
+
+        try:
+            with tmp_dest.open("wb") as fh:
+                async for chunk in request.stream():
+                    if time.monotonic() > deadline:
+                        raise HTTPException(status_code=408, detail="Upload exceeded stream deadline")
+                    if not chunk:
+                        continue
+                    total_bytes += len(chunk)
+                    if total_bytes > max_file_bytes:
+                        raise HTTPException(
+                            status_code=413,
+                            detail=f"Upload exceeds limit of {max_file_bytes} bytes",
+                        )
+                    if existing_used + total_bytes > quota_limit:
+                        raise HTTPException(
+                            status_code=413,
+                            detail=f"Project storage quota exceeded ({quota_limit} bytes limit)",
+                        )
+                    fh.write(chunk)
+            if total_bytes == 0:
+                raise HTTPException(status_code=400, detail="Empty upload body")
+
+            if verify_image_decompression:
+                from PIL import Image
+
+                try:
+                    with Image.open(tmp_dest) as im:
+                        im.verify()
+                except Image.DecompressionBombError as exc:
+                    raise HTTPException(
+                        status_code=413,
+                        detail=f"Image exceeds decompression pixel limit ({pil_max_pixels} pixels): {exc}",
+                    ) from exc
+                except Exception:
+                    # Non-bomb decode errors are tolerated only if downstream studio handles/flags corrupt files
+                    pass
+
+            if dest.is_symlink():
+                raise HTTPException(status_code=400, detail="Refusing to overwrite symbolic link destination")
+            tmp_dest.replace(dest)
+            return total_bytes
+        except Exception:
+            tmp_dest.unlink(missing_ok=True)
+            raise
+        finally:
+            upload_semaphore.release()
+
     @app.post("/api/v1/videos/uploads", status_code=201)
     async def upload_video(
         request: Request,
         filename: str = Query(..., min_length=1),
+        overwrite: bool = Query(default=False),
     ) -> dict:
         raw_name = Path(filename).name
         ext = Path(raw_name).suffix.lower()
@@ -2778,28 +3035,21 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         upload_dir = in_root / "uploads"
         upload_dir.mkdir(parents=True, exist_ok=True)
         dest = upload_dir / f"{safe_stem}{ext}"
-        tmp_dest = upload_dir / f".upload_{safe_stem}_{id(request)}{ext}"
+        if dest.is_symlink():
+            raise HTTPException(status_code=400, detail="Refusing to write through symbolic link destination")
+        if dest.exists() and not overwrite:
+            raise HTTPException(
+                status_code=409,
+                detail=f"Video '{safe_stem}{ext}' already exists (pass overwrite=true to replace)",
+            )
 
-        total_bytes = 0
-        try:
-            with tmp_dest.open("wb") as fh:
-                async for chunk in request.stream():
-                    if not chunk:
-                        continue
-                    total_bytes += len(chunk)
-                    if total_bytes > cfg.max_upload_bytes:
-                        raise HTTPException(
-                            status_code=413,
-                            detail=f"Upload exceeds limit of {cfg.max_upload_bytes} bytes",
-                        )
-                    fh.write(chunk)
-            if total_bytes == 0:
-                raise HTTPException(status_code=400, detail="Empty upload body")
-            tmp_dest.replace(dest)
-        except Exception:
-            tmp_dest.unlink(missing_ok=True)
-            raise
-
+        total_bytes = await _stream_upload_to_dest(
+            request=request,
+            dest=dest,
+            quota_root=in_root,
+            max_file_bytes=int(cfg.max_upload_bytes),
+            tmp_prefix=f".upload_{safe_stem}",
+        )
         rel = dest.relative_to(in_root).as_posix()
         return {"project_id": _CURRENT_PROJECT_ID.get(), "root_alias": "input", "relative_path": rel, "size_bytes": total_bytes}
 
@@ -2808,6 +3058,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         request: Request,
         filename: str = Query(..., min_length=1),
         sub_dir: str = Query(default="uploads_images"),
+        overwrite: bool = Query(default=False),
     ) -> dict:
         raw_name = Path(filename).name
         ext = Path(raw_name).suffix.lower()
@@ -2821,28 +3072,22 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         upload_dir.mkdir(parents=True, exist_ok=True)
         dest = upload_dir / f"{safe_stem}{ext}"
-        tmp_dest = upload_dir / f".upload_{safe_stem}_{id(request)}{ext}"
+        if dest.is_symlink():
+            raise HTTPException(status_code=400, detail="Refusing to write through symbolic link destination")
+        if dest.exists() and not overwrite:
+            raise HTTPException(
+                status_code=409,
+                detail=f"Image '{safe_stem}{ext}' already exists (pass overwrite=true to replace)",
+            )
 
-        total_bytes = 0
-        try:
-            with tmp_dest.open("wb") as fh:
-                async for chunk in request.stream():
-                    if not chunk:
-                        continue
-                    total_bytes += len(chunk)
-                    if total_bytes > cfg.max_upload_bytes:
-                        raise HTTPException(
-                            status_code=413,
-                            detail=f"Upload exceeds limit of {cfg.max_upload_bytes} bytes",
-                        )
-                    fh.write(chunk)
-            if total_bytes == 0:
-                raise HTTPException(status_code=400, detail="Empty upload body")
-            tmp_dest.replace(dest)
-        except Exception:
-            tmp_dest.unlink(missing_ok=True)
-            raise
-
+        total_bytes = await _stream_upload_to_dest(
+            request=request,
+            dest=dest,
+            quota_root=out_root,
+            max_file_bytes=int(cfg.max_upload_bytes),
+            tmp_prefix=f".upload_{safe_stem}",
+            verify_image_decompression=True,
+        )
         rel = dest.relative_to(out_root).as_posix() if dest.is_relative_to(out_root) else str(dest)
         return {"project_id": _CURRENT_PROJECT_ID.get(), "root_alias": "output", "relative_path": rel, "size_bytes": total_bytes}
 
@@ -3058,24 +3303,35 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def get_jobs(limit: int = Query(default=50, ge=1, le=200)) -> dict:
         return {"items": store.list_jobs(limit=limit, project_id=_CURRENT_PROJECT_ID.get())}
 
-    @app.get("/api/v1/jobs/{job_id}")
-    def get_job(job_id: str) -> dict:
+    def _load_authorized_job(job_id: str, min_role: str = "viewer") -> dict:
+        """Resolve job first, then enforce RBAC strictly against its stored project_id (S01)."""
         job = store.get_job(job_id)
         if not job:
             raise HTTPException(status_code=404, detail="Job not found")
-        return {"job": job}
+        cfg_map = job.get("config") or {}
+        job_pid = str(job.get("project_id") or cfg_map.get("project_id") or DEFAULT_PROJECT_ID).strip() or DEFAULT_PROJECT_ID
+        ensure_project_object_access(auth_store, job_pid, min_role, not_found_detail="Job not found")
+        return job
+
+    @app.get("/api/v1/jobs/{job_id}")
+    def get_job(job_id: str) -> dict:
+        return {"job": _load_authorized_job(job_id, "viewer")}
 
     @app.post("/api/v1/jobs/{job_id}/cancel")
     def cancel_job(job_id: str) -> dict:
-        job = store.request_cancel(job_id)
+        existing = _load_authorized_job(job_id, "editor")
+        job_pid = str(existing.get("project_id") or DEFAULT_PROJECT_ID)
+        job = store.request_cancel(job_id, project_id=job_pid)
         if not job:
             raise HTTPException(status_code=404, detail="Job not found")
         return {"job": job}
 
     @app.post("/api/v1/jobs/{job_id}/retry")
     def retry_job(job_id: str) -> dict:
+        existing = _load_authorized_job(job_id, "editor")
+        job_pid = str(existing.get("project_id") or DEFAULT_PROJECT_ID)
         try:
-            job = store.retry_job(job_id)
+            job = store.retry_job(job_id, project_id=job_pid)
         except ValueError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
         if not job:
@@ -3083,9 +3339,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return {"job": job}
 
     def _resolve_job_output_dir(job_id: str) -> Path:
-        job = store.get_job(job_id)
-        if not job:
-            raise HTTPException(status_code=404, detail="Job not found")
+        job = _load_authorized_job(job_id, "viewer")
         cfg_map = job.get("config") or {}
         job_pid = str(job.get("project_id") or cfg_map.get("project_id") or DEFAULT_PROJECT_ID).strip() or DEFAULT_PROJECT_ID
         out_alias = cfg_map.get("output_root_alias", "output")

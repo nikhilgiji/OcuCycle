@@ -451,7 +451,13 @@ export const api = {
       } | null;
       project_roles: Record<string, 'admin' | 'editor' | 'viewer'>;
     }>('/api/v1/auth/status'),
-  authBootstrap: (payload: { username: string; email: string; display_name?: string; password: string }) =>
+  authBootstrap: (payload: {
+    username: string;
+    email: string;
+    display_name?: string;
+    password: string;
+    bootstrap_token?: string;
+  }) =>
     req<{ user: Record<string, unknown>; token: string }>('/api/v1/auth/bootstrap', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

@@ -60,6 +60,16 @@ class MakerCheckerReviewStore:
         configure_sqlite_pragmas(self.engine)
         V3Base.metadata.create_all(self.engine)
 
+    def get_item_project_id(self, item_id: str) -> str | None:
+        with Session(self.engine) as session:
+            row = session.get(ReviewItemRow, item_id)
+            return row.project_id if row is not None else None
+
+    def get_comment_project_id(self, comment_id: str) -> str | None:
+        with Session(self.engine) as session:
+            row = session.get(ReviewCommentRow, comment_id)
+            return row.project_id if row is not None else None
+
     def enqueue_samples(
         self,
         *,

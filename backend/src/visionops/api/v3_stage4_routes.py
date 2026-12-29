@@ -12,7 +12,12 @@ import numpy as np
 from fastapi import APIRouter, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
 
+import uuid
+
+from visionops.api.auth_helpers import ensure_project_object_access
 from visionops.config import Settings
+from visionops.core.security.guards import compute_directory_bytes
+from visionops.storage.auth import TeamAuthStore
 from visionops.core.distributed.cluster import DistributedClusterManager
 from visionops.core.spatial3d.primitives import (
     generate_demo_spatial_frame,
@@ -76,6 +81,7 @@ def create_v3_stage4_router(
     catalog: MediaCatalog,
     ring_buffer: SensorRingBuffer,
     cluster: DistributedClusterManager,
+    auth_store: TeamAuthStore | None = None,
 ) -> APIRouter:
     router = APIRouter()
 
@@ -88,22 +94,46 @@ def create_v3_stage4_router(
         filename: str = Query(default="scene.pcd"),
         project_id: str = Query(default=DEFAULT_PROJECT_ID),
         subfolder: str = Query(default="spatial3d_uploads"),
+        overwrite: bool = Query(default=False),
     ) -> dict[str, Any]:
+        ensure_project_object_access(auth_store, project_id, "editor", not_found_detail=f"Unknown project: {project_id!r}")
         fname = Path(filename or "scene.pcd").name
         ext = Path(fname).suffix.lower()
         if ext not in {".pcd", ".ply", ".las", ".mcap", ".json"}:
             raise HTTPException(status_code=400, detail=f"Unsupported 3D file extension: {ext!r} (allowed: .pcd, .ply, .las, .mcap, .json)")
         try:
             rm = catalog.get_root_manager(project_id)
+            out_root = rm.get_root("output").path.resolve()
             out_dir = rm.resolve("output", subfolder.strip("/") or "spatial3d_uploads", require_writable=True)
             out_dir.mkdir(parents=True, exist_ok=True)
             dst = out_dir / fname
-            data = await request.body()
-            if len(data) > 250 * 1024 * 1024:
-                raise HTTPException(status_code=413, detail="3D file exceeds 250 MB upload limit")
-            dst.write_bytes(data)
+            if dst.is_symlink():
+                raise HTTPException(status_code=400, detail="Refusing to write through symbolic link destination")
+            if dst.exists() and not overwrite:
+                raise HTTPException(status_code=409, detail=f"File {fname!r} already exists (pass overwrite=true to replace)")
+            max_file_bytes = min(250 * 1024 * 1024, int(cfg.max_upload_bytes))
+            used_bytes = compute_directory_bytes(out_root)
+            tmp_dst = out_dir / f".upload_3d_{uuid.uuid4().hex}{ext}"
+            total = 0
+            try:
+                with tmp_dst.open("wb") as fh:
+                    async for chunk in request.stream():
+                        if not chunk:
+                            continue
+                        total += len(chunk)
+                        if total > max_file_bytes:
+                            raise HTTPException(status_code=413, detail=f"3D file exceeds {max_file_bytes} byte upload limit")
+                        if used_bytes + total > cfg.max_project_storage_bytes:
+                            raise HTTPException(status_code=413, detail="Project storage quota exceeded")
+                        fh.write(chunk)
+                if total == 0:
+                    raise HTTPException(status_code=400, detail="Empty upload body")
+                tmp_dst.replace(dst)
+            except Exception:
+                tmp_dst.unlink(missing_ok=True)
+                raise
             rel_out = f"{(subfolder.strip('/') or 'spatial3d_uploads')}/{fname}"
-            return {"project_id": project_id, "relative_path": rel_out, "size_bytes": len(data), "format": ext.lstrip(".")}
+            return {"project_id": project_id, "relative_path": rel_out, "size_bytes": total, "format": ext.lstrip(".")}
         except PathSafetyError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -218,6 +248,7 @@ def create_v3_stage4_router(
                     frames=parsed["frames"],
                     topics=[c["topic"] for c in parsed["channels"]],
                     source_path=req.relative_path,
+                    project_id=req.project_id,
                 )
                 return {"stream": status, "channels": parsed["channels"], "profile": parsed["profile"]}
 
@@ -236,6 +267,7 @@ def create_v3_stage4_router(
                 source_format=req.source_format,
                 frames=frames,
                 source_path=req.relative_path,
+                project_id=req.project_id,
             )
             return {"stream": status}
         except FileNotFoundError as exc:
@@ -245,6 +277,10 @@ def create_v3_stage4_router(
 
     @router.get("/api/v1/v3/spatial3d/stream/{stream_id}/status")
     def get_3d_stream_status(stream_id: str) -> dict[str, Any]:
+        owner_pid = ring_buffer.get_stream_project_id(stream_id)
+        if owner_pid is None:
+            raise HTTPException(status_code=404, detail=f"Unknown 3D stream: {stream_id!r}")
+        ensure_project_object_access(auth_store, owner_pid, "viewer", not_found_detail=f"Unknown 3D stream: {stream_id!r}")
         try:
             return ring_buffer.get_status(stream_id)
         except KeyError as exc:
@@ -258,6 +294,10 @@ def create_v3_stage4_router(
         include_bev: bool = Query(default=False),
         max_points: int = Query(default=60000, ge=500, le=500000),
     ):
+        owner_pid = ring_buffer.get_stream_project_id(stream_id)
+        if owner_pid is None:
+            raise HTTPException(status_code=404, detail=f"Unknown 3D stream: {stream_id!r}")
+        ensure_project_object_access(auth_store, owner_pid, "viewer", not_found_detail=f"Unknown 3D stream: {stream_id!r}")
         try:
             fr = ring_buffer.get_frame(stream_id, frame_index, max_points=max_points)
             if encoding == "arrow_ipc":

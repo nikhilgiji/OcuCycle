@@ -197,8 +197,8 @@ class JobStore:
             if idempotency_key:
                 existing = session.scalar(select(JobRow).where(JobRow.idempotency_key == idempotency_key))
                 if existing:
-                    if existing.config_json != config_str:
-                        raise ValueError("Idempotency-Key reused with a different request payload")
+                    if existing.project_id != effective_project or existing.config_json != config_str:
+                        raise ValueError("Idempotency-Key reused with a different project or request payload")
                     return existing.to_dict(), False
 
             row = JobRow(
@@ -216,9 +216,12 @@ class JobStore:
             session.refresh(row)
             return row.to_dict(), True
 
-    def get_job(self, job_id: str) -> dict[str, Any] | None:
+    def get_job(self, job_id: str, *, project_id: str | None = None) -> dict[str, Any] | None:
         with Session(self.engine) as session:
-            row = session.get(JobRow, job_id)
+            stmt = select(JobRow).where(JobRow.id == job_id)
+            if project_id is not None:
+                stmt = stmt.where(JobRow.project_id == project_id)
+            row = session.scalar(stmt)
             return row.to_dict() if row else None
 
     def list_jobs(self, limit: int = 50, *, project_id: str | None = None) -> list[dict[str, Any]]:
@@ -243,9 +246,12 @@ class JobStore:
             session.commit()
             return count
 
-    def request_cancel(self, job_id: str) -> dict[str, Any] | None:
+    def request_cancel(self, job_id: str, *, project_id: str | None = None) -> dict[str, Any] | None:
         with Session(self.engine) as session:
-            row = session.get(JobRow, job_id)
+            stmt = select(JobRow).where(JobRow.id == job_id)
+            if project_id is not None:
+                stmt = stmt.where(JobRow.project_id == project_id)
+            row = session.scalar(stmt)
             if not row:
                 return None
             if row.status == "queued":
@@ -257,9 +263,12 @@ class JobStore:
             session.refresh(row)
             return row.to_dict()
 
-    def retry_job(self, job_id: str) -> dict[str, Any] | None:
+    def retry_job(self, job_id: str, *, project_id: str | None = None) -> dict[str, Any] | None:
         with Session(self.engine) as session:
-            row = session.get(JobRow, job_id)
+            stmt = select(JobRow).where(JobRow.id == job_id)
+            if project_id is not None:
+                stmt = stmt.where(JobRow.project_id == project_id)
+            row = session.scalar(stmt)
             if not row:
                 return None
             if row.status not in {"failed", "cancelled", "interrupted"}:

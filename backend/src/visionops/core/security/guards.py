@@ -389,3 +389,93 @@ def verify_file_sha256(path: Path, expected_sha256: str) -> dict[str, Any]:
             f"SHA-256 checksum mismatch for {Path(path).name}: expected {expected[:16]}..., got {actual[:16]}..."
         )
     return {"path": str(Path(path).resolve()), "sha256": actual, "verified": True}
+
+
+# ---------------------------------------------------------------------------
+# S03 / S05 / S08 Hardening Helpers: Proxy Peer Validation, Log Redaction & Quotas
+# ---------------------------------------------------------------------------
+_REDACT_PATTERNS: list[tuple[re.Pattern[str], str]] = [
+    # Authorization / Bearer / JWT tokens
+    (re.compile(r"(?i)(authorization\s*[:=]\s*bearer\s+)[^\s\"',;]+"), r"\1[REDACTED]"),
+    (re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b"), "[REDACTED_JWT]"),
+    # OcuCycle API keys, bootstrap tokens, HF tokens, OpenAI/Anthropic/AWS keys
+    (re.compile(r"\b(?:ocu_live_|ocu_boot_|hf_|sk-ant-|sk-proj-|sk-)[A-Za-z0-9_\-]{8,}\b"), "[REDACTED_TOKEN]"),
+    (re.compile(r"\bAKIA[0-9A-Z]{16}\b"), "[REDACTED_AWS_KEY]"),
+    # URLs with embedded user:password@host credentials
+    (re.compile(r"([a-zA-Z][a-zA-Z0-9+.-]*://[^/\s:@]+:)([^/\s@]+)(@)"), r"\1[REDACTED]\3"),
+    # Key=value / JSON / Cookie secret fields
+    (
+        re.compile(
+            r'(?i)(["\']?(?:password|passwd|secret|api[_-]?key|access[_-]?key|secret[_-]?key|bootstrap[_-]?token|jwt[_-]?secret|ocucycle_session|token|cookie)["\']?\s*[:=]\s*["\']?)([^"\'\s,;}\]]+)'
+        ),
+        r"\1[REDACTED]",
+    ),
+]
+
+
+def redact_sensitive_text(text: str) -> str:
+    """Redact credentials, tokens, cookies, and embedded URL passwords from diagnostic logs (S05)."""
+    if not text:
+        return ""
+    out = str(text)
+    for pat, repl in _REDACT_PATTERNS:
+        out = pat.sub(repl, out)
+    return out
+
+
+def is_trusted_proxy_peer(client_host: str | None, trusted_cidrs_csv: str) -> bool:
+    """Return True strictly when ``client_host`` is a valid IP inside ``trusted_cidrs_csv`` (S03)."""
+    host = (client_host or "").strip()
+    if not host:
+        return False
+    # Strip IPv6 zone index or brackets if present
+    if host.startswith("[") and host.endswith("]"):
+        host = host[1:-1]
+    if "%" in host:
+        host = host.split("%", 1)[0]
+    try:
+        peer_ip = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+
+    for raw_cidr in (trusted_cidrs_csv or "").split(","):
+        token = raw_cidr.strip()
+        if not token:
+            continue
+        try:
+            net = ipaddress.ip_network(token, strict=False)
+        except ValueError:
+            continue
+        if peer_ip.version == net.version and peer_ip in net:
+            return True
+    return False
+
+
+def compute_directory_bytes(root: Path, *, max_entries: int = 200_000) -> int:
+    """Compute bounded non-symlink disk usage under ``root`` for per-project storage quotas (S08)."""
+    root_p = Path(root)
+    if not root_p.exists() or not root_p.is_dir():
+        return 0
+    total = 0
+    seen = 0
+    stack = [root_p]
+    while stack and seen < max_entries:
+        cur = stack.pop()
+        try:
+            with os.scandir(cur) as it:
+                for entry in it:
+                    seen += 1
+                    if seen > max_entries:
+                        break
+                    try:
+                        if entry.is_symlink():
+                            continue
+                        if entry.is_dir(follow_symlinks=False):
+                            stack.append(Path(entry.path))
+                        elif entry.is_file(follow_symlinks=False):
+                            total += int(entry.stat(follow_symlinks=False).st_size)
+                    except OSError:
+                        continue
+        except OSError:
+            continue
+    return total
