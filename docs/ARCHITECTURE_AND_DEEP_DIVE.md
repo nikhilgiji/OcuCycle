@@ -17,7 +17,7 @@ Most computer vision teams don't struggle with training loops — PyTorch, RF-DE
 
 > **Hard Architectural Boundary:** OcuCycle is strictly for **data engineering, inference-only auto-labeling, live video evaluation, TIDE diagnostics, and post-training model conversion**. It intentionally does **not** perform neural network training or fine-tuning — keeping the platform lightweight, deterministic, and cleanly decoupled from your training cluster.
 
-![OcuCycle V3.5 Workspace Overview](assets/dashboard-ui.png)
+![OcuCycle V4.1 Workspace Overview](assets/dashboard-ui.png)
 
 ---
 
@@ -222,7 +222,7 @@ Zero code was touched. Zero weights were retrained. The loop converged in millis
 One of the hardest problems in open-source CV tooling is shipping heavy native dependencies (`PyTorch`, `CUDA`, `ONNX Runtime`, `FFmpeg`, `OpenCV`, `Polars`, `FAISS`) reliably across diverse GPUs. Starting with **OcuCycle V3.5**, we intentionally dropped fragile standalone `.exe` / `.dmg` desktop installers in favor of **two clean, production-grade deployment options**:
 
 ### A. Docker & Docker Compose (CPU, NVIDIA CUDA 12.4 GPU, & Shared Team Server)
-Our multi-stage `docker/Dockerfile.gpu` and `docker/Dockerfile.cpu` build the React frontend in a slim `node:22-slim` stage, then bundle the compiled UI, built-in Documentation Portal (`/docs-portal/docs.html`), FFmpeg, CUDA 12.4 PyTorch (`cu124`), `onnxruntime-gpu`, PostgreSQL driver (`psycopg`), and Apache-2.0 scale accelerators inside a clean `python:3.12-slim` image:
+Our 3-stage `docker/Dockerfile.gpu` and `docker/Dockerfile.cpu` build the React frontend in `node:22-slim`, install locked dependencies (`docker/constraints.txt`) into an isolated runtime virtual environment, and ship the compiled UI, built-in Documentation Portal (`/docs-portal/docs.html`), FFmpeg, locked PyTorch CUDA (`torch==2.16.0`), `onnxruntime-gpu`, PostgreSQL driver (`psycopg`), and Apache-2.0 scale accelerators inside a digest-pinned **Chainguard Wolfi** runtime (`cgr.dev/chainguard/wolfi-base`, native `glibc`, `0` HIGH/CRITICAL OS & Python CVEs under Trivy):
 
 ```bash
 # Solo NVIDIA CUDA 12.4 GPU Workstation

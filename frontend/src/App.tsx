@@ -233,6 +233,7 @@ export default function App() {
   // Team Collaboration Auth, RBAC & Docker-Safe Browse Modal State (V3.5)
   const [authChecked, setAuthChecked] = useState<boolean>(false);
   const [authMode, setAuthMode] = useState<'off' | 'local' | 'proxy'>('off');
+  const [serverMode, setServerMode] = useState<string>('local');
   const [authInitialized, setAuthInitialized] = useState<boolean>(false);
   const [requiresLogin, setRequiresLogin] = useState<boolean>(false);
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
@@ -248,6 +249,8 @@ export default function App() {
   const [newProjectName, setNewProjectName] = useState<string>('');
   const [newProjectDesc, setNewProjectDesc] = useState<string>('');
   const [newProjectRootDir, setNewProjectRootDir] = useState<string>('');
+  const [newProjectFolderManual, setNewProjectFolderManual] = useState<boolean>(false);
+  const [newProjectVisibility, setNewProjectVisibility] = useState<'private' | 'team_editor' | 'team_viewer'>('private');
   const [creatingProject, setCreatingProject] = useState<boolean>(false);
   const [relocateProject, setRelocateProject] = useState<V3Project | null>(null);
   const [relocateRootDir, setRelocateRootDir] = useState<string>('');
@@ -898,11 +901,13 @@ export default function App() {
     try {
       const st = await api.authStatus();
       setAuthMode(st.auth_mode);
+      setServerMode(st.server_mode || 'local');
       setAuthInitialized(st.initialized);
       setRequiresLogin(st.requires_login);
       setCurrentUser(st.user);
     } catch {
       setAuthMode('off');
+      setServerMode('local');
       setRequiresLogin(false);
     } finally {
       setAuthChecked(true);
@@ -1235,7 +1240,7 @@ export default function App() {
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
               <span className="text-sm font-bold tracking-tight text-white">OcuCycle</span>
-              <span className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-cyan-300">v3.5</span>
+              <span className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-cyan-300">v4.1</span>
             </div>
             <div className="truncate text-[11px] font-medium text-slate-400">End-to-End CV Studio</div>
           </div>
@@ -1286,7 +1291,7 @@ export default function App() {
             </div>
             <div title={deviceNote} className="flex items-center gap-1.5 text-[11px] text-slate-400">
               <Cpu className="h-3.5 w-3.5 shrink-0 text-slate-500" />
-              <span className="truncate">SQLite WAL · Safe Root I/O</span>
+              <span className="truncate">{authMode !== 'off' ? 'Team RBAC · Safe Root I/O' : 'SQLite WAL · Safe Root I/O'}</span>
             </div>
           </div>
         </div>
@@ -1744,6 +1749,30 @@ export default function App() {
                                 </div>
                               </div>
                               <div className="flex shrink-0 items-center gap-1">
+                                {authMode !== 'off' && (
+                                  <span
+                                    title={
+                                      proj.visibility === 'team_editor'
+                                        ? 'Shared with team members (Editor access)'
+                                        : proj.visibility === 'team_viewer'
+                                        ? 'Shared with team members (Viewer access)'
+                                        : 'Private project — visible only to invited members & admins'
+                                    }
+                                    className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-semibold ring-1 ${
+                                      proj.visibility === 'team_editor'
+                                        ? 'bg-emerald-50 text-emerald-700 ring-emerald-200/80'
+                                        : proj.visibility === 'team_viewer'
+                                        ? 'bg-sky-50 text-sky-700 ring-sky-200/80'
+                                        : 'bg-slate-100 text-slate-600 ring-slate-200/80'
+                                    }`}
+                                  >
+                                    {proj.visibility === 'team_editor'
+                                      ? 'Team · Editor'
+                                      : proj.visibility === 'team_viewer'
+                                      ? 'Team · Viewer'
+                                      : 'Private'}
+                                  </span>
+                                )}
                                 {isActive && (
                                   <span className="inline-flex items-center gap-1 rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-semibold text-indigo-700 ring-1 ring-indigo-200/80">
                                     <span className="h-1.5 w-1.5 rounded-full bg-indigo-500" />
@@ -6759,11 +6788,22 @@ export default function App() {
         </aside>
       )}
 
-      {/* V3 Create Isolated Project Workspace Modal (Requires Local Project Root Folder) */}
-      {newProjectOpen && (
+      {/* V3 Create Isolated Project Workspace Modal (Docker/Team-Aware Folder Path + 1-Click Visibility) */}
+      {newProjectOpen && (() => {
+        const isServerWorkspaceMode = serverMode === 'docker' || serverMode === 'team' || authMode !== 'off';
+        const slugifyLocal = (raw: string) =>
+          raw
+            .trim()
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, '_')
+            .replace(/^_+|_+$/g, '');
+        return (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-xs"
-          onClick={() => setNewProjectOpen(false)}
+          onClick={() => {
+            setNewProjectOpen(false);
+            setNewProjectFolderManual(false);
+          }}
         >
           <div
             className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl"
@@ -6771,7 +6811,15 @@ export default function App() {
           >
             <h3 className="text-base font-bold text-slate-900">Create Isolated Project Workspace</h3>
             <p className="mt-1 text-xs text-slate-500">
-              Choose a local folder on disk to anchor this project. OcuCycle creates isolated <code className="font-mono">input/</code>, <code className="font-mono">output/</code>, and <code className="font-mono">artifacts/</code> directories inside it — every studio defaults inside this folder unless overridden via Browse.
+              {isServerWorkspaceMode ? (
+                <>
+                  Choose a folder inside the server&apos;s mounted workspace (<code className="font-mono">/app/data/output/projects/…</code>). OcuCycle creates isolated <code className="font-mono">input/</code>, <code className="font-mono">output/</code>, and <code className="font-mono">artifacts/</code> directories inside it.
+                </>
+              ) : (
+                <>
+                  Choose a local folder on disk to anchor this project. OcuCycle creates isolated <code className="font-mono">input/</code>, <code className="font-mono">output/</code>, and <code className="font-mono">artifacts/</code> directories inside it — every studio defaults inside this folder unless overridden via Browse.
+                </>
+              )}
             </p>
             <div className="mt-4 space-y-3">
               <div>
@@ -6779,24 +6827,47 @@ export default function App() {
                 <input
                   type="text"
                   value={newProjectName}
-                  onChange={(e) => setNewProjectName(e.target.value)}
+                  onChange={(e) => {
+                    const nextName = e.target.value;
+                    setNewProjectName(nextName);
+                    if (isServerWorkspaceMode && !newProjectFolderManual) {
+                      const slug = slugifyLocal(nextName);
+                      setNewProjectRootDir(slug ? `/app/data/output/projects/${slug}` : '');
+                    }
+                  }}
                   placeholder="e.g. Factory Defect Inspection v2"
                   className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-900"
                 />
               </div>
               <div>
-                <label className="mb-1 block text-xs font-medium text-slate-700">Local Project Folder <span className="text-rose-500">*</span></label>
+                <label className="mb-1 block text-xs font-medium text-slate-700">
+                  {isServerWorkspaceMode ? 'Server Workspace Folder' : 'Local Project Folder'}{' '}
+                  <span className="text-rose-500">*</span>
+                </label>
                 <FolderPickerInput
                   value={newProjectRootDir}
-                  onChange={setNewProjectRootDir}
-                  placeholder="Click Browse to select a local folder for this project"
-                  title="Select Local Root Folder for Project"
+                  onChange={(val) => {
+                    setNewProjectFolderManual(true);
+                    setNewProjectRootDir(val);
+                  }}
+                  placeholder={
+                    isServerWorkspaceMode
+                      ? '/app/data/output/projects/my_project (or click Browse)'
+                      : 'Click Browse to select a local folder for this project'
+                  }
+                  title={isServerWorkspaceMode ? 'Select Server Workspace Folder' : 'Select Local Root Folder for Project'}
                 />
-                {!newProjectRootDir.trim() && (
+                {!newProjectRootDir.trim() ? (
                   <p className="mt-1 text-[11px] text-amber-700">
-                    Required: select or enter a local directory path before creating the project.
+                    {isServerWorkspaceMode
+                      ? 'Type a Project Name to auto-fill /app/data/output/projects/<name>, or click Browse.'
+                      : 'Required: select or enter a local directory path before creating the project.'}
                   </p>
-                )}
+                ) : isServerWorkspaceMode ? (
+                  <p className="mt-1 text-[11px] text-slate-500">
+                    Stored on the Team/Docker server&apos;s mounted volume. Run OcuCycle natively from source for local Finder folder access.
+                  </p>
+                ) : null}
               </div>
               <div>
                 <label className="mb-1 block text-xs font-medium text-slate-700">Description (optional)</label>
@@ -6808,11 +6879,59 @@ export default function App() {
                   className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-900"
                 />
               </div>
+              {authMode !== 'off' && (
+                <div>
+                  <label className="mb-1.5 block text-xs font-medium text-slate-700">Team Visibility</label>
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                    {(
+                      [
+                        {
+                          id: 'private' as const,
+                          title: 'Private',
+                          desc: 'Only you & invited members',
+                        },
+                        {
+                          id: 'team_editor' as const,
+                          title: 'Shared (Editor)',
+                          desc: 'All team members can edit',
+                        },
+                        {
+                          id: 'team_viewer' as const,
+                          title: 'Shared (Viewer)',
+                          desc: 'All team members read-only',
+                        },
+                      ] as const
+                    ).map((opt) => {
+                      const active = newProjectVisibility === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => setNewProjectVisibility(opt.id)}
+                          className={`rounded-xl border px-3 py-2 text-left transition ${
+                            active
+                              ? 'border-indigo-500 bg-indigo-50/70 ring-1 ring-indigo-400/50'
+                              : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50'
+                          }`}
+                        >
+                          <div className={`text-xs font-semibold ${active ? 'text-indigo-800' : 'text-slate-800'}`}>
+                            {opt.title}
+                          </div>
+                          <div className="mt-0.5 text-[10.5px] leading-snug text-slate-500">{opt.desc}</div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </div>
             <div className="mt-5 flex justify-end gap-2">
               <button
                 type="button"
-                onClick={() => setNewProjectOpen(false)}
+                onClick={() => {
+                  setNewProjectOpen(false);
+                  setNewProjectFolderManual(false);
+                }}
                 className="rounded-lg border border-slate-200 px-3.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
               >
                 Cancel
@@ -6827,12 +6946,15 @@ export default function App() {
                       name: newProjectName.trim(),
                       description: newProjectDesc.trim(),
                       root_dir: newProjectRootDir.trim(),
+                      visibility: authMode !== 'off' ? newProjectVisibility : 'private',
                     });
                     const pr = await api.v3Projects();
                     setProjects(pr.items);
                     setNewProjectName('');
                     setNewProjectDesc('');
                     setNewProjectRootDir('');
+                    setNewProjectFolderManual(false);
+                    setNewProjectVisibility('private');
                     setNewProjectOpen(false);
                     switchProject(res.project.id, 'dashboard');
                     setOverviewProjectOpened(true);
@@ -6849,7 +6971,8 @@ export default function App() {
             </div>
           </div>
         </div>
-      )}
+        );
+      })()}
 
       {/* Change Project Root Folder Modal (Switch Only / Move Everything / Keep Copy & Switch) */}
       {relocateProject && (

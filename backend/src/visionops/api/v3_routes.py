@@ -28,6 +28,7 @@ class ProjectCreatePayload(BaseModel):
     slug: str | None = Field(default=None, max_length=64)
     description: str = Field(default="", max_length=500)
     root_dir: str | None = Field(default=None, max_length=1024)
+    visibility: Literal["private", "team_viewer", "team_editor"] = "private"
     settings: dict = Field(default_factory=dict)
 
 
@@ -151,6 +152,10 @@ def create_v3_router(
         for p in items:
             pid = str(p["id"])
             p["jobs_count"] = job_counts.get(pid, 0)
+            p["visibility"] = str(
+                (p.get("settings") or {}).get("visibility")
+                or ("team_viewer" if p.get("is_default") else "private")
+            )
             # Count local inference runs scoped strictly to this project
             runs_file = (
                 cfg.state_dir.resolve() / "inference_runs.json"
@@ -180,26 +185,44 @@ def create_v3_router(
 
     @router.post("/api/v1/v3/projects", status_code=201)
     def create_project(req: ProjectCreatePayload) -> dict:
+        merged_settings = {**(req.settings or {}), "visibility": req.visibility}
         try:
             proj = catalog.create_project(
                 req.name,
                 slug=req.slug,
                 description=req.description,
                 root_dir=req.root_dir,
-                settings=req.settings,
+                settings=merged_settings,
             )
         except ValueError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
         cur_user = get_current_user()
+        shared_with_count = 0
         if auth_store is not None and cur_user is not None:
+            actor = str(cur_user.get("email") or cur_user.get("username") or "system")
             auth_store.set_project_member(
                 project_id=str(proj["id"]),
                 user_id=str(cur_user["id"]),
                 role="admin",
-                added_by=str(cur_user.get("email") or cur_user.get("username") or "system"),
+                added_by=actor,
             )
             proj["my_role"] = "admin"
-        return {"project": proj}
+            if auth_store.auth_mode != "off" and req.visibility in {"team_viewer", "team_editor"}:
+                shared_role = "editor" if req.visibility == "team_editor" else "viewer"
+                for u in auth_store.list_users():
+                    if not u.get("is_active"):
+                        continue
+                    if str(u["id"]) == str(cur_user["id"]) or u.get("global_role") == "admin":
+                        continue
+                    auth_store.set_project_member(
+                        project_id=str(proj["id"]),
+                        user_id=str(u["id"]),
+                        role=shared_role,
+                        added_by=actor,
+                    )
+                    shared_with_count += 1
+        proj["visibility"] = req.visibility
+        return {"project": proj, "shared_with_count": shared_with_count}
 
     @router.get("/api/v1/v3/projects/{project_id}")
     def get_project(project_id: str) -> dict:

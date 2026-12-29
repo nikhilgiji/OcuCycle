@@ -206,3 +206,84 @@ def test_proxy_sso_auth_and_docker_safe_browse_fs(tmp_path: Path) -> None:
     # Path traversal attempt blocked with 403
     bad = client.get("/api/v1/system/browse-fs?root=output&rel=../../etc", headers=sso_h)
     assert bad.status_code == 403
+
+
+def test_project_visibility_private_vs_team_shared(tmp_path: Path) -> None:
+    boot_tok = "ocu_boot_visibility_test_secret_2026"
+    cfg = _make_settings(tmp_path, auth_mode="local", server_mode="team", bootstrap_token=boot_tok)
+    app = create_app(cfg)
+    admin = TestClient(app)
+    member = TestClient(app)
+
+    # Bootstrap admin & create one team member
+    r_boot = admin.post(
+        "/api/v1/auth/bootstrap",
+        json={
+            "username": "lead",
+            "email": "lead@ocucycle.ai",
+            "password": "Lead!Password2026",
+            "bootstrap_token": boot_tok,
+        },
+    )
+    assert r_boot.status_code == 201
+    admin_h = {"Authorization": f"Bearer {r_boot.json()['token']}"}
+
+    r_u = admin.post(
+        "/api/v1/auth/users",
+        headers=admin_h,
+        json={
+            "username": "teammate",
+            "email": "teammate@ocucycle.ai",
+            "password": "Team!Password2026",
+            "global_role": "member",
+        },
+    )
+    assert r_u.status_code == 201
+    m_tok = member.post("/api/v1/auth/login", json={"identifier": "teammate", "password": "Team!Password2026"}).json()["token"]
+    member_h = {"Authorization": f"Bearer {m_tok}"}
+
+    # 1. Private project -> hidden from teammate (404 + absent from project list)
+    r_priv = admin.post(
+        "/api/v1/v3/projects",
+        headers=admin_h,
+        json={"name": "Private Lab", "root_dir": str(tmp_path / "p_priv"), "visibility": "private"},
+    )
+    assert r_priv.status_code == 201
+    assert r_priv.json()["shared_with_count"] == 0
+    priv_id = r_priv.json()["project"]["id"]
+    assert member.get(f"/api/v1/v3/projects/{priv_id}", headers=member_h).status_code == 404
+
+    # 2. Shared (Viewer) -> immediately visible read-only to teammate
+    r_view = admin.post(
+        "/api/v1/v3/projects",
+        headers=admin_h,
+        json={"name": "Shared Readonly", "root_dir": str(tmp_path / "p_view"), "visibility": "team_viewer"},
+    )
+    assert r_view.status_code == 201
+    assert r_view.json()["shared_with_count"] == 1
+    view_id = r_view.json()["project"]["id"]
+    assert member.get(f"/api/v1/v3/projects/{view_id}", headers=member_h).status_code == 200
+    assert member.post(
+        "/api/v1/videos/uploads?filename=blocked.mp4",
+        headers={**member_h, "X-OcuCycle-Project": view_id},
+        content=b"abc",
+    ).status_code == 403
+
+    # 3. Shared (Editor) -> immediately visible with write access to teammate
+    r_edit = admin.post(
+        "/api/v1/v3/projects",
+        headers=admin_h,
+        json={"name": "Shared Team", "root_dir": str(tmp_path / "p_edit"), "visibility": "team_editor"},
+    )
+    assert r_edit.status_code == 201
+    assert r_edit.json()["shared_with_count"] == 1
+    edit_id = r_edit.json()["project"]["id"]
+    listed = {p["id"]: p for p in member.get("/api/v1/v3/projects", headers=member_h).json()["items"]}
+    assert priv_id not in listed
+    assert listed[view_id]["visibility"] == "team_viewer" and listed[view_id]["my_role"] == "viewer"
+    assert listed[edit_id]["visibility"] == "team_editor" and listed[edit_id]["my_role"] == "editor"
+    assert member.post(
+        "/api/v1/videos/uploads?filename=collab.mp4",
+        headers={**member_h, "X-OcuCycle-Project": edit_id},
+        content=b"collab-bytes",
+    ).status_code == 201
