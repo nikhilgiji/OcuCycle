@@ -81,7 +81,7 @@ jobs:
       - name: Bandit SAST (Fail on High Severity / High Confidence Findings)
         run: |
           python -m pip install --upgrade pip bandit
-          bandit -r backend/src plugins scripts -ll -ii --exclude backend/tests
+          bandit -r backend/src plugins scripts -lll -iii --exclude backend/tests
 
       - name: Trivy Filesystem Dependency SCA Gate (uv.lock + package-lock.json)
         uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # v0.35.0
