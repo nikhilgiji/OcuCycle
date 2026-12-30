@@ -134,6 +134,8 @@ def build_smart_split(
     t0 = time.perf_counter()
     if not samples:
         raise ValueError("At least one sample is required to build a smart split.")
+    if len(samples) > 500_000:
+        raise ValueError(f"samples count ({len(samples)}) exceeds maximum (500,000).")
 
     n_total = len(samples)
 
@@ -390,6 +392,8 @@ def compute_long_tail_sampling_weights(
     t0 = time.perf_counter()
     if not samples:
         raise ValueError("At least one sample is required to compute long-tail sampling weights.")
+    if len(samples) > 500_000:
+        raise ValueError(f"samples count ({len(samples)}) exceeds maximum (500,000).")
 
     strat = strategy.strip().lower()
     if strat not in {"effective_number", "temperature", "inverse_freq", "sqrt_inverse"}:
@@ -557,7 +561,11 @@ class GoldenSliceStore:
         clean = re.sub(r"[^a-zA-Z0-9_.-]+", "_", name.strip()).strip("_")
         if not clean:
             raise ValueError("Golden slice name must not be empty.")
+        if sample_ids is not None and len(sample_ids) > 50_000:
+            raise ValueError(f"Golden slice sample_ids ({len(sample_ids)}) exceeds maximum (50,000).")
         data = self._load(project_id)
+        if clean not in data and len(data) >= 200:
+            raise ValueError("Maximum number of golden slices per project (200) reached.")
         now = _utcnow_iso()
         existing = data.get(clean)
         record = {

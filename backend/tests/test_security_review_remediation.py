@@ -815,3 +815,339 @@ def test_r04_trivy_pins_dockerfile_hygiene_and_xxe_url_guards(tmp_path: Path) ->
     # 4. Model downloader rejects non-HTTP(S) / file:// URLs (Bandit B310)
     assert _download_file("file:///etc/passwd", tmp_path / "stolen.bin") == "failed"
     assert not (tmp_path / "stolen.bin").exists()
+
+
+# =============================================================================
+# N01 — Linear-Time OCR Regex Engine (ReDoS Immunity & Input Bounds)
+# =============================================================================
+def test_n01_ocr_linear_time_regex_blocks_redos_and_bounds_inputs(tmp_path: Path) -> None:
+    import time
+
+    from visionops.core.ocr.pipeline import evaluate_ocr, validate_ocr_text
+    from visionops.core.ocr.safe_regex import SafeRegexError, compile_safe_regex
+
+    cfg = _make_cfg(tmp_path / "n01")
+    client = TestClient(create_app(cfg))
+
+    # 1. Classic catastrophic backtracking ReDoS payloads MUST terminate in milliseconds
+    adversarial_patterns = [
+        r"(a+)+b",
+        r"([a-zA-Z]+)*b",
+        r"(a|aa)+b",
+        r"(a*)*c",
+        r"(a*|b*|c*)*d",
+        r"(a{1,20}){1,10}b",
+    ]
+    evil_text = "a" * 80 + "!"
+
+    for pat in adversarial_patterns:
+        t0 = time.perf_counter()
+        res = validate_ocr_text(evil_text, validator="regex", pattern=pat, auto_repair_confusables=True)
+        elapsed = time.perf_counter() - t0
+        assert res["valid"] is False
+        assert elapsed < 0.25, f"Regex {pat!r} took {elapsed:.3f}s (expected linear-time < 0.25s)"
+
+        t1 = time.perf_counter()
+        resp = client.post(
+            "/api/v1/v3/blueprint/ocr/validate",
+            json={"text": evil_text, "validator": "regex", "pattern": pat},
+        )
+        assert resp.status_code == 200, resp.text
+        assert resp.json()["valid"] is False
+        assert (time.perf_counter() - t1) < 0.5
+
+    # Also verify /ocr/evaluate runs linear-time across a batch with an evil backtracking pattern
+    t_eval = time.perf_counter()
+    r_eval = client.post(
+        "/api/v1/v3/blueprint/ocr/evaluate",
+        json={
+            "samples": [{"gt_text": "ab", "pred_text": evil_text} for _ in range(25)],
+            "validator": "regex",
+            "pattern": r"(a+)+b",
+        },
+    )
+    assert r_eval.status_code == 200, r_eval.text
+    assert r_eval.json()["summary"]["checksum_pass_rate"] == 0.0
+    assert (time.perf_counter() - t_eval) < 0.5
+
+    # 2. Non-regular backtracking constructs and NFA state blowups are explicitly rejected (422)
+    rejected_patterns = [
+        r"(a)\1",          # backreference
+        r"(?=a)a",         # positive lookahead
+        r"(?!b)a",         # negative lookahead
+        r"(?<=a)b",        # lookbehind
+        r"(?i)abc",        # inline flags
+        r"((a{64}){64})",  # nested repeat NFA state blowup (> 512 states)
+        r"a{65}",          # quantifier > MAX_REGEX_QUANTIFIER (64)
+        "a" * 257,         # pattern > MAX_REGEX_PATTERN_LEN (256)
+    ]
+    for bad_pat in rejected_patterns:
+        with pytest.raises(SafeRegexError):
+            compile_safe_regex(bad_pat)
+        r_bad = client.post(
+            "/api/v1/v3/blueprint/ocr/validate",
+            json={"text": "aaa", "validator": "regex", "pattern": bad_pat},
+        )
+        assert r_bad.status_code == 422, f"Expected 422 for {bad_pat!r}, got {r_bad.status_code}"
+
+    # 3. Text length, batch size, and lexicon bounds rejected with 422
+    assert client.post(
+        "/api/v1/v3/blueprint/ocr/validate",
+        json={"text": "A" * 2049, "validator": "regex", "pattern": r"A+"},
+    ).status_code == 422
+    assert client.post(
+        "/api/v1/v3/blueprint/ocr/validate",
+        json={"text": "INV", "validator": "lexicon", "lexicon": [f"W{i}" for i in range(501)]},
+    ).status_code == 422
+    assert client.post(
+        "/api/v1/v3/blueprint/ocr/evaluate",
+        json={"samples": [{"gt_text": "a", "pred_text": "a"} for _ in range(2001)]},
+    ).status_code == 422
+    with pytest.raises(ValueError):
+        evaluate_ocr([{"gt_text": "x" * 2049, "pred_text": "x"}])
+
+    # 4. Legitimate OCR regexes & confusable digit auto-repair work accurately
+    r_ok = client.post(
+        "/api/v1/v3/blueprint/ocr/validate",
+        json={"text": "AB-9O5I", "validator": "regex", "pattern": r"^[A-Z]{2}-[0-9]{4}$"},
+    )
+    assert r_ok.status_code == 200
+    body_ok = r_ok.json()
+    assert body_ok["valid"] is True and body_ok["validated_text"] == "AB-9051" and body_ok["was_repaired"] is True
+    assert validate_ocr_text("INV-202601", validator="regex", pattern=r"(?:INV|PO)-\d{4,8}")["valid"] is True
+    assert validate_ocr_text("HELLO", validator="regex", pattern=r"[^0-9]+")["valid"] is True
+    assert validate_ocr_text("H3LLO", validator="regex", pattern=r"[^0-9]+")["valid"] is False
+
+
+# =============================================================================
+# N02 — Synthetic OCR Pre-Allocation Caps, Quota Reservations & Concurrency
+# =============================================================================
+def test_n02_ocr_synth_rejects_oversized_allocations_before_image_new_and_enforces_quota(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from PIL import Image
+
+    from visionops.core.ocr.pipeline import generate_synthetic_ocr_crops
+    from visionops.storage.quota import StorageQuotaExceededError
+
+    cfg = _make_cfg(tmp_path / "n02", max_project_storage_bytes=4 * 1024 * 1024, max_concurrent_inference=1)
+    app = create_app(cfg)
+    client = TestClient(app)
+
+    # Spy on PIL.Image.new to guarantee oversized requests NEVER reach native image allocation
+    orig_image_new = Image.new
+    alloc_calls: list[tuple[str, tuple[int, int]]] = []
+
+    def _spy_image_new(mode: str, size: tuple[int, int], *args, **kwargs):
+        alloc_calls.append((mode, size))
+        return orig_image_new(mode, size, *args, **kwargs)
+
+    monkeypatch.setattr(Image, "new", _spy_image_new)
+
+    oversized_api_payloads = [
+        {"texts": ["VIN"], "width": 100_000, "height": 100_000},            # arbitrary huge dims
+        {"texts": ["VIN"], "width": 4096, "height": 4096},                  # exceeds 4 MP single-crop pixel cap
+        {"texts": ["X"] * 20, "width": 2048, "height": 2048},               # exceeds 64 MP aggregate batch cap
+        {"texts": ["X"] * 501, "width": 64, "height": 32},                  # exceeds 500 batch count cap
+        {"texts": ["A" * 600], "width": 128, "height": 64},                 # exceeds 512 char text cap
+        {"texts": ["VIN"], "width": 8, "height": 8},                        # below min dim 16
+        {"texts": ["VIN"], "width": 128, "height": 64, "max_angle_deg": 90} # angle > 45 deg
+    ]
+    for payload in oversized_api_payloads:
+        r = client.post("/api/v1/v3/blueprint/ocr/synthetic-crops", json=payload)
+        assert r.status_code == 422, f"Expected 422 for {payload}, got {r.status_code}: {r.text}"
+    assert alloc_calls == [], f"PIL.Image.new was invoked on rejected API payloads: {alloc_calls}"
+
+    # Direct Python engine calls also reject BEFORE Image.new is invoked
+    for kwargs in (
+        {"width": 100_000, "height": 100_000},
+        {"width": 4096, "height": 4096},
+        {"width": 8, "height": 32},
+    ):
+        with pytest.raises(ValueError):
+            generate_synthetic_ocr_crops(["TEST"], tmp_path / "direct_bad", **kwargs)
+    with pytest.raises(ValueError):
+        generate_synthetic_ocr_crops(["A"] * 20, tmp_path / "direct_batch", width=2048, height=2048)
+    assert alloc_calls == [], f"PIL.Image.new was invoked on rejected direct calls: {alloc_calls}"
+
+    # Hard disk quota reservation (preflight 413) & mid-batch byte cap cleanup
+    cfg_tight = _make_cfg(tmp_path / "n02_quota", max_project_storage_bytes=4096)
+    client_tight = TestClient(create_app(cfg_tight))
+    r_q = client_tight.post(
+        "/api/v1/v3/blueprint/ocr/synthetic-crops",
+        json={"texts": ["1HGCM82633A004352"] * 20, "output_relative_dir": "over_quota", "width": 320, "height": 80},
+    )
+    assert r_q.status_code == 413, r_q.text
+    assert alloc_calls == []
+    assert not (cfg_tight.output_root / "over_quota").exists()
+
+    # Mid-batch hard byte ceiling cleans up partial writes atomically
+    partial_dir = tmp_path / "partial_cleanup"
+    with pytest.raises(StorageQuotaExceededError):
+        generate_synthetic_ocr_crops(
+            ["SAMPLE_01", "SAMPLE_02", "SAMPLE_03", "SAMPLE_04", "SAMPLE_05"],
+            partial_dir,
+            width=320,
+            height=80,
+            max_total_bytes=1024,
+        )
+    assert list(partial_dir.glob("synth_ocr_*.jpg")) == []
+    assert not (partial_dir / "ocr_synth_manifest.json").exists()
+
+    # Concurrency guard returns 429 when semaphore slot is saturated
+    alloc_calls.clear()
+    app.state.inference_semaphore.acquire()
+    try:
+        r_busy = client.post(
+            "/api/v1/v3/blueprint/ocr/synthetic-crops",
+            json={"texts": ["HELLO"], "width": 128, "height": 48},
+        )
+        assert r_busy.status_code == 429
+        assert alloc_calls == []
+    finally:
+        app.state.inference_semaphore.release()
+
+
+# =============================================================================
+# N02 (Sibling Blueprint Endpoints) — Derived Allocations, Manifest Safety & CPU Caps
+# =============================================================================
+def test_n02_blueprint_endpoints_derived_allocations_path_safety_and_cpu_caps(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import cv2
+    import numpy as np
+    from PIL import Image
+
+    from visionops.core.conversion.onnx_export import quantize_onnx_static_mixed_precision
+    from visionops.core.curation.sft_rlhf import audit_vlm_json_and_counts
+    from visionops.core.image.tiling_augment import stitch_tiles_from_dir, stitch_tiles_weighted
+
+    cfg = _make_cfg(tmp_path / "n02_siblings")
+    client = TestClient(create_app(cfg))
+
+    # Prepare a tiny 32x32 image inside output root
+    tiny_img = cfg.output_root / "tiny.png"
+    Image.new("RGB", (32, 32), color=(200, 200, 200)).save(tiny_img)
+
+    # 1. OCR deskew rejects giant derived perspective quad BEFORE cv2.warpPerspective
+    warp_calls: list[tuple[int, int]] = []
+    orig_warp = cv2.warpPerspective
+
+    def _spy_warp(src, M, dsize, *args, **kwargs):
+        warp_calls.append(dsize)
+        return orig_warp(src, M, dsize, *args, **kwargs)
+
+    monkeypatch.setattr(cv2, "warpPerspective", _spy_warp)
+    r_quad = client.post(
+        "/api/v1/v3/blueprint/ocr/deskew",
+        json={
+            "image_relative_path": "tiny.png",
+            "quad": [[0, 0], [50000, 0], [50000, 50000], [0, 50000]],
+            "output_relative_path": "ocr_out/bad.png",
+        },
+    )
+    assert r_quad.status_code == 400
+    assert warp_calls == []
+
+    # 2. Feather stitch rejects crafted oversized tiles_manifest.json AND path traversal filenames
+    bad_tiles_dir = cfg.output_root / "bad_tiles"
+    bad_tiles_dir.mkdir(parents=True, exist_ok=True)
+    (bad_tiles_dir / "tiles_manifest.json").write_text(
+        json.dumps({"orig_width": 100_000, "orig_height": 100_000, "overlap": 16, "tiles": [{"filename": "t.png", "x": 0, "y": 0}]}),
+        encoding="utf-8",
+    )
+    assert client.post(
+        "/api/v1/v3/blueprint/image/stitch-weighted",
+        json={"tiles_relative_dir": "bad_tiles", "output_relative_path": "stitched/out.png"},
+    ).status_code == 400
+    with pytest.raises(ValueError, match="safe bounds|allocation budget"):
+        stitch_tiles_from_dir(bad_tiles_dir, tmp_path / "out_plain.png")
+
+    trav_tiles_dir = cfg.output_root / "trav_tiles"
+    trav_tiles_dir.mkdir(parents=True, exist_ok=True)
+    (trav_tiles_dir / "tiles_manifest.json").write_text(
+        json.dumps({"orig_width": 64, "orig_height": 64, "overlap": 8, "tiles": [{"filename": "../tiny.png", "x": 0, "y": 0}]}),
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="Unsafe tile filename"):
+        stitch_tiles_weighted(trav_tiles_dir, tmp_path / "out_trav.png")
+    with pytest.raises(ValueError, match="Unsafe tile filename"):
+        stitch_tiles_from_dir(trav_tiles_dir, tmp_path / "out_trav2.png")
+
+    # 3. Box augment rejects oversized mosaic canvas_size & out-of-range angle before Image.new
+    assert client.post(
+        "/api/v1/v3/blueprint/image/box-augment",
+        json={"mode": "mosaic_4", "canvas_size": 50_000, "items": []},
+    ).status_code == 422
+    assert client.post(
+        "/api/v1/v3/blueprint/image/box-augment",
+        json={"mode": "obb_rotate", "image_relative_path": "tiny.png", "angle_deg": 999.0},
+    ).status_code == 422
+
+    # 4. Mask postprocess rejects giant morphology kernel / sigma
+    assert client.post(
+        "/api/v1/v3/blueprint/segmentation/postprocess-mask",
+        json={"mask": [[1, 0], [0, 1]], "open_kernel": 5001},
+    ).status_code == 422
+    assert client.post(
+        "/api/v1/v3/blueprint/segmentation/postprocess-mask",
+        json={"mask": [[1, 0], [0, 1]], "smooth_sigma": 200.0},
+    ).status_code == 422
+
+    # 5. Calibration rejects unbounded n_bins & non-finite logits
+    assert client.post(
+        "/api/v1/v3/blueprint/calibration/temperature-scale",
+        json={"logits": [[1.0, 2.0]], "labels": [0], "n_bins": 1_000_000},
+    ).status_code == 422
+
+    # 6. VLM audit handles deeply nested schemas safely without RecursionError & PTQ caps embedding dim
+    deep_schema: dict = {"type": "object"}
+    deep_val: dict = {}
+    s_cur, v_cur = deep_schema, deep_val
+    for _ in range(45):
+        s_cur["properties"] = {"x": {"type": "object"}}
+        v_cur["x"] = {}
+        s_cur = s_cur["properties"]["x"]
+        v_cur = v_cur["x"]
+    audit_res = audit_vlm_json_and_counts([{"sample_id": "deep", "vlm_output": deep_val}], json_schema=deep_schema)
+    assert audit_res["passed"] is False
+    assert any("nesting depth" in err for err in audit_res["violations"][0]["errors"])
+
+    assert client.post(
+        "/api/v1/v3/blueprint/vlm/export-ptq-calibration",
+        json={"samples": [{"sample_id": "s1", "embedding": [0.1] * 5000}], "target_size": 1},
+    ).status_code == 400
+
+    # 7. 3D Hungarian tracker rejects frames exceeding O(n^3) per-frame cuboid cap
+    huge_frame = {
+        "frame_id": 0,
+        "cuboids": [{"label": "car", "center": [float(i), 0.0, 0.0], "size": [4, 2, 1.5], "yaw": 0.0} for i in range(300)],
+    }
+    assert client.post(
+        "/api/v1/v3/blueprint/spatial3d/track-audit",
+        json={"frames": [huge_frame]},
+    ).status_code == 422
+
+    # 8. ONNX static mixed PTQ rejects model with giant static input shape BEFORE allocating calibration tensor
+    import onnx
+    from onnx import TensorProto, helper, numpy_helper
+
+    w = numpy_helper.from_array(np.ones((1, 1, 1, 1), dtype=np.float32), name="w")
+    node = helper.make_node("Conv", ["input", "w"], ["output"], name="c1")
+    graph = helper.make_graph(
+        [node],
+        "giant_input_test",
+        [helper.make_tensor_value_info("input", TensorProto.FLOAT, [1, 1, 8192, 8192])],
+        [helper.make_tensor_value_info("output", TensorProto.FLOAT, [1, 1, 8192, 8192])],
+        initializer=[w],
+    )
+    proto = helper.make_model(graph, opset_imports=[helper.make_opsetid("", 17)])
+    proto.ir_version = 9
+    giant_onnx = cfg.output_root / "giant_shape.onnx"
+    onnx.save(proto, str(giant_onnx))
+    with pytest.raises(ValueError, match="safe calibration allocation budget"):
+        quantize_onnx_static_mixed_precision(str(giant_onnx), str(tmp_path / "out_q.onnx"))
+    assert client.post(
+        "/api/v1/v3/blueprint/conversion/static-mixed-ptq",
+        json={"onnx_relative_path": "giant_shape.onnx", "output_relative_path": "q/out.onnx"},
+    ).status_code == 400

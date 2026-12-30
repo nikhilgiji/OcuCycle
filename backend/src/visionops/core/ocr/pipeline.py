@@ -7,6 +7,7 @@ Pure Apache-2.0 / MIT / BSD using OpenCV, Pillow, and NumPy — zero external AP
 
 from __future__ import annotations
 
+import io
 import json
 import math
 import random
@@ -19,6 +20,33 @@ from typing import Any
 import cv2
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps
+
+from visionops.core.ocr.safe_regex import (
+    MAX_REGEX_PATTERN_LEN,
+    MAX_REGEX_TEXT_LEN,
+    SafeLinearRegex,
+    SafeRegexError,
+    compile_safe_regex,
+)
+from visionops.storage.quota import StorageQuotaExceededError
+
+# Hard resource budgets protecting CPU, RAM & disk against adversarial inputs (N01 / N02)
+MAX_OCR_TEXT_LEN = MAX_REGEX_TEXT_LEN  # 2048 chars
+MAX_OCR_LEXICON_SIZE = 500
+MAX_OCR_LEXICON_ITEM_LEN = 256
+MAX_OCR_EDIT_DISTANCE = 32
+MAX_OCR_EVAL_SAMPLES = 50_000
+MAX_DERIVED_OCR_SIDE = 8192
+MAX_DERIVED_OCR_PIXELS = 33_554_432  # 32 MP hard cap on warpPerspective / warpAffine output
+MAX_OCR_PAD_PX = 256
+
+MIN_SYNTH_DIM = 16
+MAX_SYNTH_DIM = 4096
+MAX_SYNTH_SINGLE_PIXELS = 4_194_304  # 4 MP max per synthetic crop
+MAX_SYNTH_BATCH_COUNT = 500
+MAX_SYNTH_TEXT_LEN = 512
+MAX_SYNTH_BATCH_PIXELS = 64_000_000  # 64 MP aggregate pixel budget per batch
+MAX_SYNTH_ANGLE_DEG = 45.0
 
 # ISO 3779 VIN transliteration & weights
 _VIN_TRANS: dict[str, int] = {
@@ -81,30 +109,55 @@ def crop_and_deskew_roi(
     and normalize contrast via CLAHE so small OCR/VLM readers receive crisp activations.
     """
     t0 = time.perf_counter()
+    if not isinstance(pad_px, int) or pad_px < 0 or pad_px > MAX_OCR_PAD_PX:
+        raise ValueError(f"pad_px must be between 0 and {MAX_OCR_PAD_PX} (got {pad_px!r}).")
+
     with Image.open(image_path) as raw_im:
         rgb = np.asarray(ImageOps.exif_transpose(raw_im).convert("RGB"))
     h, w = rgb.shape[:2]
+    if w <= 0 or h <= 0 or w > MAX_DERIVED_OCR_SIDE or h > MAX_DERIVED_OCR_SIDE or (w * h) > MAX_DERIVED_OCR_PIXELS:
+        raise ValueError(
+            f"Source image dimensions ({w}x{h}) exceed OCR crop budget "
+            f"(max side {MAX_DERIVED_OCR_SIDE}, max pixels {MAX_DERIVED_OCR_PIXELS})."
+        )
     rectification_mode = "full_frame"
     estimated_skew_deg = 0.0
 
-    if quad is not None and len(quad) == 4:
-        pts = _order_quad_points(np.asarray(quad, dtype=np.float32))
+    if quad is not None:
+        if len(quad) != 4 or any(len(p) != 2 for p in quad):
+            raise ValueError("quad must contain exactly 4 [x, y] corner points.")
+        pts_raw = np.asarray(quad, dtype=np.float32)
+        if not np.all(np.isfinite(pts_raw)):
+            raise ValueError("quad coordinates must be finite numbers.")
+        pts = _order_quad_points(pts_raw)
         w_top = float(np.linalg.norm(pts[1] - pts[0]))
         w_bot = float(np.linalg.norm(pts[2] - pts[3]))
         h_right = float(np.linalg.norm(pts[2] - pts[1]))
         h_left = float(np.linalg.norm(pts[3] - pts[0]))
         dst_w = max(8, int(round(max(w_top, w_bot))))
         dst_h = max(8, int(round(max(h_left, h_right))))
+        if dst_w > MAX_DERIVED_OCR_SIDE or dst_h > MAX_DERIVED_OCR_SIDE or (dst_w * dst_h) > MAX_DERIVED_OCR_PIXELS:
+            raise ValueError(
+                f"Derived perspective quad dimensions ({dst_w}x{dst_h}) exceed safe allocation budget "
+                f"(max side {MAX_DERIVED_OCR_SIDE}, max pixels {MAX_DERIVED_OCR_PIXELS})."
+            )
         dst = np.array([[0, 0], [dst_w - 1, 0], [dst_w - 1, dst_h - 1], [0, dst_h - 1]], dtype=np.float32)
         H_mat = cv2.getPerspectiveTransform(pts, dst)
         crop = cv2.warpPerspective(rgb, H_mat, (dst_w, dst_h), flags=cv2.INTER_CUBIC, borderValue=(255, 255, 255))
         rectification_mode = "perspective_4pt"
     else:
-        if bbox is not None and len(bbox) == 4:
-            x1 = max(0, int(math.floor(float(bbox[0]))) - int(pad_px))
-            y1 = max(0, int(math.floor(float(bbox[1]))) - int(pad_px))
-            x2 = min(w, int(math.ceil(float(bbox[2]))) + int(pad_px))
-            y2 = min(h, int(math.ceil(float(bbox[3]))) + int(pad_px))
+        if bbox is not None:
+            if len(bbox) != 4:
+                raise ValueError("bbox must contain exactly 4 coordinates [x1, y1, x2, y2].")
+            vals = [float(v) for v in bbox]
+            if not all(math.isfinite(v) for v in vals):
+                raise ValueError("bbox coordinates must be finite numbers.")
+            if vals[2] <= vals[0] or vals[3] <= vals[1]:
+                raise ValueError("bbox must satisfy x2 > x1 and y2 > y1.")
+            x1 = max(0, int(math.floor(vals[0])) - int(pad_px))
+            y1 = max(0, int(math.floor(vals[1])) - int(pad_px))
+            x2 = min(w, int(math.ceil(vals[2])) + int(pad_px))
+            y2 = min(h, int(math.ceil(vals[3])) + int(pad_px))
             crop = rgb[y1:max(y1 + 2, y2), x1:max(x1 + 2, x2)].copy()
             rectification_mode = "bbox_crop"
         else:
@@ -119,6 +172,11 @@ def crop_and_deskew_roi(
                 cos_a, sin_a = abs(float(M[0, 0])), abs(float(M[0, 1]))
                 nw = int(math.ceil(ch * sin_a + cw * cos_a))
                 nh = int(math.ceil(ch * cos_a + cw * sin_a))
+                if nw > MAX_DERIVED_OCR_SIDE or nh > MAX_DERIVED_OCR_SIDE or (nw * nh) > MAX_DERIVED_OCR_PIXELS:
+                    raise ValueError(
+                        f"Derived deskewed image dimensions ({nw}x{nh}) exceed safe allocation budget "
+                        f"(max side {MAX_DERIVED_OCR_SIDE}, max pixels {MAX_DERIVED_OCR_PIXELS})."
+                    )
                 M[0, 2] += (nw / 2.0) - (cw / 2.0)
                 M[1, 2] += (nh / 2.0) - (ch / 2.0)
                 crop = cv2.warpAffine(crop, M, (nw, nh), flags=cv2.INTER_CUBIC, borderValue=(255, 255, 255))
@@ -223,10 +281,16 @@ def validate_ocr_text(
     lexicon: list[str] | None = None,
     max_edit_distance: int = 2,
     auto_repair_confusables: bool = True,
+    _compiled_regex: SafeLinearRegex | None = None,
 ) -> dict[str, Any]:
-    """Deterministically verify and optionally repair OCR reads using checksums, regex, or lexicon decoding."""
-    raw = str(text or "").strip()
+    """Deterministically verify and optionally repair OCR reads using checksums, linear-time regex, or lexicon decoding."""
+    raw_in = str(text or "")
+    if len(raw_in) > MAX_OCR_TEXT_LEN:
+        raise ValueError(f"OCR text length ({len(raw_in)}) exceeds maximum ({MAX_OCR_TEXT_LEN}).")
+    raw = raw_in.strip()
     v = validator.strip().lower()
+    if max_edit_distance < 0 or max_edit_distance > MAX_OCR_EDIT_DISTANCE:
+        raise ValueError(f"max_edit_distance must be in [0, {MAX_OCR_EDIT_DISTANCE}].")
     repaired = raw
     repairs_applied: list[str] = []
 
@@ -259,22 +323,40 @@ def validate_ocr_text(
                 ok, reason = True, f"{reason2} (auto-repaired digit confusables)"
                 repairs_applied.append("luhn_digit_confusable_repair")
     elif v == "regex":
-        if not pattern:
-            raise ValueError("pattern is required when validator='regex'.")
-        ok = bool(re.fullmatch(pattern, raw))
-        reason = "Matches target regex pattern" if ok else f"Does not match regex {pattern!r}"
+        if _compiled_regex is None:
+            if not pattern:
+                raise ValueError("pattern is required when validator='regex'.")
+            if len(pattern) > MAX_REGEX_PATTERN_LEN:
+                raise SafeRegexError(
+                    f"Regex pattern length ({len(pattern)}) exceeds maximum ({MAX_REGEX_PATTERN_LEN})."
+                )
+            matcher = compile_safe_regex(pattern)
+        else:
+            matcher = _compiled_regex
+        ok = matcher.fullmatch(raw, max_text_len=MAX_OCR_TEXT_LEN)
+        reason = "Matches target regex pattern" if ok else f"Does not match regex {matcher.pattern!r}"
         if not ok and auto_repair_confusables:
             # Try gentle O/Q/I/l -> 0/1 repair first (preserves valid letters like B/S/Z in prefixes),
             # then full digit-confusable map as fallback.
             for cand in (raw.translate(_VIN_CONFUSABLES), raw.translate(_DIGIT_CONFUSABLES)):
-                if re.fullmatch(pattern, cand):
+                if matcher.fullmatch(cand, max_text_len=MAX_OCR_TEXT_LEN):
                     repaired = cand
                     ok = True
                     reason = "Matches target regex after confusable digit repair"
                     repairs_applied.append("regex_digit_confusable_repair")
                     break
     elif v == "lexicon":
-        vocab = [str(w).strip() for w in (lexicon or []) if str(w).strip()]
+        raw_lex = lexicon or []
+        if len(raw_lex) > MAX_OCR_LEXICON_SIZE:
+            raise ValueError(f"lexicon size ({len(raw_lex)}) exceeds maximum ({MAX_OCR_LEXICON_SIZE}).")
+        vocab: list[str] = []
+        for entry in raw_lex:
+            w = str(entry).strip()
+            if not w:
+                continue
+            if len(w) > MAX_OCR_LEXICON_ITEM_LEN:
+                raise ValueError(f"lexicon entry length exceeds maximum ({MAX_OCR_LEXICON_ITEM_LEN}).")
+            vocab.append(w)
         if not vocab:
             raise ValueError("lexicon must be a non-empty list when validator='lexicon'.")
         if raw in vocab:
@@ -333,6 +415,14 @@ def evaluate_ocr(
     t0 = time.perf_counter()
     if not samples:
         raise ValueError("At least one OCR sample ('gt_text', 'pred_text') is required.")
+    if len(samples) > MAX_OCR_EVAL_SAMPLES:
+        raise ValueError(f"OCR evaluation batch size ({len(samples)}) exceeds maximum ({MAX_OCR_EVAL_SAMPLES}).")
+
+    compiled_re: SafeLinearRegex | None = None
+    if validator and validator.strip().lower() == "regex":
+        if not pattern:
+            raise ValueError("pattern is required when validator='regex'.")
+        compiled_re = compile_safe_regex(pattern)
 
     total_char_edits = 0
     total_ref_chars = 0
@@ -345,8 +435,12 @@ def evaluate_ocr(
     per_sample: list[dict[str, Any]] = []
 
     for idx, s in enumerate(samples):
-        gt_raw = str(s.get("gt_text") or "").strip()
-        pr_raw = str(s.get("pred_text") or "").strip()
+        gt_in = str(s.get("gt_text") or "")
+        pr_in = str(s.get("pred_text") or "")
+        if len(gt_in) > MAX_OCR_TEXT_LEN or len(pr_in) > MAX_OCR_TEXT_LEN:
+            raise ValueError(f"Sample {idx} text length exceeds maximum ({MAX_OCR_TEXT_LEN}).")
+        gt_raw = gt_in.strip()
+        pr_raw = pr_in.strip()
         gt = gt_raw if case_sensitive else gt_raw.lower()
         pr = pr_raw if case_sensitive else pr_raw.lower()
 
@@ -377,7 +471,13 @@ def evaluate_ocr(
 
         val_res: dict[str, Any] | None = None
         if validator:
-            val_res = validate_ocr_text(pr_raw, validator=validator, pattern=pattern, lexicon=lexicon)
+            val_res = validate_ocr_text(
+                pr_raw,
+                validator=validator,
+                pattern=pattern,
+                lexicon=lexicon,
+                _compiled_regex=compiled_re,
+            )
             if val_res["valid"]:
                 checksum_passes += 1
 
@@ -424,52 +524,136 @@ def generate_synthetic_ocr_crops(
     max_angle_deg: float = 8.0,
     add_blur: bool = True,
     add_jpeg_noise: bool = True,
+    max_total_bytes: int | None = None,
 ) -> dict[str, Any]:
     """Generate realistic synthetic OCR crops (rotation, blur, background variation, JPEG noise)
     with ground-truth manifest for zero-cost OCR pre-training / eval bootstrapping.
+
+    Enforces strict dimension, single-image pixel, batch count, text length, aggregate pixel,
+    and optional hard disk-byte budgets BEFORE allocating any Pillow Image buffer (N02).
     """
     t0 = time.perf_counter()
     if not texts:
         raise ValueError("texts must contain at least one target string.")
+    if len(texts) > MAX_SYNTH_BATCH_COUNT:
+        raise ValueError(f"texts count ({len(texts)}) exceeds maximum batch size ({MAX_SYNTH_BATCH_COUNT}).")
+
+    w_int = int(width)
+    h_int = int(height)
+    if w_int < MIN_SYNTH_DIM or w_int > MAX_SYNTH_DIM or h_int < MIN_SYNTH_DIM or h_int > MAX_SYNTH_DIM:
+        raise ValueError(
+            f"width ({w_int}) and height ({h_int}) must each be between {MIN_SYNTH_DIM} and {MAX_SYNTH_DIM} pixels."
+        )
+    single_pixels = w_int * h_int
+    if single_pixels > MAX_SYNTH_SINGLE_PIXELS:
+        raise ValueError(
+            f"Single crop pixel count ({single_pixels:,}) exceeds maximum ({MAX_SYNTH_SINGLE_PIXELS:,} px)."
+        )
+    batch_pixels = single_pixels * len(texts)
+    if batch_pixels > MAX_SYNTH_BATCH_PIXELS:
+        raise ValueError(
+            f"Aggregate batch pixel count ({batch_pixels:,}) exceeds maximum ({MAX_SYNTH_BATCH_PIXELS:,} px)."
+        )
+
+    angle_lim = float(max_angle_deg)
+    if not math.isfinite(angle_lim) or angle_lim < 0.0 or angle_lim > MAX_SYNTH_ANGLE_DEG:
+        raise ValueError(f"max_angle_deg must be finite and within [0.0, {MAX_SYNTH_ANGLE_DEG}].")
+
+    clean_texts: list[str] = []
+    for idx, txt in enumerate(texts):
+        s_txt = str(txt)
+        if len(s_txt) > MAX_SYNTH_TEXT_LEN:
+            raise ValueError(f"texts[{idx}] length ({len(s_txt)}) exceeds maximum ({MAX_SYNTH_TEXT_LEN}).")
+        clean_texts.append(s_txt)
+
     rng = random.Random(seed)
     output_dir.mkdir(parents=True, exist_ok=True)
     font = ImageFont.load_default()
     manifest_items: list[dict[str, Any]] = []
+    written_files: list[Path] = []
+    bytes_written = 0
 
-    for idx, txt in enumerate(texts):
-        bg_val = rng.randint(215, 252)
-        fg_val = rng.randint(10, 65)
-        img = Image.new("RGB", (int(width), int(height)), color=(bg_val, bg_val, max(200, bg_val - rng.randint(0, 12))))
-        draw = ImageDraw.Draw(img)
-        tx = rng.randint(12, max(14, int(width * 0.18)))
-        ty = rng.randint(12, max(14, int(height * 0.35)))
-        draw.text((tx, ty), str(txt), fill=(fg_val, fg_val, fg_val), font=font)
+    def _cleanup_written() -> None:
+        for fp in written_files:
+            try:
+                fp.unlink(missing_ok=True)
+            except OSError:
+                pass
 
-        angle = rng.uniform(-float(max_angle_deg), float(max_angle_deg)) if max_angle_deg > 0 else 0.0
-        if abs(angle) > 0.2:
-            img = img.rotate(angle, resample=Image.Resampling.BICUBIC, fillcolor=(bg_val, bg_val, bg_val))
-        if add_blur and rng.random() < 0.5:
-            img = img.filter(ImageFilter.GaussianBlur(radius=rng.uniform(0.3, 1.1)))
+    try:
+        for idx, s_txt in enumerate(clean_texts):
+            bg_val = rng.randint(215, 252)
+            fg_val = rng.randint(10, 65)
+            img = Image.new("RGB", (w_int, h_int), color=(bg_val, bg_val, max(200, bg_val - rng.randint(0, 12))))
+            draw = ImageDraw.Draw(img)
+            tx_lo = min(12, max(1, w_int // 8))
+            tx_hi = max(tx_lo, min(w_int - 2, max(tx_lo, int(w_int * 0.18))))
+            ty_lo = min(12, max(1, h_int // 8))
+            ty_hi = max(ty_lo, min(h_int - 2, max(ty_lo, int(h_int * 0.35))))
+            tx = rng.randint(tx_lo, tx_hi)
+            ty = rng.randint(ty_lo, ty_hi)
+            draw.text((tx, ty), s_txt, fill=(fg_val, fg_val, fg_val), font=font)
 
-        fname = f"synth_ocr_{idx:05d}.jpg"
-        quality = rng.randint(55, 92) if add_jpeg_noise else 95
-        img.save(output_dir / fname, format="JPEG", quality=quality)
-        manifest_items.append(
-            {
-                "sample_id": f"synth_ocr_{idx:05d}",
-                "filename": fname,
-                "gt_text": str(txt),
-                "angle_deg": round(angle, 2),
-                "jpeg_quality": quality,
-            }
-        )
+            angle = rng.uniform(-angle_lim, angle_lim) if angle_lim > 0 else 0.0
+            if abs(angle) > 0.2:
+                img = img.rotate(angle, resample=Image.Resampling.BICUBIC, fillcolor=(bg_val, bg_val, bg_val))
+            if add_blur and rng.random() < 0.5:
+                img = img.filter(ImageFilter.GaussianBlur(radius=rng.uniform(0.3, 1.1)))
 
-    manifest = {
-        "operation": "ocr.generate_synthetic_crops",
-        "count": len(manifest_items),
-        "seed": seed,
-        "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
-        "items": manifest_items,
-    }
-    (output_dir / "ocr_synth_manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
-    return manifest
+            fname = f"synth_ocr_{idx:05d}.jpg"
+            quality = rng.randint(55, 92) if add_jpeg_noise else 95
+            buf = io.BytesIO()
+            img.save(buf, format="JPEG", quality=quality)
+            payload_bytes = buf.getvalue()
+            if max_total_bytes is not None and (bytes_written + len(payload_bytes)) > int(max_total_bytes):
+                raise StorageQuotaExceededError(
+                    f"Synthetic OCR output exceeded available byte budget ({int(max_total_bytes)} bytes).",
+                    scope_key="ocr.synthetic_crops",
+                    quota_limit=int(max_total_bytes),
+                    disk_bytes=bytes_written,
+                    reserved_bytes=0,
+                    requested_bytes=len(payload_bytes),
+                )
+            dst_file = output_dir / fname
+            dst_file.write_bytes(payload_bytes)
+            written_files.append(dst_file)
+            bytes_written += len(payload_bytes)
+            manifest_items.append(
+                {
+                    "sample_id": f"synth_ocr_{idx:05d}",
+                    "filename": fname,
+                    "gt_text": s_txt,
+                    "angle_deg": round(angle, 2),
+                    "jpeg_quality": quality,
+                }
+            )
+
+        manifest = {
+            "operation": "ocr.generate_synthetic_crops",
+            "count": len(manifest_items),
+            "width": w_int,
+            "height": h_int,
+            "bytes_written": bytes_written,
+            "seed": seed,
+            "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+            "items": manifest_items,
+        }
+        manifest_bytes = json.dumps(manifest, indent=2).encode("utf-8")
+        if max_total_bytes is not None and (bytes_written + len(manifest_bytes)) > int(max_total_bytes):
+            raise StorageQuotaExceededError(
+                f"Synthetic OCR manifest exceeded available byte budget ({int(max_total_bytes)} bytes).",
+                scope_key="ocr.synthetic_crops",
+                quota_limit=int(max_total_bytes),
+                disk_bytes=bytes_written,
+                reserved_bytes=0,
+                requested_bytes=len(manifest_bytes),
+            )
+        manifest_path = output_dir / "ocr_synth_manifest.json"
+        manifest_path.write_bytes(manifest_bytes)
+        written_files.append(manifest_path)
+        bytes_written += len(manifest_bytes)
+        manifest["bytes_written"] = bytes_written
+        return manifest
+    except Exception:
+        _cleanup_written()
+        raise

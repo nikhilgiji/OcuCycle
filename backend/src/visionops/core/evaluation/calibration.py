@@ -105,10 +105,19 @@ def fit_temperature_scaling(
 ) -> dict[str, Any]:
     """Fit optimal scalar temperature T > 0 minimizing validation NLL without changing model weights."""
     t0 = time.perf_counter()
+    if int(n_bins) < 2 or int(n_bins) > 100:
+        raise ValueError(f"n_bins ({n_bins}) must be within [2..100].")
     z = np.asarray(logits, dtype=np.float64)
-    if z.ndim != 2 or z.shape[0] == 0:
+    if z.ndim != 2 or z.shape[0] == 0 or z.shape[1] == 0:
         raise ValueError("logits must be a non-empty 2D array of shape (N, C).")
     n_samples, n_classes = z.shape
+    if n_samples > 500_000 or n_classes > 4096 or (n_samples * n_classes) > 20_000_000:
+        raise ValueError(
+            f"logits shape ({n_samples}x{n_classes}) exceeds calibration budget "
+            "(max 500k rows, 4096 classes, 20M elements)."
+        )
+    if not np.all(np.isfinite(z)):
+        raise ValueError("logits must contain only finite numbers.")
     m = mode.strip().lower()
 
     if m == "multiclass":
@@ -244,10 +253,16 @@ def optimize_multilabel_thresholds(
     t0 = time.perf_counter()
     p = np.asarray(probs, dtype=np.float64)
     y = (np.asarray(targets, dtype=np.float64) > 0.5).astype(np.int8)
-    if p.ndim != 2 or p.shape != y.shape or p.shape[0] == 0:
+    if p.ndim != 2 or p.shape != y.shape or p.shape[0] == 0 or p.shape[1] == 0:
         raise ValueError("probs and targets must be non-empty 2D arrays of identical shape (N, C).")
-
     n_samples, n_classes = p.shape
+    if n_samples > 500_000 or n_classes > 4096 or (n_samples * n_classes) > 20_000_000:
+        raise ValueError(
+            f"probs shape ({n_samples}x{n_classes}) exceeds SLA optimizer budget "
+            "(max 500k rows, 4096 classes, 20M elements)."
+        )
+    if not np.all(np.isfinite(p)):
+        raise ValueError("probs must contain only finite numbers.")
     names = class_names if (class_names and len(class_names) == n_classes) else [f"class_{i}" for i in range(n_classes)]
     obj = objective.strip().lower()
     if obj not in {"max_f1", "max_fbeta", "max_recall_at_precision", "max_precision_at_recall", "min_expected_cost"}:
@@ -474,12 +489,19 @@ def optimize_detection_per_class_nms(
     t0 = time.perf_counter()
     if not samples:
         raise ValueError("At least one detection sample is required.")
+    if len(samples) > 5000:
+        raise ValueError(f"samples count ({len(samples)}) exceeds maximum (5000).")
+    total_boxes = sum(len(s.get("gt_boxes") or []) + len(s.get("pred_boxes") or []) for s in samples)
+    if total_boxes > 50_000:
+        raise ValueError(f"Total bounding boxes ({total_boxes}) exceeds maximum (50,000).")
     mode = nms_mode.strip().lower()
     if mode not in {"class_aware", "class_agnostic", "nms_free"}:
         raise ValueError(f"Unsupported nms_mode: {nms_mode!r}")
 
     c_grid = conf_grid or [0.10, 0.15, 0.20, 0.25, 0.30, 0.35, 0.40, 0.50, 0.60, 0.70, 0.80]
     n_grid = [1.0] if mode == "nms_free" else (nms_iou_grid or [0.30, 0.40, 0.50, 0.60, 0.70, 0.85])
+    if len(c_grid) > 50 or len(n_grid) > 50:
+        raise ValueError("conf_grid and nms_iou_grid may each contain at most 50 thresholds.")
 
     # Collect class vocabulary
     classes_set: set[str] = set()

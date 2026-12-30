@@ -167,6 +167,7 @@ def quantize_onnx_static_mixed_precision(
     """Static INT8 Post-Training Quantization (PTQ) with calibration data and automatic
     FP32/FP16 detection-head protection (INT8 backbone + full-precision regression head).
     """
+    import math
     import os
     import time
     from pathlib import Path
@@ -181,9 +182,29 @@ def quantize_onnx_static_mixed_precision(
         quantize_static,
     )
 
+    max_onnx_bytes = 512 * 1024 * 1024  # 512 MiB cap for synchronous static PTQ
+    max_calib_tensor_elems = 16_777_216  # 64 MB float32 max per calibration tensor
+    max_calib_batches = 32
+    max_head_hops = 8
+
     t0 = time.perf_counter()
     src = Path(onnx_path).resolve()
     dst = Path(output_path).resolve()
+    if not src.is_file():
+        raise FileNotFoundError(f"ONNX model not found: {onnx_path}")
+    src_size = src.stat().st_size
+    if src_size <= 0 or src_size > max_onnx_bytes:
+        raise ValueError(
+            f"ONNX model size ({src_size} bytes) exceeds static PTQ limit ({max_onnx_bytes} bytes)."
+        )
+    if int(head_hops) < 0 or int(head_hops) > max_head_hops:
+        raise ValueError(f"head_hops ({head_hops}) must be within [0..{max_head_hops}].")
+    cm_key = calibration_method.strip().lower()
+    if cm_key not in {"minmax", "entropy", "percentile"}:
+        raise ValueError(f"Unsupported calibration_method: {calibration_method!r}")
+    if calibration_inputs is not None and len(calibration_inputs) > max_calib_batches:
+        raise ValueError(f"calibration_inputs count ({len(calibration_inputs)}) exceeds max ({max_calib_batches}).")
+
     dst.parent.mkdir(parents=True, exist_ok=True)
 
     ref_sess = ort.InferenceSession(str(src), providers=["CPUExecutionProvider"])
@@ -194,14 +215,31 @@ def quantize_onnx_static_mixed_precision(
     cal_batches: list[dict[str, np.ndarray]] = []
     if calibration_inputs:
         for batch in calibration_inputs:
-            cal_batches.append({k: np.asarray(v, dtype=np.float32) for k, v in batch.items()})
+            feed: dict[str, np.ndarray] = {}
+            for k, v in batch.items():
+                arr = np.asarray(v, dtype=np.float32)
+                if arr.size > max_calib_tensor_elems:
+                    raise ValueError(
+                        f"Calibration tensor {k!r} elements ({arr.size:,}) exceeds limit ({max_calib_tensor_elems:,})."
+                    )
+                feed[k] = arr
+            cal_batches.append(feed)
     else:
+        validated_shapes: list[tuple[str, list[int]]] = []
+        for inp in input_meta:
+            shape = [int(d) if isinstance(d, int) and d > 0 else 1 for d in inp.shape]
+            elems = math.prod(shape) if shape else 1
+            if elems > max_calib_tensor_elems:
+                raise ValueError(
+                    f"Model input {inp.name!r} static shape {shape} ({elems:,} elements) exceeds "
+                    f"safe calibration allocation budget ({max_calib_tensor_elems:,} elements)."
+                )
+            validated_shapes.append((inp.name, shape))
         rng = np.random.default_rng(42)
         for _ in range(8):
             sample_feed: dict[str, np.ndarray] = {}
-            for inp in input_meta:
-                shape = [int(d) if isinstance(d, int) and d > 0 else 1 for d in inp.shape]
-                sample_feed[inp.name] = rng.standard_normal(shape).astype(np.float32)
+            for name, shape in validated_shapes:
+                sample_feed[name] = rng.standard_normal(shape).astype(np.float32)
             cal_batches.append(sample_feed)
 
     class _ArrayCalibrationReader(CalibrationDataReader):

@@ -451,6 +451,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     quota_ledger = ProjectStorageQuotaLedger(cfg.state_dir.resolve() / "storage_quota.db")
     app.state.quota_ledger = quota_ledger
     app.state.upload_semaphore = upload_semaphore
+    app.state.inference_semaphore = inference_semaphore
     app.include_router(create_auth_router(cfg, auth_store, catalog, audit_log=audit_log))
     app.include_router(create_v3_router(cfg, store, catalog, media_cache, auth_store=auth_store))
     app.include_router(create_v3_versioning_router(cfg, catalog, versioning, auth_store=auth_store))
@@ -480,6 +481,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             reviews,
             auth_store=auth_store,
             get_project_id=_CURRENT_PROJECT_ID.get,
+            quota_ledger=quota_ledger,
+            heavy_semaphore=inference_semaphore,
         )
     )
 
