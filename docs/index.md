@@ -3,8 +3,8 @@
 **OcuCycle** is a pure **Apache-2.0**, self-hosted, inference-only computer vision data engineering, dataset versioning, post-training, and spatial studio built on FastAPI, SQLite WAL / PostgreSQL 16, embedded DuckDB, PyArrow, and React/TypeScript.
 
 !!! info "Two Complementary Documentation Portals"
-    - **This Portal (Read the Docs — Technical Developer Reference):** Authoritative specification for the **Python SDK** (`OcuCycle`, `AsyncOcuCycle`, `OcuCycleDataset`, `OcuCycleView`, `@ocucycle_operator`), **248 REST API endpoints**, **45+ `ocucycle` / `vision` CLI commands**, **Security & RBAC architecture**, **Alembic migrations**, and **verified hardware benchmarks**.
-    - **Interactive Product & Architecture Guide ([Website Docs Portal](https://nikhilgiji.github.io/OcuCycle/docs.html) · `/docs-portal/docs.html`):** Deep visual walkthroughs of every Studio feature explaining *what it is*, *how the backend works under the hood*, *step-by-step UI/CLI instructions*, and *complete worked real-world examples* across 32 interactive guides with `⌘K` search.
+    - **This Portal (Read the Docs — Technical Developer Reference):** Authoritative specification for the **Python SDK** (`OcuCycle`, `AsyncOcuCycle`, `OcuCycleDataset`, `OcuCycleView`, `@ocucycle_operator`), **271 REST API operations**, **45+ `ocucycle` / `vision` CLI commands**, the **12 Production CV Blueprint Inference-Only Engines**, **6 End-to-End Jupyter Cookbooks**, **Security & RBAC architecture**, **Alembic migrations**, and **verified hardware benchmarks**.
+    - **Interactive Product & Architecture Guide ([Website Docs Portal](https://nikhilgiji.github.io/OcuCycle/docs.html) · `/docs-portal/docs.html`):** Deep visual walkthroughs of every Studio feature explaining *what it is*, *how the backend works under the hood*, *step-by-step UI/CLI instructions*, and *complete worked real-world examples* across 33 interactive guides with `⌘K` search.
 
 ---
 
@@ -83,6 +83,7 @@ Measured directly on **Apple M5 Pro** (`Darwin 25.5.0 arm64` · 15 CPU cores · 
 | :--- | :--- |
 | **[Getting Started & Config](getting-started.md)** | PyPI, Docker Compose profiles, Source builds, `ocucycle demo`, `ocucycle import-from`, `.env` variables, foundation model downloads & Cosign verification |
 | **[Python SDK Reference](sdk.md)** | `OcuCycle`, `AsyncOcuCycle`, `OcuCycleDataset` (PyTorch / HF / WebDataset / Jupyter), `OcuCycleView` (DuckDB/Arrow lazy views), `@ocucycle_operator` plugin SDK |
-| **[REST API & CLI Reference](api-and-cli.md)** | Complete specification of all **248 REST endpoints**, auth headers, pagination cursors, **45+ `ocucycle` / `vision` CLI commands**, and CI exit codes |
+| **[REST API & CLI Reference](api-and-cli.md)** | Complete specification of all **271 REST operations**, auth headers, pagination cursors, **45+ `ocucycle` / `vision` CLI commands**, and CI exit codes |
+| **[Production CV Blueprint (12 Engines)](production-blueprint.md)** | End-to-end lifecycle map, modality decision table, math specs, `/api/v1/v3/blueprint/*` API, M5 Pro benchmarks & **6 runnable Jupyter Cookbooks** (`notebooks/`) |
 | **[Security, RBAC & Operations](security-and-ops.md)** | RBAC & Proxy SSO, SHA-256 hash-chained `SecurityAuditLog`, runtime guards (Pickle/SSRF/Zip-Slip/SQL AST), Alembic migrations, cache LRU eviction & container hardening |
 | **[Architecture & Deep Dive](ARCHITECTURE_AND_DEEP_DIVE.md)** | Control-plane / data-plane separation, SQLite WAL vs. PostgreSQL, VisionVCS CAS internals, TIDE safe optimization loop & MCP bridge |

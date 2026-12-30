@@ -1,0 +1,772 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Resources | Engineering Deep-Dives, Benchmarks &amp; Jupyter Cookbooks | OcuCycle</title>
+  <meta
+    name="description"
+    content="Technical deep-dives explaining how every OcuCycle feature is implemented under the hood, why it beats market benchmarks, 6 executable Jupyter cookbooks, and verified Apple M5 Pro performance telemetry."
+  />
+  <meta name="theme-color" content="#f8f9fb" id="meta-theme-color" />
+  <link rel="icon" type="image/svg+xml" href="assets/logo-mark.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+    rel="stylesheet"
+  />
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('ocucycle-theme');
+        var theme = saved || 'light';
+        document.documentElement.setAttribute('data-theme', theme);
+        var meta = document.getElementById('meta-theme-color');
+        if (meta) meta.setAttribute('content', theme === 'dark' ? '#07080c' : '#f8f9fb');
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="styles.css" />
+  <style>
+    .res-filter-bar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 24px; }
+    .res-pill {
+      padding: 8px 14px; border-radius: 999px; border: 1px solid var(--border);
+      background: var(--surface); color: var(--text-muted); font-size: 13px; font-weight: 600;
+      cursor: pointer; transition: all 0.18s ease;
+    }
+    .res-pill:hover { border-color: var(--accent); color: var(--text); }
+    .res-pill.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .res-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 20px; }
+    .res-card {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 18px;
+      padding: 22px 24px; backdrop-filter: blur(18px); display: flex; flex-direction: column; gap: 12px;
+      transition: transform 0.2s ease, border-color 0.2s ease;
+    }
+    .res-card:hover { transform: translateY(-2px); border-color: var(--accent); }
+    .res-card-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+    .res-tag {
+      font-family: 'JetBrains Mono', monospace; font-size: 11px; font-weight: 600;
+      padding: 3px 9px; border-radius: 999px; background: rgba(99, 102, 241, 0.12); color: var(--accent);
+      white-space: nowrap;
+    }
+    .res-speed {
+      font-family: 'JetBrains Mono', monospace; font-size: 11px; font-weight: 600;
+      padding: 3px 9px; border-radius: 999px; background: rgba(16, 185, 129, 0.14); color: #059669;
+      white-space: nowrap;
+    }
+    [data-theme="dark"] .res-speed { color: #34d399; }
+    .res-card h3 { font-size: 18px; margin: 0; line-height: 1.3; }
+    .res-meta-block { font-size: 13.5px; line-height: 1.55; color: var(--text-muted); margin: 0; }
+    .res-meta-block strong { color: var(--text); }
+    .res-code {
+      margin: 4px 0 0; padding: 12px 14px; border-radius: 12px;
+      background: rgba(15, 23, 42, 0.92); color: #e2e8f0;
+      font-family: 'JetBrains Mono', monospace; font-size: 11.5px; line-height: 1.55;
+      overflow-x: auto; border: 1px solid rgba(148, 163, 184, 0.18);
+    }
+    .res-links { display: flex; flex-wrap: wrap; gap: 12px; margin-top: auto; padding-top: 6px; font-size: 12.5px; font-weight: 600; }
+    .workflow-selector {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 20px;
+      padding: 24px; backdrop-filter: blur(18px);
+    }
+    .wf-steps {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-top: 16px;
+    }
+    .wf-step {
+      padding: 14px; border-radius: 14px; border: 1px solid var(--border); background: var(--bg-soft, rgba(99,102,241,0.04));
+    }
+    .wf-step .num { font-family: 'JetBrains Mono', monospace; font-size: 11px; color: var(--accent); font-weight: 700; }
+    .wf-step h4 { margin: 4px 0; font-size: 14px; }
+    .wf-step p { margin: 0; font-size: 12.5px; color: var(--text-muted); line-height: 1.45; }
+    .nb-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(310px, 1fr)); gap: 18px; }
+  </style>
+</head>
+<body>
+  <div class="ambient-wash" aria-hidden="true"></div>
+  <canvas id="bg-3d-canvas" aria-hidden="true"></canvas>
+
+  <header class="site-header">
+    <div class="container nav-inner">
+      <a href="index.html" class="brand" aria-label="OcuCycle Home">
+        <img src="assets/logo-mark.svg" alt="OcuCycle emblem" class="brand-mark" width="26" height="26" />
+        <span>OcuCycle</span>
+        <span class="brand-version">V4.1</span>
+      </a>
+
+      <nav class="nav-links" aria-label="Primary Navigation">
+        <a href="index.html">Platform</a>
+        <a href="resources.html" class="active">Resources</a>
+        <a href="research.html">Research</a>
+        <a href="self-improving-vision.html">Self-Improving Vision</a>
+        <a href="docs.html">Docs</a>
+        <a href="index.html#sandbox">Model Lab</a>
+      </nav>
+
+      <div class="nav-actions">
+        <button class="theme-toggle" id="theme-toggle" type="button" aria-label="Toggle Light / Dark theme" title="Toggle theme">
+          <span class="icon-sun" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+              <circle cx="12" cy="12" r="4.5"/>
+              <path d="M12 2.5v2.2M12 19.3v2.2M4.9 4.9l1.6 1.6M17.5 17.5l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.9 19.1l1.6-1.6M17.5 6.5l1.6-1.6"/>
+            </svg>
+          </span>
+          <span class="icon-moon" aria-hidden="true">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/>
+            </svg>
+          </span>
+        </button>
+        <a href="https://github.com/nikhilgiji/OcuCycle" target="_blank" rel="noopener noreferrer" class="nav-ghost">GitHub</a>
+        <a href="index.html#deploy" class="btn btn-primary btn-sm">Get Started <span class="btn-dot" aria-hidden="true"></span></a>
+      </div>
+
+      <div class="mobile-controls">
+        <button class="theme-toggle" id="theme-toggle-mobile" type="button" aria-label="Toggle Light / Dark theme">
+          <span class="icon-sun" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+              <circle cx="12" cy="12" r="4.5"/>
+              <path d="M12 2.5v2.2M12 19.3v2.2M4.9 4.9l1.6 1.6M17.5 17.5l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.9 19.1l1.6-1.6M17.5 6.5l1.6-1.6"/>
+            </svg>
+          </span>
+          <span class="icon-moon" aria-hidden="true">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/>
+            </svg>
+          </span>
+        </button>
+        <button class="mobile-toggle" id="mobile-toggle" type="button" aria-label="Toggle navigation" aria-expanded="false">
+          <span></span><span></span>
+        </button>
+      </div>
+    </div>
+
+    <div class="scroll-progress" id="scroll-progress" aria-hidden="true"></div>
+
+    <div class="mobile-drawer" id="mobile-drawer">
+      <a href="index.html">Platform</a>
+      <a href="resources.html" class="active">Resources</a>
+      <a href="research.html">Research</a>
+      <a href="self-improving-vision.html">Self-Improving Vision</a>
+      <a href="docs.html">Documentation</a>
+      <a href="index.html#sandbox">Interactive Model Lab</a>
+    </div>
+  </header>
+
+  <main>
+    <!-- Hero -->
+    <section class="hero-open">
+      <div class="container">
+        <div class="hero-open-centered reveal" data-parallax="0.14">
+          <div class="eyebrow-tag">
+            <span class="eyebrow-dot"></span>
+            <span>Engineering Resources · Architecture · 6 Executable Cookbooks · M5 Pro Telemetry</span>
+          </div>
+          <h1 class="hero-headline">
+            How every engine is <span class="serif-italic">engineered</span> for speed.
+          </h1>
+          <p class="hero-lead">
+            No black boxes, no vague buzzwords. Explore the exact data structures, algorithmic complexities,
+            worked code examples, and executable Jupyter notebooks behind OcuCycle’s inference-only computer vision stack.
+          </p>
+          <div class="hero-actions">
+            <a href="#workflow-picker" class="btn btn-primary btn-lg">Pick Your CV Workflow <span class="btn-dot"></span></a>
+            <a href="#deep-dives" class="btn btn-secondary btn-lg">Feature Deep-Dives</a>
+            <a href="#notebooks" class="btn btn-ghost btn-lg">6 Jupyter Cookbooks →</a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Interactive CV Modality Workflow Selector -->
+    <section class="layer-section" id="workflow-picker">
+      <div class="container">
+        <div class="section-head reveal">
+          <p class="section-kicker">01 · Never Get Confused</p>
+          <h2 class="section-title">Where does each feature fit in your exact project?</h2>
+          <p class="section-lead">
+            Select your computer vision modality below to see the exact pre-training, external training hand-off,
+            post-training calibration, and rollout sequence — plus the runnable notebook for that task.
+          </p>
+        </div>
+
+        <div class="workflow-selector reveal">
+          <div class="res-filter-bar" id="modality-tabs">
+            <button type="button" class="res-pill active" data-mod="classification">Classification &amp; Long-Tail</button>
+            <button type="button" class="res-pill" data-mod="detection">Object Detection &amp; OBB</button>
+            <button type="button" class="res-pill" data-mod="segmentation">Segmentation &amp; Panoptic</button>
+            <button type="button" class="res-pill" data-mod="ocr">OCR (Plates / Invoices / VIN)</button>
+            <button type="button" class="res-pill" data-mod="vlm">Vision-Language Models (VLMs)</button>
+            <button type="button" class="res-pill" data-mod="spatial3d">3D LiDAR &amp; Robotics</button>
+          </div>
+          <div id="modality-output"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Deep Technical Feature-by-Feature Breakdown -->
+    <section class="layer-section" id="deep-dives">
+      <div class="container">
+        <div class="section-head reveal">
+          <p class="section-kicker">02 · Under the Hood &amp; Speed Engineering</p>
+          <h2 class="section-title">Every feature: what it is, how it’s built, and why it’s fast.</h2>
+          <p class="section-lead">
+            Built strictly on pure Apache-2.0 / MIT / BSD primitives — SQLite WAL, DuckDB, Polars, vectorized NumPy,
+            OpenCV C++ kernels, and ONNX Runtime with zero SciPy bloat and zero MongoDB/cloud daemon overhead.
+          </p>
+        </div>
+
+        <div class="res-filter-bar reveal" id="feature-filters">
+          <button type="button" class="res-pill active" data-cat="all">All Engines (16)</button>
+          <button type="button" class="res-pill" data-cat="core">Core Data Plane</button>
+          <button type="button" class="res-pill" data-cat="splitting">Smart Split &amp; Long-Tail</button>
+          <button type="button" class="res-pill" data-cat="calibration">Calibration &amp; Detection</button>
+          <button type="button" class="res-pill" data-cat="seg_ptq">Segmentation &amp; ONNX PTQ</button>
+          <button type="button" class="res-pill" data-cat="ocr_vlm">OCR &amp; VLM Audit</button>
+          <button type="button" class="res-pill" data-cat="spatial_shadow">3D Vision &amp; Shadow Mode</button>
+        </div>
+
+        <div class="res-grid" id="deep-dive-grid"></div>
+      </div>
+    </section>
+
+    <!-- 6 Executable End-to-End Jupyter Cookbooks -->
+    <section class="layer-section" id="notebooks">
+      <div class="container">
+        <div class="section-head reveal">
+          <p class="section-kicker">03 · Hands-On End-to-End Cookbooks</p>
+          <h2 class="section-title">6 runnable Jupyter notebooks. Zero external keys required.</h2>
+          <p class="section-lead">
+            Every notebook in <code>notebooks/</code> runs locally in seconds and connects the full closed loop:
+            OcuCycle data prep → external training / model run → OcuCycle post-training calibration/PTQ → Golden Slice &amp; Shadow Canary gate.
+          </p>
+        </div>
+
+        <div class="nb-grid reveal" id="notebooks-grid"></div>
+
+        <div class="code-card reveal" style="margin-top: 24px;">
+          <div class="code-card-head">
+            <span>Terminal · Launch All 6 Self-Contained Jupyter Cookbooks Locally</span>
+            <button type="button" class="copy-btn" data-copy-text="pip install -e &quot;.[ai,scale]&quot; jupyterlab&#10;jupyter lab notebooks/">Copy</button>
+          </div>
+          <pre><code>pip install -e ".[ai,scale]" jupyterlab
+jupyter lab notebooks/</code></pre>
+        </div>
+      </div>
+    </section>
+
+    <!-- Complete Verified Apple M5 Pro Benchmarks -->
+    <section class="layer-section" id="benchmarks">
+      <div class="container">
+        <div class="section-head reveal">
+          <p class="section-kicker">04 · Full Verified Apple M5 Pro Telemetry</p>
+          <h2 class="section-title">Every benchmark reproduced from source on a single workstation.</h2>
+          <p class="section-lead">
+            Measured on Apple M5 Pro (15 CPU cores, Python 3.12.13) via <code>scripts/soak_1m_benchmark.py</code>,
+            <code>ocucycle benchmark --profile standard</code>, and <code>scripts/benchmark_production_blueprint.py</code>.
+          </p>
+        </div>
+
+        <div class="bench-list stagger-layer">
+          <div class="bench-row reveal">
+            <strong>Smart Split v2 (Iterative Multi-Label · 5,000 Entity Groups)</strong>
+            <span class="bench-sub">100,000 samples · inverted label→group index · 0.00% leakage verified (TVD 0.00525)</span>
+            <span class="bench-val">148.4 ms · 673.9k/s</span>
+            <span class="status-pill">~100× vs O(N²)</span>
+          </div>
+          <div class="bench-row reveal">
+            <strong>Long-Tail Effective-Number Sampling Weights</strong>
+            <span class="bench-sub">100,000 samples · Cui et al. CVPR 2019 · PyTorch WeightedRandomSampler export</span>
+            <span class="bench-val">113.9 ms · 878k/s</span>
+            <span class="status-pill">PASS</span>
+          </div>
+          <div class="bench-row reveal">
+            <strong>Temperature Scaling + 15-Bin ECE Calibration</strong>
+            <span class="bench-sub">100,000 × 10 logits (1M values) · 64-step Golden-Section NLL · zero SciPy</span>
+            <span class="bench-val">220.6 ms · ECE -96.6%</span>
+            <span class="status-pill">PASS</span>
+          </div>
+          <div class="bench-row reveal">
+            <strong>Exact O(N log N) Multi-Label SLA Threshold Optimizer</strong>
+            <span class="bench-sub">50,000 × 20 probabilities (1M values) · Max Recall @ Precision ≥ 90%</span>
+            <span class="bench-val">133.3 ms</span>
+            <span class="status-pill">EXACT OPT</span>
+          </div>
+          <div class="bench-row reveal">
+            <strong>SAHI Weighted Boxes Fusion (WBF)</strong>
+            <span class="bench-sub">2,000 raw overlapping tile boxes → 200 confidence-weighted fused detections</span>
+            <span class="bench-val">28.1 ms</span>
+            <span class="status-pill">PASS</span>
+          </div>
+          <div class="bench-row reveal">
+            <strong>Seamless Raised-Cosine Tile Stitch &amp; Angle-Safe OBB Rotate</strong>
+            <span class="bench-sub">2048×2048 (25 tiles, ~9× seam drop) · 50 rotated OBBs (0% corners clipped)</span>
+            <span class="bench-val">231.0 ms · 52.8 ms</span>
+            <span class="status-pill">0% CLIPPED</span>
+          </div>
+          <div class="bench-row reveal">
+            <strong>Morphological Mask Cleanup + Polygons (1080p HD)</strong>
+            <span class="bench-sub">OpenCV connected-component pruning + flood-fill holes + Douglas-Peucker</span>
+            <span class="bench-val">5.37 ms · ~186 FPS</span>
+            <span class="status-pill">PASS</span>
+          </div>
+          <div class="bench-row reveal">
+            <strong>OCR CER/WER + ISO 3779 VIN Auto-Repair</strong>
+            <span class="bench-sub">1,000 VIN reads with 0↔O repair &amp; deterministic check-digit validation</span>
+            <span class="bench-val">8.68 ms · 115k/s</span>
+            <span class="status-pill">100% CHECKSUM</span>
+          </div>
+          <div class="bench-row reveal">
+            <strong>3D Camera-to-LiDAR Calibration Gate &amp; 6-DOF Kalman+Hungarian</strong>
+            <span class="bench-sub">50k LiDAR pts (~590 Hz) · 100 frames × 15 3D cuboids (zero SciPy, -68.9% jitter)</span>
+            <span class="bench-val">1.69 ms · 50.0 ms</span>
+            <span class="status-pill">2,000 FPS</span>
+          </div>
+          <div class="bench-row reveal">
+            <strong>Shadow Mode Disagreement + PSI Confidence Drift</strong>
+            <span class="bench-sub">1,000 live frames · Prod Model A vs Candidate B · auto Review Queue routing</span>
+            <span class="bench-val">6.96 ms · 143k/s</span>
+            <span class="status-pill">PSI 0.037</span>
+          </div>
+          <div class="bench-row reveal">
+            <strong>1M-Row SQLite WAL Catalog Soak &amp; Keyset Pagination</strong>
+            <span class="bench-sub">77,641 rows/s ingest · 25 deep pages @ 1M rows · SIGKILL lease recovery</span>
+            <span class="bench-val">0.45 ms p50 · 187.3 MB</span>
+            <span class="status-pill">PASS &lt; 1 GB</span>
+          </div>
+          <div class="bench-row reveal">
+            <strong>Crash-Resumable WebDataset Streaming &amp; VisionVCS Diff</strong>
+            <span class="bench-sub">28 sequential .tar shards (F051) · CAS commit (3.62 ms) &amp; semantic diff</span>
+            <span class="bench-val">1,659 MB/s · 0.94 ms</span>
+            <span class="status-pill">PASS</span>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <div class="footer-grid">
+        <div>
+          <a href="index.html" class="brand">
+            <img src="assets/logo-mark.svg" alt="OcuCycle emblem" class="brand-mark" width="24" height="24" />
+            <span>OcuCycle</span>
+          </a>
+          <p class="footer-tagline">
+            End-to-End Computer Vision Studio — pure Apache-2.0, self-hosted, inference-only visual data engineering,
+            Git VisionVCS, DuckDB analytics, Production Blueprint Lab, 3D spatial lab, and SFT / RLHF / GRPO workspace.
+          </p>
+        </div>
+        <div class="footer-col">
+          <h5>Platform</h5>
+          <a href="index.html">Overview</a>
+          <a href="resources.html">Engineering Resources</a>
+          <a href="self-improving-vision.html">Self-Improving Vision</a>
+          <a href="index.html#sandbox">Interactive Model Lab</a>
+        </div>
+        <div class="footer-col">
+          <h5>Research &amp; Docs</h5>
+          <a href="research.html">Research &amp; Tenets</a>
+          <a href="docs.html">Documentation Home</a>
+          <a href="docs.html#production-blueprint">Production Blueprint Guide</a>
+          <a href="docs.html#cli-reference">CLI &amp; REST Reference</a>
+        </div>
+        <div class="footer-col">
+          <h5>Community</h5>
+          <a href="https://github.com/nikhilgiji/OcuCycle" target="_blank" rel="noopener noreferrer">GitHub Repository ↗</a>
+          <a href="https://github.com/nikhilgiji/OcuCycle/tree/main/notebooks" target="_blank" rel="noopener noreferrer">6 Jupyter Cookbooks ↗</a>
+          <a href="https://ocucycle.readthedocs.io/en/latest/" target="_blank" rel="noopener noreferrer">ReadTheDocs ↗</a>
+        </div>
+      </div>
+      <div class="footer-bottom">
+        <span>OcuCycle V4.1 · End-to-End Computer Vision Studio · Apache-2.0 License</span>
+        <span class="mono">129/129 Tests · 6 Verified Notebooks · 0-CVE Wolfi Containers · Apple M5 Pro Benchmarked</span>
+      </div>
+    </div>
+  </footer>
+
+  <div class="toast" id="toast" role="status" aria-live="polite">Copied to clipboard</div>
+
+  <script src="app.js"></script>
+  <script>
+    (function () {
+      const MODALITIES = {
+        classification: {
+          title: 'Image Classification (Single-Label, Multi-Label & Long-Tail Defects)',
+          summary: 'Eliminate camera leakage, stop throwing away majority normal images, calibrate overconfident neural probabilities, and replace uniform 0.5 cutoffs with business-SLA per-class thresholds.',
+          notebook: 'notebooks/01_classification_long_tail_calibration_sla.ipynb',
+          docs: 'docs.html#production-blueprint',
+          steps: [
+            { num: 'STEP 01', title: 'Smart Split v2', body: 'Group strictly by camera_id / entity with iterative multi-label stratification (0.00% leakage proof).' },
+            { num: 'STEP 02', title: 'Long-Tail Weights', body: 'Export Cui Effective-Number or Temperature weights directly for PyTorch WeightedRandomSampler.' },
+            { num: 'STEP 03', title: 'External Training', body: 'Train ConvNeXt / DINOv3 / EfficientNet externally (PyTorch / HF / Focal Loss).' },
+            { num: 'STEP 04', title: 'Temp Scaling + SLA', body: 'Fit scalar T* (-96% ECE) and exact O(N log N) per-class cutoffs (e.g. Max Recall @ P ≥ 90%).' },
+            { num: 'STEP 05', title: 'Shadow Mode Gate', body: 'Compare Prod A vs Candidate B PSI drift and route hard disagreements into Review Queue.' },
+          ],
+        },
+        detection: {
+          title: 'Object Detection (4K Tiny Objects, Crowded Scenes & Rotated OBB)',
+          summary: 'Preserve tiny objects in 4K frames with SAHI + WBF, generate angle-safe OBB rotations with zero clipped corners, tune per-class NMS/confidence, and quantize to Static INT8 without breaking box heads.',
+          notebook: 'notebooks/02_object_detection_sahi_obb_static_ptq.ipynb',
+          docs: 'docs.html#production-blueprint',
+          steps: [
+            { num: 'STEP 01', title: 'Clip-Grouped Split + Golden Slices', body: 'Split by video clip / site and register named edge-case CI slices (tiny_objects, night_glare).' },
+            { num: 'STEP 02', title: 'Box & OBB Augmentations', body: 'Generate offline 4-Image Mosaic, MixUp, IoU-guarded Copy-Paste, and angle-safe OBB Rotate.' },
+            { num: 'STEP 03', title: 'External Training', body: 'Train Apache-2.0 RF-DETR / RT-DETR / Co-DETR externally via Dispatcher or Notebook.' },
+            { num: 'STEP 04', title: 'SAHI + WBF & Per-Class NMS', body: 'Fuse overlapping 4K tiles via Weighted Boxes Fusion and sweep per-class conf/IoU (or nms_free).' },
+            { num: 'STEP 05', title: 'Mixed-Precision INT8 PTQ', body: 'Quantize backbone to Static INT8 while keeping terminal detection head in FP32/FP16.' },
+          ],
+        },
+        segmentation: {
+          title: 'Segmentation (Semantic, Instance, Panoptic & 100MP Tiles)',
+          summary: 'Auto-label with SAM 2/3, eliminate tile seams on gigapixel industrial/pathology slides with 2D Hann feather blending, prune stray mask speckles in 5.4 ms, and score unified things + stuff with Panoptic Quality.',
+          notebook: 'notebooks/03_segmentation_feather_stitch_morphology_panoptic.ipynb',
+          docs: 'docs.html#auto-segment',
+          steps: [
+            { num: 'STEP 01', title: 'SAM 2 / SAM 3 Auto-Label', body: 'Propagate masks across video frames or zero-shot text prompts with human border review.' },
+            { num: 'STEP 02', title: 'External Student Training', body: 'Distill SAM pseudo-masks into compact real-time SegFormer / Mask2Former / RF-DETR-Seg.' },
+            { num: 'STEP 03', title: 'Feather Tile Stitching', body: 'Blend overlapping 100MP tiles with 2D raised-cosine Hann weights (~9x lower seam cliffs).' },
+            { num: 'STEP 04', title: 'Morphological Cleanup', body: 'Prune stray speckles, flood-fill internal holes, and simplify contours at ~186 FPS (1080p).' },
+            { num: 'STEP 05', title: 'Panoptic Quality (PQ)', body: 'Evaluate unified PQ = SQ × RQ separating countable things (IoU > 0.5) vs uncountable stuff.' },
+          ],
+        },
+        ocr: {
+          title: 'Production OCR (Serial Plates, VINs, IBANs, Invoices & Labels)',
+          summary: 'Follow the industry Detect → Crop & Deskew → Read → Deterministic Validate pattern while splitting strictly by document template so models generalize to unseen vendors.',
+          notebook: 'notebooks/04_ocr_detect_deskew_validate_cer_wer.ipynb',
+          docs: 'docs.html#production-blueprint',
+          steps: [
+            { num: 'STEP 01', title: 'Synthetic OCR Bootstrapping', body: 'Render tilted, blurred, JPEG-compressed training/eval crops on CPU in milliseconds.' },
+            { num: 'STEP 02', title: 'Template Smart Split', body: 'Group strictly by vendor_template / PDF so static layouts never leak across splits.' },
+            { num: 'STEP 03', title: 'Crop, Deskew & CLAHE', body: '4-pt perspective homography or Otsu minAreaRect deskew + LAB CLAHE contrast normalization.' },
+            { num: 'STEP 04', title: 'Deterministic Checksums', body: 'Validate & auto-repair 0↔O, 1↔I, 5↔S via ISO 3779 VIN, ISO 7064 IBAN, Luhn, Regex & Lexicon.' },
+            { num: 'STEP 05', title: 'CER / WER + Confusions', body: 'Track exact Character/Word Error Rate, checksum pass rate, and top substitution pairs.' },
+          ],
+        },
+        vlm: {
+          title: 'Vision-Language Models (SFT Prep, Hallucination Audit & 4-Bit PTQ)',
+          summary: 'Keep VLM fine-tuning sets tiny and spotless: validate strict JSON schemas, catch VLM counting hallucinations deterministically against GT boxes, and export maximally diverse 64–128 calibration packs for 4-bit/6-bit PTQ.',
+          notebook: 'notebooks/05_vlm_sft_schema_audit_ptq_calibration.ipynb',
+          docs: 'docs.html#sft-rlhf',
+          steps: [
+            { num: 'STEP 01', title: 'SFT Packaging & Hygiene Gate', body: 'Export VisionVCS commits to Qwen-VL / ShareGPT / LLaVA JSONL with duplicate & tag checks.' },
+            { num: 'STEP 02', title: 'JSON-Schema & Count Audit', body: 'Verify strict schema compliance and compare VLM stated counts directly against GT boxes.' },
+            { num: 'STEP 03', title: 'External LoRA / QLoRA', body: 'Fine-tune compact SmolVLM2 / Qwen2.5-VL externally with TRL / LLaMA-Factory.' },
+            { num: 'STEP 04', title: '64–128 PTQ Calibration Pack', body: 'Farthest-point k-center diversity sampling exports non-redundant packs for AWQ / AutoRound / imatrix.' },
+            { num: 'STEP 05', title: 'Blind Elo RLHF-V & GRPO', body: 'Rank model outputs blindly with Cohen’s κ and mine verifiable DPO/GRPO pairs.' },
+          ],
+        },
+        spatial3d: {
+          title: '3D Vision, LiDAR & Autonomous Robotics',
+          summary: 'Prevent geographic leakage with spatial grid splitting, catch bad camera-to-LiDAR calibration matrices before training, smooth noisy 3D cuboid predictions with 6-DOF Kalman + Hungarian tracking, and gate rollouts in Shadow Mode.',
+          notebook: 'notebooks/06_3d_lidar_calibration_kalman_shadow_rollout.ipynb',
+          docs: 'docs.html#spatial-3d-ray',
+          steps: [
+            { num: 'STEP 01', title: '3D Calibration Gate', body: 'Verify ||R^T R - I||, det(R) = +1 (catch axis flips), FoV coverage & 3D→2D reprojection IoU.' },
+            { num: 'STEP 02', title: 'Geo-Fence Smart Split', body: 'Partition strictly by WGS-84 spatial grid cells (geo_cell_km) or driving_log_id.' },
+            { num: 'STEP 03', title: 'MCAP Ring-Buffer & WebGL2', body: 'Stream bounded-RAM ROS2 / nuScenes / Waymo LiDAR logs and inspect cuboids in 3D.' },
+            { num: 'STEP 04', title: '6-DOF Kalman + Hungarian', body: 'Cut 3D trajectory jitter ~69% at 2,000 FPS and catch velocity teleports & 180° yaw flips.' },
+            { num: 'STEP 05', title: 'Shadow Mode Canary Loop', body: 'Log live Prod A vs Shadow B disagreements and auto-enqueue hard frames for human review.' },
+          ],
+        },
+      };
+
+      const DEEP_DIVES = [
+        {
+          cat: 'core', tag: 'Core Data Plane', speed: '0.45 ms @ 1M rows',
+          title: '1M+ SQLite WAL Catalog & Keyset Paging',
+          what: 'Indexes millions of local, NAS, and S3/MinIO images & videos without MongoDB or external daemons.',
+          how: 'Uses SQLite WAL mode with composite (project_id, root_alias, mtime_ns, id) B-tree indexes and O(1) keyset seek cursors instead of OFFSET N table scans, paired with 25k-row chunked ingest.',
+          why: '77,641 rows/s ingest, 0.45 ms p50 page seek at 1M rows, and 187.3 MB peak RSS — 10× less RAM than MongoDB-backed catalogs.',
+          code: 'GET /api/v1/v3/catalog/assets?root_alias=output&limit=120&cursor=<opaque_keyset>',
+          doc: 'docs.html#dataset-catalog',
+        },
+        {
+          cat: 'core', tag: 'Core Data Plane', speed: '1,659 MB/s stream',
+          title: 'CAS Blob Store & Crash-Resumable WebDataset Shards',
+          what: 'Packs curated images and labels into contiguous sequential .tar shards ready for multi-GPU training clusters.',
+          how: 'Content-addresses assets via SHA-256 / BLAKE2b (415 MB/s) and streams sequential .tar shards with byte-offset checkpoints (F051) so interrupted jobs resume without re-reading prior shards.',
+          why: 'Eliminates random 4 KB filesystem seeks that bottleneck distributed PyTorch DataLoaders.',
+          code: 'vision shard build --root output --shard-size 256 --format webdataset',
+          doc: 'docs.html#curation-post-training',
+        },
+        {
+          cat: 'core', tag: 'Core Data Plane', speed: '0.94 ms diff',
+          title: 'Git-Style VisionVCS & Semantic IoU Diff',
+          what: 'Version datasets, labels, and branches (main vs fix/night-pedestrians) like source code with 3-way conflict merges.',
+          how: 'Stores immutable SHA-256 annotation trees in SQLite/PostgreSQL and runs pairwise class+IoU matching between branch heads to isolate exact added, removed, and shifted bounding boxes.',
+          why: '3.62 ms atomic commits and 0.94 ms semantic diffs with zero file duplication on disk.',
+          code: 'vision commit -m "Fix night glare boxes" && vision diff main fix/night-pedestrians',
+          doc: 'docs.html#vision-vcs',
+        },
+        {
+          cat: 'core', tag: 'Core Data Plane', speed: '< 10 ms facets',
+          title: 'Embedded DuckDB + Zero-Copy PyArrow Cross-Filtering',
+          what: 'Instant live sidebar histograms and Natural-Language-to-SQL dataset slicing inside Dataset Catalog.',
+          how: 'Projects catalog + quality scores into zero-copy Arrow tables queried by read-only DuckDB behind a strict AST/keyword SQL firewall (plus httpfs remote cloud Parquet reads).',
+          why: 'Columnar SIMD aggregations run 10–100× faster than document-store pipelines with zero server setup.',
+          code: 'SELECT relative_path, blur_score FROM samples WHERE brightness < 75 AND blur_score < 25',
+          doc: 'docs.html#dataset-catalog',
+        },
+        {
+          cat: 'splitting', tag: 'Blueprint #01', speed: '673,854 samp/s',
+          title: 'Smart Splitting v2 (Entity Grouping + Multi-Label)',
+          what: 'Replaces leaky 70/20/10 splits with fixed val/test budgets (98/1/1, 10k/10k), entity/geo-fence/template grouping, and rare multi-label stratification.',
+          how: 'Builds an inverted label_id → entity_groups index and allocates indivisible entity groups by relative satisfaction deficit (remaining / initial desired), then verifies 0.00% set overlap across splits.',
+          why: 'O(G · L̄) complexity instead of scikit-multilearn’s O(N²) loop — ~100× faster (148.4 ms for 100k multi-label samples across 5k groups) AND guarantees zero entity leakage.',
+          code: 'build_smart_split(samples, val_count=1000, test_count=1000, group_by="camera_id", stratify_multilabel=True)',
+          doc: 'docs.html#production-blueprint',
+          nb: 'notebooks/01_classification_long_tail_calibration_sla.ipynb',
+        },
+        {
+          cat: 'splitting', tag: 'Blueprint #02', speed: '878k samp/s',
+          title: 'Long-Tail Sampling Weights Manifest',
+          what: 'Rebalances extreme 100:1 class imbalance without deleting valuable majority-class training examples.',
+          how: 'Vectorized NumPy solvers compute Cui et al. Effective Number (1-β)/(1-β^n), Temperature Scaling n^(1/τ), Inverse, or Sqrt-Inverse per-class & per-sample weights ready for PyTorch WeightedRandomSampler.',
+          why: 'Pure O(N + C) vectorized math runs across 100k samples in 113.9 ms with automatic weight-clipping stability.',
+          code: 'compute_long_tail_sampling_weights(train_samples, strategy="effective_number", beta=0.999)',
+          doc: 'docs.html#production-blueprint',
+          nb: 'notebooks/01_classification_long_tail_calibration_sla.ipynb',
+        },
+        {
+          cat: 'splitting', tag: 'Blueprint #03', speed: 'Exit 0 / 2 CI',
+          title: 'Persistent Named Golden Evaluation Slices',
+          what: 'Turns critical edge cases (night_glare, tiny_objects, rare_defects) into versioned CI/CD unit tests per project.',
+          how: 'Atomically persists versioned slice definitions (tmp + os.replace) with per-slice min_f1, min_recall, and min_precision contracts evaluated deterministically against candidate predictions.',
+          why: 'Blocks silent edge-case regressions automatically in GitHub Actions even when global mAP looks flat.',
+          code: 'POST /api/v1/v3/blueprint/golden-slices/evaluate  ->  { "ci_gate_passed": true, "exit_code": 0 }',
+          doc: 'docs.html#production-blueprint',
+          nb: 'notebooks/02_object_detection_sahi_obb_static_ptq.ipynb',
+        },
+        {
+          cat: 'calibration', tag: 'Blueprint #04', speed: 'ECE -96.6%',
+          title: 'Temperature Scaling & 15-Bin Reliability Calibration',
+          what: 'Fixes neural overconfidence so a 0.90 predicted probability means genuine 90% empirical accuracy.',
+          how: 'Parameterizes T = exp(u) > 0 for unconstrained convex NLL minimization and runs 64-step safeguarded Golden-Section search in vectorized NumPy + np.searchsorted 15-bin reliability diagrams.',
+          why: 'Calibrates 100,000 × 10 logits (1M values) in 220.6 ms with zero SciPy dependency and zero model retraining.',
+          code: 'fit_temperature_scaling(val_logits, val_labels, mode="multiclass", n_bins=15)',
+          doc: 'docs.html#production-blueprint',
+          nb: 'notebooks/01_classification_long_tail_calibration_sla.ipynb',
+        },
+        {
+          cat: 'calibration', tag: 'Blueprint #05', speed: '133.3 ms (1M probs)',
+          title: 'Exact O(N log N) Multi-Label SLA Threshold Optimizer',
+          what: 'Replaces default 0.50 cutoffs with optimal per-class probability thresholds tuned to business SLAs (e.g. Max Recall @ Precision ≥ 95%).',
+          how: 'Performs one mergesort per class + np.cumsum TP/FP/FN arrays and evaluates EVERY distinct probability boundary exactly across 5 objectives (max_f1, max_fbeta, max_recall_at_precision, max_precision_at_recall, min_expected_cost).',
+          why: 'Machine-precision global optimum in 133.3 ms on 50k × 20 probabilities — faster and more accurate than coarse grid searches.',
+          code: 'optimize_multilabel_thresholds(probs, targets, objective="max_recall_at_precision", min_precision=0.90)',
+          doc: 'docs.html#production-blueprint',
+          nb: 'notebooks/01_classification_long_tail_calibration_sla.ipynb',
+        },
+        {
+          cat: 'calibration', tag: 'Blueprint #06', speed: 'Vectorized NMS',
+          title: 'Per-Class Detection Confidence & NMS IoU Tuner',
+          what: 'Tunes per-class detection confidence and NMS IoU thresholds across class-aware, class-agnostic, and NMS-free (DETR) regimes.',
+          how: 'Runs vectorized NumPy greedy IoU NMS and sweeps per-class (conf, nms_iou) grids against validation GT boxes to output a ready-to-serve JSON config.',
+          why: 'Tiny bolts and massive pallets never share the same optimal threshold — per-class tuning lifts Macro-F1 immediately without retraining.',
+          code: 'optimize_detection_per_class_nms(val_samples, nms_mode="class_aware")',
+          doc: 'docs.html#production-blueprint',
+          nb: 'notebooks/02_object_detection_sahi_obb_static_ptq.ipynb',
+        },
+        {
+          cat: 'calibration', tag: 'Blueprint #07', speed: '28.1 ms (2k boxes)',
+          title: 'SAHI Tiled Detection + Weighted Boxes Fusion (WBF)',
+          what: 'Detects tiny objects in 4K/8K frames by slicing overlapping tiles and fusing border detections without double-counting.',
+          how: 'Generates overlapping tile windows, projects tile coordinates back to global 4K space, and runs vectorized Solovyev et al. Weighted Boxes Fusion (confidence-weighted box averaging) or vectorized NMS.',
+          why: 'Fuses 2,000 raw tile boxes in 28.1 ms with tighter localization accuracy than greedy cross-tile NMS.',
+          code: 'run_sahi_tiled_detection(img_4k, detector_fn, tile_size=640, overlap_ratio=0.2, merge_mode="wbf")',
+          doc: 'docs.html#production-blueprint',
+          nb: 'notebooks/02_object_detection_sahi_obb_static_ptq.ipynb',
+        },
+        {
+          cat: 'seg_ptq', tag: 'Blueprint #08', speed: '0% OBB clip · ~9× smoother',
+          title: 'Box/OBB Augmentations & Seamless Feather Tile Stitcher',
+          what: 'Offline 4-Image Mosaic, MixUp, IoU-guarded Copy-Paste, angle-safe OBB rotation, and seamless 100MP tile stitching.',
+          how: 'OBB rotation transforms exact 4 corners via affine matrix M with expand=True; tile stitching accumulates float32 pixels weighted by 2D separable raised-cosine (Hann) overlap ramps.',
+          why: 'Cuts tile seam cliffs ~9× (23.0 → 2.54 px) in 231 ms @ 2048×2048 and rotates 50 OBBs in 52.8 ms with zero corner clipping.',
+          code: 'stitch_tiles_weighted(tiles_dir, out_png)  # or augment_obb_rotate(img, obbs, angle_deg=35, expand=True)',
+          doc: 'docs.html#production-blueprint',
+          nb: 'notebooks/03_segmentation_feather_stitch_morphology_panoptic.ipynb',
+        },
+        {
+          cat: 'seg_ptq', tag: 'Blueprint #09', speed: '5.37 ms @ 1080p',
+          title: 'Morphological Mask Cleanup & Panoptic Quality (PQ)',
+          what: 'Cleans noisy SAM/SegFormer masks into crisp polygons and evaluates unified things + stuff Panoptic Quality.',
+          how: 'Chains C++ OpenCV connectedComponentsWithStats speckle pruning, RETR_EXTERNAL flood-fill hole repair, elliptical open/close, and approxPolyDP; Panoptic Quality pairs unique IoU > 0.5 matches per Kirillov et al.',
+          why: 'Full 1080p HD mask cleanup + polygon extraction runs in 5.37 ms (~186 FPS on CPU).',
+          code: 'postprocess_segmentation_mask(mask, min_area_px=64, fill_holes=True)  # & evaluate_panoptic(...)',
+          doc: 'docs.html#production-blueprint',
+          nb: 'notebooks/03_segmentation_feather_stitch_morphology_panoptic.ipynb',
+        },
+        {
+          cat: 'seg_ptq', tag: 'Blueprint #10', speed: '0.9999 cosine parity',
+          title: 'Static INT8 Mixed-Precision ONNX PTQ (Head Protected)',
+          what: 'Compresses ONNX backbones to Static INT8 with calibration data while shielding box-regression heads in FP32/FP16.',
+          how: 'detect_output_head_nodes() walks k hops backward from graph.output to auto-populate nodes_to_exclude for ONNX Runtime QDQ quantize_static (MinMax / Entropy / Percentile) + parity verification.',
+          why: 'Avoids bounding-box coordinate rounding collapse while retaining INT8 backbone speedups.',
+          code: 'quantize_onnx_static_mixed_precision("det.onnx", "det_mixed_int8.onnx", protect_head_nodes=True)',
+          doc: 'docs.html#production-blueprint',
+          nb: 'notebooks/02_object_detection_sahi_obb_static_ptq.ipynb',
+        },
+        {
+          cat: 'ocr_vlm', tag: 'Blueprint #11', speed: '115k VINs/s · 1.26 ms PTQ',
+          title: 'OCR Deskew/Checksums & VLM Schema/PTQ Auditor',
+          what: 'Production Detect→Deskew→Validate OCR engine (VIN/IBAN/Luhn/Regex/Lexicon + CER/WER) + VLM JSON-Schema/Count hallucination auditor & 64–128 PTQ pack exporter.',
+          how: 'Otsu minAreaRect angle normalization + 4-pt perspective warp + LAB CLAHE; deterministic ISO checksum & 0↔O/1↔I/5↔S auto-repair; zero-dep JSON Schema + GT-box count check; greedy O(N·K) farthest-point k-center diversity sampler.',
+          why: '1,000 VIN CER/WER + checksum audits run in 8.68 ms; 64 diverse VLM PTQ samples export in 1.26 ms.',
+          code: 'validate_ocr_text("1HGCM82633AOO4352", validator="vin")  # -> "1HGCM82633A004352" (valid=True)',
+          doc: 'docs.html#production-blueprint',
+          nb: 'notebooks/04_ocr_detect_deskew_validate_cer_wer.ipynb',
+        },
+        {
+          cat: 'spatial_shadow', tag: 'Blueprint #12', speed: '2,000 FPS · 143k/s',
+          title: '3D Calibration Gate, 6-DOF Kalman+Hungarian & Shadow Mode',
+          what: 'Pre-ingestion Camera-LiDAR extrinsic gate, 3D cuboid jitter smoothing + 180° flip detection, and Shadow Mode Prod A vs Candidate B canary rollout loop.',
+          how: 'Checks ||R^T R - I||, det(R)=+1, FoV & 3D→2D IoU; exact pure-NumPy O(n³) Kuhn-Munkres Hungarian + 6-DOF constant-velocity Kalman filter; canonical PSI/KL drift auto-routing hard frames into Maker-Checker Review Queue.',
+          why: '50k-pt calibration check in 1.69 ms (~590 Hz), 3D tracker at 2,000 FPS (-68.9% jitter, zero SciPy), and 1,000-frame Shadow audit in 6.96 ms.',
+          code: 'evaluate_shadow_rollout(obs, task="detection", auto_enqueue_review=True, review_engine=reviews)',
+          doc: 'docs.html#production-blueprint',
+          nb: 'notebooks/06_3d_lidar_calibration_kalman_shadow_rollout.ipynb',
+        },
+      ];
+
+      const NOTEBOOKS = [
+        {
+          num: '01', file: '01_classification_long_tail_calibration_sla.ipynb',
+          title: 'Classification, Long-Tail & Calibration',
+          metrics: '16 cells · 0% leakage · 10.5× imbalance cut · Macro-F1 0.963 → 1.000',
+          desc: 'Camera-grouped Smart Split v2 → Cui Effective-Number weights → external classifier training → Temperature Scaling → exact Multi-Label SLA thresholds → Shadow Canary gate.',
+        },
+        {
+          num: '02', file: '02_object_detection_sahi_obb_static_ptq.ipynb',
+          title: '4K Detection, SAHI+WBF, OBB & Static PTQ',
+          metrics: '14 cells · 0% OBB clip · 8.4 ms SAHI · 0.99993 INT8 cosine',
+          desc: 'Mosaic-4 / MixUp / Copy-Paste / OBB Rotate → SAHI 16-tile WBF fusion → Per-Class NMS tuning → Static INT8 head-protected ONNX PTQ → Golden Slice CI gate.',
+        },
+        {
+          num: '03', file: '03_segmentation_feather_stitch_morphology_panoptic.ipynb',
+          title: 'Seamless Tile Stitch, Morphology & Panoptic PQ',
+          metrics: '8 cells · ~9× seam drop (23.0 → 2.54) · 0.62 ms mask cleanup · PQ 0.936',
+          desc: 'Compare hard tile paste vs 2D Hann raised-cosine feather blending, remove speckles & fill holes into clean polygons, and compute Kirillov Panoptic Quality.',
+        },
+        {
+          num: '04', file: '04_ocr_detect_deskew_validate_cer_wer.ipynb',
+          title: 'OCR Deskew, Checksums & CER/WER',
+          metrics: '10 cells · 0% template leak · 5.04° auto-deskew · 5/5 validators',
+          desc: 'Synthetic OCR crops → vendor_template split → auto-deskew + CLAHE → ISO 3779 VIN, IBAN, Luhn, Regex & Lexicon repair (0↔O, 1↔I) → CER/WER.',
+        },
+        {
+          num: '05', file: '05_vlm_sft_schema_audit_ptq_calibration.ipynb',
+          title: 'VLM JSON-Schema Audit & 64-Sample PTQ Pack',
+          metrics: '6 cells · catches count hallucinations · 1.26 ms diversity pack (0.831)',
+          desc: 'Validate VLM structured JSON against strict schema + deterministic GT-box counts, then export 64 maximally diverse image-text calibration pairs for AWQ/AutoRound/imatrix.',
+        },
+        {
+          num: '06', file: '06_3d_lidar_calibration_kalman_shadow_rollout.ipynb',
+          title: '3D LiDAR Calibration, Kalman & Shadow Mode',
+          metrics: '10 cells · 2 km geo-fence · det(R)=-1 caught · -67.7% 3D jitter',
+          desc: 'WGS-84 geo-fence split → Camera-LiDAR calibration gate → 6-DOF Kalman + Hungarian tracker catching 180° yaw flips → Shadow Mode PSI drift gate.',
+        },
+      ];
+
+      // 1. Modality workflow selector
+      const modOut = document.getElementById('modality-output');
+      const renderMod = (key) => {
+        const m = MODALITIES[key] || MODALITIES.classification;
+        modOut.innerHTML = `
+          <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-start;gap:12px;">
+            <div>
+              <h3 style="margin:0 0 6px;font-size:20px;">${m.title}</h3>
+              <p class="res-meta-block" style="max-width:780px;">${m.summary}</p>
+            </div>
+            <div style="display:flex;gap:10px;flex-wrap:wrap;">
+              <a class="btn btn-primary btn-sm" href="https://github.com/nikhilgiji/OcuCycle/blob/main/${m.notebook}" target="_blank" rel="noopener noreferrer">Open Notebook ↗</a>
+              <a class="btn btn-secondary btn-sm" href="${m.docs}">Read Full Guide →</a>
+            </div>
+          </div>
+          <div class="wf-steps">
+            ${m.steps.map(s => `
+              <div class="wf-step">
+                <div class="num">${s.num}</div>
+                <h4>${s.title}</h4>
+                <p>${s.body}</p>
+              </div>
+            `).join('')}
+          </div>
+        `;
+      };
+      renderMod('classification');
+      document.querySelectorAll('#modality-tabs .res-pill').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          document.querySelectorAll('#modality-tabs .res-pill').forEach((b) => b.classList.remove('active'));
+          btn.classList.add('active');
+          renderMod(btn.dataset.mod);
+        });
+      });
+
+      // 2. Feature deep-dive cards
+      const ddGrid = document.getElementById('deep-dive-grid');
+      const renderDeepDives = (cat) => {
+        const rows = cat === 'all' ? DEEP_DIVES : DEEP_DIVES.filter((d) => d.cat === cat);
+        ddGrid.innerHTML = rows.map((d) => `
+          <article class="res-card">
+            <div class="res-card-top">
+              <span class="res-tag">${d.tag}</span>
+              <span class="res-speed">${d.speed}</span>
+            </div>
+            <h3>${d.title}</h3>
+            <p class="res-meta-block"><strong>What &amp; When:</strong> ${d.what}</p>
+            <p class="res-meta-block"><strong>Implementation:</strong> ${d.how}</p>
+            <p class="res-meta-block"><strong>Why It’s Fast:</strong> ${d.why}</p>
+            <pre class="res-code"><code>${d.code.replace(/</g, '&lt;')}</code></pre>
+            <div class="res-links">
+              <a href="${d.doc}">Read Docs →</a>
+              ${d.nb ? `<a href="https://github.com/nikhilgiji/OcuCycle/blob/main/${d.nb}" target="_blank" rel="noopener noreferrer">Jupyter Cookbook ↗</a>` : ''}
+            </div>
+          </article>
+        `).join('');
+      };
+      renderDeepDives('all');
+      document.querySelectorAll('#feature-filters .res-pill').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          document.querySelectorAll('#feature-filters .res-pill').forEach((b) => b.classList.remove('active'));
+          btn.classList.add('active');
+          renderDeepDives(btn.dataset.cat);
+        });
+      });
+
+      // 3. Notebooks grid
+      const nbGrid = document.getElementById('notebooks-grid');
+      nbGrid.innerHTML = NOTEBOOKS.map((n) => `
+        <article class="res-card">
+          <div class="res-card-top">
+            <span class="res-tag">Notebook ${n.num}</span>
+            <span class="res-speed">Executed · 0 Errors</span>
+          </div>
+          <h3>${n.title}</h3>
+          <p class="res-meta-block">${n.desc}</p>
+          <p class="res-meta-block" style="font-family:'JetBrains Mono',monospace;font-size:11.5px;color:var(--accent);">${n.metrics}</p>
+          <div class="res-links">
+            <a href="https://github.com/nikhilgiji/OcuCycle/blob/main/notebooks/${n.file}" target="_blank" rel="noopener noreferrer">View on GitHub ↗</a>
+            <a href="docs.html#production-blueprint">Docs Playbook →</a>
+          </div>
+        </article>
+      `).join('');
+
+      // Copy buttons
+      document.querySelectorAll('[data-copy-text]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          navigator.clipboard?.writeText(btn.dataset.copyText).catch(() => {});
+          const t = document.getElementById('toast');
+          if (t) {
+            t.textContent = 'Copied to clipboard';
+            t.classList.add('show');
+            setTimeout(() => t.classList.remove('show'), 1800);
+          }
+        });
+      });
+    })();
+  </script>
+</body>
+</html>

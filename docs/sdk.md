@@ -49,7 +49,7 @@ client = OcuCycle.from_env()
 | Namespace | Method | Signature & Return Type |
 | :--- | :--- | :--- |
 | **Root** | `health()` | `() -> dict` (`GET /api/v1/health/ready`) |
-| **Root** | `_request(method, path, **kwargs)` | Direct authenticated JSON request to any of the 248 REST endpoints |
+| **Root** | `_request(method, path, **kwargs)` | Direct authenticated JSON request to any of the 271 REST operations |
 | **`.video`** | `list_sources(root_alias="input", relative_dir="")` | `-> list[dict]` |
 | **`.video`** | `probe(relative_path, root_alias="input")` | `-> dict` (FPS, resolution, codec, duration) |
 | **`.video`** | `extract_frames(source_paths, output_relative_dir, *, mode="every_nth", every_nth=10, target_fps=2.0, prefix="", image_format="jpg", input_root_alias="input", output_root_alias="output", idempotency_key=None)` | `-> JobHandle` |

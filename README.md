@@ -41,7 +41,7 @@ OcuCycle V4.1 ships via **three clean, reliable paths** — zero monolithic `.ex
 | Your Use Case | Recommended Option | Folder Browsing & GPU Behavior |
 |---|---|---|
 | **Solo Laptop / Mac (Apple Silicon MPS) / Full Local Folder Access** | **PyPI (`pip install ocucycle`)** or **Build from Source** | Opens real native **macOS Finder / Windows Explorer** on any local folder + unlocks **Apple Silicon Metal/MPS** or local CUDA GPU |
-| **Solo Zero-Setup Docker Workstation (No Login, No Postgres)** | **`docker/compose.solo.yml`** (`0-CVE` Chainguard Wolfi) | Strictly `127.0.0.1:8080`, zero `.env` needed — browses any local dataset folder you mount via `OCUCYCLE_INPUT_HOST` / `OCUCYCLE_OUTPUT_HOST` |
+| **Solo Zero-Setup Docker Workstation (No Login, No Postgres)** | **`docker/compose.solo.yml`** (`0-CVE` Chainguard Wolfi) | Strictly `127.0.0.1:8080`, zero `.env` needed — automatically mounts **Downloads, Documents & Desktop** zero-copy into the Browse picker (macOS, Windows & Linux; never `~/.ssh`/`~/.aws`/`Keychains`) + optional `OCUCYCLE_EXTRA_HOST` drive + browser **Upload Folder** fallback |
 | **Company / Lab Multi-Engineer Team Server** | **`docker/docker-compose.yml` (`--profile team-cpu` / `team-gpu`)** | Shared PostgreSQL 16 + Built-In Accounts/RBAC or Enterprise SSO + 1-click Private/Shared projects; teammates open the server URL in their browser and work over mounted **NAS / NFS / S3** storage |
 
 1. **PyPI (`pip install ocucycle`) + 60-Second Instant Demo** *(Fastest local start)* — Includes the bundled React UI, Built-In Docs Portal, embedded DuckDB/PyArrow engine, `ocucycle demo`, 4 dataset migrators, and `OcuCycleDataset` Jupyter/PyTorch SDK.
@@ -68,20 +68,23 @@ OCUCYCLE_OPEN_IN_BROWSER=1 python -m visionops.desktop
 
 ### A. Solo Local Workstation (`docker/compose.solo.yml` — Zero `.env` / Zero Postgres Required)
 
-> **Folder Access Note:** Because Docker runs in an isolated Linux container, OcuCycle inside Docker can only see host directories you explicitly mount via `OCUCYCLE_INPUT_HOST` / `OCUCYCLE_OUTPUT_HOST` (for security). If you want native **macOS Finder / Windows Explorer** browsing across arbitrary local folders or Apple Silicon Metal/MPS GPU acceleration, use **PyPI (`pip install ocucycle`)** or **Option 2 (Build from Source)**.
+> **Cross-OS Local Folder Browsing (macOS, Windows & Linux):** `docker/compose.solo.yml` automatically mounts your **Downloads**, **Documents**, and **Desktop** folders (via `${HOME:-${USERPROFILE}}` — working out of the box on macOS, Linux, and Windows PowerShell/CMD/WSL2) into the **My Computer** tabs of OcuCycle's Browse modal with zero file copying — while **never** mounting `~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.kube`, or `~/Library/Keychains`. Need another drive (e.g. `/Volumes/MySSD` or `D:\Datasets`)? Pass `OCUCYCLE_EXTRA_HOST`. Even with bare `docker run` (no mounts), click **Upload Folder** inside the Browse modal to stream any folder via your OS picker. For Apple Silicon Metal/MPS GPU acceleration, use **PyPI (`pip install ocucycle`)** or **Option 2 (Build from Source)**.
 
-#### CPU Solo Workstation (macOS, Linux, Windows Docker Desktop)
+#### CPU Solo Workstation (macOS, Linux, Windows PowerShell / CMD / WSL2)
 ```bash
 git clone https://github.com/nikhilgiji/OcuCycle.git
 cd OcuCycle
 
-# Zero-config local solo launch (127.0.0.1:8080, no login, no Postgres)
+# Zero-config local solo launch (127.0.0.1:8080, no login, no Postgres; auto-mounts Downloads/Documents/Desktop)
 docker compose -f docker/compose.solo.yml up --build
 
-# Or mount your own local videos & datasets folders straight into OcuCycle's Browse picker:
-OCUCYCLE_INPUT_HOST=~/Videos \
-OCUCYCLE_OUTPUT_HOST=~/Datasets \
-docker compose -f docker/compose.solo.yml up --build
+# Optional: also expose an external SSD or custom dataset drive as the "Local" tab
+# macOS / Linux:
+OCUCYCLE_EXTRA_HOST=/Volumes/MySSD docker compose -f docker/compose.solo.yml up
+# Windows PowerShell:
+# $env:OCUCYCLE_EXTRA_HOST="D:\Datasets"; docker compose -f docker/compose.solo.yml up
+# Native Linux (if host ~/Downloads is chmod 700):
+# OCUCYCLE_UID=$(id -u) OCUCYCLE_GID=$(id -g) docker compose -f docker/compose.solo.yml up
 ```
 
 #### NVIDIA CUDA GPU Solo Workstation (Linux / WSL2 with NVIDIA Container Toolkit)
@@ -190,6 +193,7 @@ Open **http://127.0.0.1:8080** (built-in unified Documentation Portal at **http:
 | **Curation, Shards & Post-Training (SFT/RLHF/GRPO)** | Content-addressed blob store (`415.5 MB/s` SHA-256), sequential **WebDataset `.tar`** sharding (`1,659 MB/s` crash-resumable stream), motion-gated keyframes, SemDeDup coresets, deterministic **PII face/plate redaction** + SHA-256 receipts, weighted mixtures, **Multimodal SFT Packager & Hygiene Gate** (Qwen-VL/ShareGPT/LLaVA), **Blind Elo RLHF-V Arena** (TRL DPO/KTO/RM), **Verifiable RLVR / GRPO**, and Polars/FAISS/Ray scale accelerators. |
 | **Experimental 3D Spatial & Ray Compute** | Instanced **WebGL2 3D Viewer** for LiDAR point clouds (`.pcd`, `.ply`, `.las`), 3D oriented cuboids, camera frustums, and BEV projections; bounded-RAM **MCAP / ROS2 / nuScenes** ring-buffer streaming; and multi-node **Ray Cluster** distributed job pools. |
 | **AI Studios, Live Telemetry, Eval & Conversion** | **SAM 2 / SAM 3 / DINOv3+SAM 2**, **Depth Anything V2 (Relative & Metric)**, **Grounding DINO / RT-DETR**, 7-task Live Inference with Plotly telemetry, Multi-Task Evaluation (**TIDE + Safe RSI**, mIoU/Dice, Depth AbsRel/RMSE/δ1–3, Classification F1, Label Noise, Slice Regression, Flicker, Quantization Parity), ONNX/TorchScript/CoreML/TFLite conversion + ORT parity, and approval-gated **MCP Agent** + S3/Label Studio/MLflow/SQL integrations. |
+| **Production CV Blueprint Lab (12 SOTA Engines)** | **Smart Splitting v2** (`673k samples/s`, fixed `98/1/1`, entity/geo-fence/template grouping, iterative multi-label, `0%` leakage), **Long-Tail Sampling Weights**, **Named Golden Slices CI Gate**, **Temperature Scaling (ECE)**, **Exact Multi-Label SLA Thresholds**, **Per-Class Detection NMS Tuner**, **SAHI + WBF**, **Box/OBB Augmentations**, **Seamless Feather Tile Stitcher**, **Morphological Mask Cleanup**, **Panoptic PQ**, **Static INT8 Mixed-Precision ONNX PTQ**, **OCR Deskew + VIN/IBAN/Luhn/CER/WER**, **VLM JSON-Schema/Count Auditor + 64–128 PTQ Pack**, **3D Calibration Gate + 6-DOF Kalman/Hungarian Tracker**, and **Shadow Mode → Maker-Checker Review Queue**. See [docs/production-blueprint.md](docs/production-blueprint.md) & [notebooks/](notebooks/). |
 
 ---
 
@@ -209,6 +213,25 @@ Measured directly on **Apple M5 Pro** (`Darwin 25.5.0 arm64` · 15 CPU cores · 
 | **Standard** | Polars Metadata Pre-Filter (`F010`) | 100,000 rows (`71,083` kept) | **`28,047.3 rows/s`** (`35.7 MB` py peak) | PASS |
 | **Standard** | ANN Cosine Deduplication (`numpy_chunked_blas`) | 2,000 × 128-d vectors | **`204,081.6 vecs/s`** (`9.8 ms`, 200 clusters) | PASS |
 | **Standard** | Peak Process Memory (Full 8-Engine Standard Suite) | All stages (`8.375 s`) | **`393.45 MB`** (`< 1,024 MB`) | PASS |
+| **Blueprint** | Smart Split v2 (Iterative Multi-Label, 5k Groups, 0% Leakage) | 100,000 samples | **`673,854 samples/s`** (`148.4 ms`, TVD `0.00525`) | PASS |
+| **Blueprint** | Temperature Scaling + 15-Bin ECE / Exact SLA Thresholds | 100k×10 logits / 50k×20 | **`220.6 ms`** (ECE `-96.6%`) · **`133.3 ms`** | PASS |
+| **Blueprint** | 1080p Mask Cleanup / 3D Calib Gate / 3D Kalman+Hungarian | 1080p / 50k pts / 100×15 | **`5.37 ms`** · **`1.69 ms`** · **`50.0 ms`** (`-68.9%` jitter) | PASS |
+| **Blueprint** | Shadow Mode Disagreement & PSI Drift Collector | 1,000 live frames | **`6.96 ms`** (`~143k frames/s`, `PSI=0.037`) | PASS |
+
+---
+
+## End-to-End Jupyter Cookbooks (`notebooks/`)
+
+Unsure *where* each tool fits in a real CV workflow? Run any of our **6 self-contained Jupyter cookbooks** ([notebooks/README.md](notebooks/README.md)) covering the full **Studio Data Prep → External Training → OcuCycle Post-Training Calibration/PTQ → Shadow Rollout** cycle:
+
+| Cookbook | Modality & Closed-Loop Workflow |
+| :--- | :--- |
+| **[01_classification_long_tail_calibration_sla.ipynb](notebooks/01_classification_long_tail_calibration_sla.ipynb)** | Smart Split v2 (`camera_id`) → Long-Tail Effective-Number Weights → External Training → Temperature Scaling (ECE) → Exact Multi-Label SLA Thresholds → Shadow Mode |
+| **[02_object_detection_sahi_obb_static_ptq.ipynb](notebooks/02_object_detection_sahi_obb_static_ptq.ipynb)** | Mosaic-4 / MixUp / Copy-Paste / Angle-Safe OBB Rotate → SAHI + WBF → Per-Class NMS Tuner → Static INT8 Mixed-Precision ONNX PTQ → Golden Slice CI Gate |
+| **[03_segmentation_feather_stitch_morphology_panoptic.ipynb](notebooks/03_segmentation_feather_stitch_morphology_panoptic.ipynb)** | Seamless Raised-Cosine Feather Tile Stitching vs. Hard Paste → Morphological Mask Cleanup + Polygons → Kirillov Panoptic Quality (`PQ = SQ × RQ`) |
+| **[04_ocr_detect_deskew_validate_cer_wer.ipynb](notebooks/04_ocr_detect_deskew_validate_cer_wer.ipynb)** | Synthetic OCR Crops → `vendor_template` Split → Auto-Deskew + CLAHE → ISO 3779 VIN / IBAN / Luhn / Regex / Lexicon Auto-Repair → CER/WER |
+| **[05_vlm_sft_schema_audit_ptq_calibration.ipynb](notebooks/05_vlm_sft_schema_audit_ptq_calibration.ipynb)** | Strict JSON-Schema & Deterministic GT-Box Count-Offload Hallucination Audit → Farthest-Point 64-Sample PTQ Calibration Pack (`AWQ`/`AutoRound`/`imatrix`) |
+| **[06_3d_lidar_calibration_kalman_shadow_rollout.ipynb](notebooks/06_3d_lidar_calibration_kalman_shadow_rollout.ipynb)** | Geo-Fence Split (`2 km` grid) → Camera-to-LiDAR Calibration Gate (`det(R)=+1`) → 6-DOF Kalman + Hungarian Tracker (`-68%` jitter) → Shadow Mode Canary Gate |
 
 ---
 
@@ -284,10 +307,10 @@ ocucycle security verify-audit
 
 OcuCycle ships **two purpose-built documentation portals** so both hands-on visual learners and API/SDK integrators get exactly what they need:
 
-1. **Interactive Product, Architecture & Examples Guide ([website/docs.html](website/docs.html) · `/docs-portal/docs.html`):**
-   - **32 deeply explained guides** with `⌘K` instant search — every Studio and V4.1 feature explained in plain language (*what it is & why it exists*), *backend architecture under the hood*, *step-by-step UI/CLI instructions*, and *complete worked real-world examples*.
+1. **Interactive Product, Architecture & Examples Guide ([website/docs.html](website/docs.html) · `/docs-portal/docs.html`) & Engineering Resources ([website/resources.html](website/resources.html)):**
+   - **33 deeply explained guides** with `⌘K` instant search + interactive modality workflow selector, 16 speed-engineering deep-dives, **6 runnable Jupyter Cookbooks** ([`notebooks/`](notebooks/)), and verified Apple M5 Pro benchmarks.
 2. **Technical Developer Reference ([Read the Docs](https://ocucycle.readthedocs.io/en/latest/) · `docs/`):**
-   - Rigorous developer specifications for the **Python SDK** ([`docs/sdk.md`](docs/sdk.md): `OcuCycle`, `AsyncOcuCycle`, `OcuCycleDataset`, `OcuCycleView`, `@ocucycle_operator`), all **248 REST API endpoints & 45+ CLI commands** ([`docs/api-and-cli.md`](docs/api-and-cli.md)), **Security, RBAC & Operations** ([`docs/security-and-ops.md`](docs/security-and-ops.md)), and live **OpenAPI / Swagger** at `/docs`.
+   - Rigorous developer specifications for the **Python SDK** ([`docs/sdk.md`](docs/sdk.md): `OcuCycle`, `AsyncOcuCycle`, `OcuCycleDataset`, `OcuCycleView`, `@ocucycle_operator`), all **271 REST API operations & 45+ CLI commands** ([`docs/api-and-cli.md`](docs/api-and-cli.md)), the **12 Production CV Blueprint Engines** ([`docs/production-blueprint.md`](docs/production-blueprint.md)), **Security, RBAC & Operations** ([`docs/security-and-ops.md`](docs/security-and-ops.md)), and live **OpenAPI / Swagger** at `/docs`.
 
 - **Medium Architecture Deep Dive:** [Inside OcuCycle: Building a Self-Hosted, MCP-Native Computer Vision Workspace with Safe Recursive Self-Improvement](https://medium.com/@nikhilfrancisgiji/inside-ocucycle-building-a-self-hosted-mcp-native-computer-vision-workspace-with-safe-c1abae9925bb)
 - **Governance & Specs:** [SECURITY.md](SECURITY.md) · [THREAT_MODEL.md](THREAT_MODEL.md) · [CONTRIBUTING.md](CONTRIBUTING.md) · [CHANGELOG.md](CHANGELOG.md) · [NOTICE](NOTICE)

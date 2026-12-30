@@ -42,6 +42,7 @@ nav:
   - REST API & CLI Reference: api-and-cli.md
   - Security, RBAC & Operations: security-and-ops.md
   - Workflows Guide: workflows.md
+  - Production CV Blueprint (12 Engines): production-blueprint.md
   - AI & Deployment Studios: ai-studios.md
   - Integrations Hub & Agent: integrations.md
   - Architecture & Deep Dive: ARCHITECTURE_AND_DEEP_DIVE.md

@@ -3,9 +3,35 @@
 from __future__ import annotations
 
 import os
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+
+FORBIDDEN_BROWSE_SEGMENTS: frozenset[str] = frozenset(
+    {
+        ".ssh",
+        ".aws",
+        ".gnupg",
+        ".kube",
+        ".docker",
+        ".config",
+        ".env",
+        "keychains",
+        "appdata",
+    }
+)
+_FORBIDDEN_SYSTEM_PREFIXES: tuple[Path, ...] = (
+    Path("/etc"),
+    Path("/private/etc"),
+    Path("/proc"),
+    Path("/sys"),
+    Path("/dev"),
+    Path("/var/run"),
+    Path("/private/var/run"),
+    Path("/root"),
+    Path("/System"),
+)
 
 from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -82,8 +108,50 @@ class Settings(BaseSettings):
     max_concurrent_inference: int = 2  # Concurrency cap for synchronous predict endpoints (S08)
     max_predict_batch_size: int = 64  # Max frames/images per synchronous predict request (S08)
     server_mode: str = "local"  # "local" | "docker" | "team"
+    browse_roots: str = ""  # Optional comma-separated Label=/abs/path mounts (e.g. Downloads=/host/Downloads or NAS=/mnt/nas)
     sam2_checkpoint: Path = Path("./models/sam2.1_hiera_large.pt")
     sam2_config: str = "configs/sam2.1/sam2.1_hiera_l.yaml"
+
+    def parsed_browse_roots(self) -> list[tuple[str, str, Path]]:
+        """Parse and security-filter OCUCYCLE_BROWSE_ROOTS (Label=/abs/path pairs)."""
+        raw = (self.browse_roots or "").strip()
+        if not raw:
+            return []
+        reserved = {"output", "input", "project", "data", "models"}
+        seen: set[str] = set()
+        results: list[tuple[str, str, Path]] = []
+        for item in re.split(r"[,;]+", raw):
+            token = item.strip()
+            if not token:
+                continue
+            if "=" in token:
+                label_raw, path_raw = token.split("=", 1)
+                label = label_raw.strip()
+                path_str = path_raw.strip()
+            else:
+                path_str = token
+                label = Path(path_str).name or "Local"
+            if not path_str:
+                continue
+            slug = re.sub(r"[^a-z0-9_-]+", "_", label.lower()).strip("_") or "host"
+            if slug in reserved or slug in seen:
+                continue
+            try:
+                resolved = Path(path_str).expanduser().resolve()
+            except OSError:
+                continue
+            # Never expose filesystem root or OS credential / system trees
+            if resolved == resolved.parent:
+                continue
+            if any(part.lower() in FORBIDDEN_BROWSE_SEGMENTS for part in resolved.parts):
+                continue
+            if any(resolved == prefix or prefix in resolved.parents for prefix in _FORBIDDEN_SYSTEM_PREFIXES):
+                continue
+            if not resolved.exists() or not resolved.is_dir():
+                continue
+            seen.add(slug)
+            results.append((slug, label or slug.title(), resolved))
+        return results
 
     @property
     def db_path(self) -> Path:

@@ -1,6 +1,6 @@
 # REST API & Unified CLI Technical Reference (`v4.1.0`)
 
-OcuCycle exposes **248 FastAPI REST endpoints** (live Swagger UI at `http://127.0.0.1:8080/docs`, OpenAPI JSON at `/openapi.json`) and a **45+ command unified CLI** installed as both `ocucycle` and `vision`.
+OcuCycle exposes **271 FastAPI REST operations** (live Swagger UI at `http://127.0.0.1:8080/docs`, OpenAPI JSON at `/openapi.json`) and a **45+ command unified CLI** installed as both `ocucycle` and `vision`.
 
 ---
 
@@ -21,7 +21,7 @@ OcuCycle exposes **248 FastAPI REST endpoints** (live Swagger UI at `http://127.
 
 ---
 
-## 2. Complete REST API Specification (248 Endpoints)
+## 2. Complete REST API Specification (271 Operations)
 
 ### A. Health, System, Filesystem Picker & Alembic Migrations
 | Method | Endpoint | Description |
@@ -155,6 +155,18 @@ OcuCycle exposes **248 FastAPI REST endpoints** (live Swagger UI at `http://127.
 | `GET/POST` | `/api/v1/conversion/capabilities` · `/conversion/convert` | Model export compatibility matrix + ONNX / TorchScript / CoreML / TFLite / TensorRT plan + ORT parity check |
 | `GET/POST/DELETE` | `/api/v1/presets[/{id}]` · `/api/v1/mcp/manifest` · `/mcp/call` · `/agent/test-connection` · `/agent/plan` · `/agent/execute` · `/advisors/eval-arena` · `/model-recommend` · `/active-learning/prioritize` | Presets, MCP tool server, 5-provider BYOM Agent with mandatory human approval gate, Eval Arena & Active Learning |
 | `POST` | `/api/v1/integrations/s3/list\|download\|upload` · `/label-studio/push` · `/mlflow/push` · `/sql/export-manifest` | S3/MinIO, Label Studio push, MLflow sync & SQL database manifest export |
+
+### N. Production CV Blueprint Lab (12 Inference-Only SOTA Engines)
+| Method | Endpoint | Description |
+| :--- | :--- | :--- |
+| `POST` | `/api/v1/v3/blueprint/smart-split` · `/long-tail-weights` | Smart Splitting v2 (fixed counts, entity/geo/template grouping, iterative multi-label, `0%` leakage) & Cui/Temperature `WeightedRandomSampler` weights |
+| `GET/POST/DELETE` | `/api/v1/v3/blueprint/golden-slices[/{name}]` · `/golden-slices/evaluate` | Persistent named Golden Evaluation Slices & deterministic CI regression gate (`exit_code` `0` vs `2`) |
+| `POST` | `/api/v1/v3/blueprint/calibration/temperature-scale` · `/multilabel-thresholds` · `/detection/per-class-nms` | Temperature Scaling (ECE/Brier/15-bin reliability), exact $O(N \log N)$ multi-label SLA thresholds & per-class detection NMS/conf tuning |
+| `POST` | `/api/v1/v3/blueprint/detection/sahi-merge` · `/image/stitch-weighted` · `/image/box-augment` | SAHI+WBF cross-tile box fusion, 2D Hann raised-cosine feather stitching & Mosaic-4/MixUp/Copy-Paste/angle-safe OBB rotation |
+| `POST` | `/api/v1/v3/blueprint/segmentation/postprocess-mask` · `/evaluation/panoptic` · `/conversion/static-mixed-ptq` | Morphological mask cleanup + polygons, Kirillov Panoptic Quality (`PQ = SQ × RQ`) & Static INT8 mixed-precision ONNX PTQ (FP32 head protection) |
+| `POST` | `/api/v1/v3/blueprint/ocr/validate` · `/evaluate` · `/deskew` · `/synthetic-crops` | Perspective/auto-skew deskew + CLAHE, ISO 3779 VIN / IBAN / Luhn / Regex / Lexicon confusable repair & CER/WER |
+| `POST` | `/api/v1/v3/blueprint/vlm/audit-json-counts` · `/vlm/export-ptq-calibration` | Strict JSON-Schema + GT-box count-offload hallucination audit & farthest-point 64–128 VLM PTQ calibration pack |
+| `POST` | `/api/v1/v3/blueprint/spatial3d/verify-calibration` · `/track-audit` · `/shadow/evaluate` | Camera-LiDAR calibration gate (`det(R)=+1`), 6-DOF 3D Kalman+Hungarian tracker & Shadow Mode PSI drift → Maker-Checker Review Queue |
 
 ---
 

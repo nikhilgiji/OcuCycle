@@ -29,6 +29,7 @@ from visionops.api.auth_helpers import ensure_global_admin, ensure_project_objec
 from visionops.api.auth_routes import MAX_AUTH_BODY_BYTES, create_auth_router
 from visionops.api.upload_guard import StreamingBodyLimitMiddleware, stream_upload_to_destination
 from visionops.api.v3_analytics_routes import create_v3_analytics_router
+from visionops.api.v3_blueprint_routes import create_v3_blueprint_router
 from visionops.api.v3_frontier_routes import create_v3_frontier_router
 from visionops.api.v3_intel_routes import create_v3_intel_router
 from visionops.api.v3_interop_routes import create_v3_interop_router
@@ -472,6 +473,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         )
     )
     app.include_router(create_v3_onboarding_router(cfg, catalog, similarity, analytics, reviews, audit_log=audit_log))
+    app.include_router(
+        create_v3_blueprint_router(
+            cfg,
+            catalog,
+            reviews,
+            auth_store=auth_store,
+            get_project_id=_CURRENT_PROJECT_ID.get,
+        )
+    )
 
     def _current_project_storage_roots() -> list[Path]:
         """Unified project storage roots (input + output) governed by max_project_storage_bytes (R03)."""
@@ -778,20 +788,45 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def health_live() -> dict:
         return {"status": "ok", "version": __version__, "server_mode": cfg.server_mode, "auth_mode": auth_store.auth_mode}
 
-    def _browse_roots_map() -> dict[str, Path]:
+    def _browse_roots_info() -> tuple[dict[str, Path], list[dict[str, str]]]:
         pid = _CURRENT_PROJECT_ID.get()
         proj = catalog.get_project(pid)
         out_root = roots.get_root("output").path.resolve()
         in_root = roots.get_root("input").path.resolve()
         proj_root = Path(proj["root_dir"]).resolve() if proj and proj.get("root_dir") else out_root.parent.resolve()
         data_root = cfg.output_root.resolve().parent.resolve()
-        return {
+        rmap: dict[str, Path] = {
             "output": out_root,
             "input": in_root,
             "project": proj_root,
             "data": data_root,
             "models": cfg.models_dir.resolve(),
         }
+        meta: list[dict[str, str]] = [
+            {"id": "output", "label": "Output", "path": str(out_root), "kind": "workspace"},
+            {"id": "input", "label": "Input", "path": str(in_root), "kind": "workspace"},
+            {"id": "project", "label": "Project", "path": str(proj_root), "kind": "workspace"},
+            {"id": "data", "label": "Data", "path": str(data_root), "kind": "workspace"},
+            {"id": "models", "label": "Models", "path": str(cfg.models_dir.resolve()), "kind": "workspace"},
+        ]
+        for slug, label, host_path in cfg.parsed_browse_roots():
+            rmap[slug] = host_path
+            meta.append({"id": slug, "label": label, "path": str(host_path), "kind": "host"})
+        return rmap, meta
+
+    def _browse_roots_map() -> dict[str, Path]:
+        rmap, _ = _browse_roots_info()
+        return rmap
+
+    def _assert_safe_browse_rel(clean_rel: str) -> None:
+        from visionops.config import FORBIDDEN_BROWSE_SEGMENTS
+
+        parts = [p for p in clean_rel.split("/") if p]
+        if any(p in {".", ".."} or p.startswith(".") or p.lower() in FORBIDDEN_BROWSE_SEGMENTS for p in parts):
+            raise HTTPException(
+                status_code=403,
+                detail="Access to hidden, parent-traversal, or sensitive system directories is blocked.",
+            )
 
     def _native_picker_available() -> bool:
         if cfg.server_mode in {"docker", "team"} or Path("/.dockerenv").exists():
@@ -811,13 +846,19 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         rel: str = Query(default=""),
         include_files: bool = Query(default=False),
     ) -> dict:
-        """Docker- and remote-team-safe server directory/file browser scoped strictly inside workspace roots."""
-        rmap = _browse_roots_map()
+        """Docker- and remote-team-safe directory/file browser scoped strictly inside approved workspace & mounted roots."""
+        from visionops.config import FORBIDDEN_BROWSE_SEGMENTS
+
+        rmap, meta = _browse_roots_info()
         base = rmap.get(root)
         if base is None:
             raise HTTPException(status_code=400, detail=f"Unknown browse root: {root!r}. Allowed: {sorted(rmap)}")
-        base.mkdir(parents=True, exist_ok=True)
+        is_host_root = any(m["id"] == root and m["kind"] == "host" for m in meta)
+        if not is_host_root:
+            base.mkdir(parents=True, exist_ok=True)
         clean_rel = rel.strip().replace("\\", "/").lstrip("/")
+        if clean_rel:
+            _assert_safe_browse_rel(clean_rel)
         target = (base / clean_rel).resolve() if clean_rel else base
         try:
             target.relative_to(base)
@@ -831,22 +872,36 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         files: list[dict] = []
         try:
             for entry in sorted(target.iterdir(), key=lambda p: p.name.lower()):
-                if entry.name.startswith("."):
+                if entry.name.startswith(".") or entry.name.lower() in FORBIDDEN_BROWSE_SEGMENTS:
+                    continue
+                try:
+                    resolved_entry = entry.resolve()
+                    resolved_entry.relative_to(base)
+                except (OSError, ValueError):
                     continue
                 entry_rel = entry.relative_to(base).as_posix()
-                if entry.is_dir():
-                    dirs.append({"name": entry.name, "rel_path": entry_rel, "abs_path": str(entry.resolve())})
-                elif include_files and entry.is_file():
-                    files.append(
-                        {
-                            "name": entry.name,
-                            "rel_path": entry_rel,
-                            "abs_path": str(entry.resolve()),
-                            "size_bytes": entry.stat().st_size,
-                        }
-                    )
+                try:
+                    if entry.is_dir():
+                        dirs.append({"name": entry.name, "rel_path": entry_rel, "abs_path": str(resolved_entry)})
+                    elif include_files and entry.is_file():
+                        files.append(
+                            {
+                                "name": entry.name,
+                                "rel_path": entry_rel,
+                                "abs_path": str(resolved_entry),
+                                "size_bytes": entry.stat().st_size,
+                            }
+                        )
+                except OSError:
+                    continue
         except PermissionError as exc:
-            raise HTTPException(status_code=403, detail=f"Permission denied reading {target}: {exc}") from exc
+            hint = (
+                " On Linux Docker, start with OCUCYCLE_UID=$(id -u) OCUCYCLE_GID=$(id -g). "
+                "On macOS/Windows, ensure Docker Desktop/Colima has folder access."
+                if is_host_root
+                else ""
+            )
+            raise HTTPException(status_code=403, detail=f"Permission denied reading {target}: {exc}.{hint}") from exc
 
         parent_rel = None
         if target != base:
@@ -860,7 +915,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "current_abs": str(target),
             "parent_rel": parent_rel,
             "native_picker_available": _native_picker_available(),
-            "roots": [{"id": k, "path": str(v)} for k, v in rmap.items()],
+            "server_mode": cfg.server_mode,
+            "roots": meta,
             "dirs": dirs[:500],
             "files": files[:500],
         }
@@ -949,9 +1005,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def create_server_folder(payload: dict) -> dict:
         root = str(payload.get("root") or "output")
         rel = str(payload.get("rel") or "").strip().replace("\\", "/").lstrip("/")
+        if rel:
+            _assert_safe_browse_rel(rel)
         name = sanitize_filename_component(str(payload.get("name") or "").strip())
         if not name:
             raise HTTPException(status_code=422, detail="Folder name is required.")
+        _assert_safe_browse_rel(name)
         rmap = _browse_roots_map()
         base = rmap.get(root)
         if base is None:
@@ -962,7 +1021,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             target.relative_to(base)
         except ValueError as exc:
             raise HTTPException(status_code=403, detail="Cannot create folder outside approved workspace root.") from exc
-        target.mkdir(parents=True, exist_ok=True)
+        try:
+            target.mkdir(parents=True, exist_ok=True)
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail=f"Permission denied creating folder in {parent}: {exc}") from exc
         return {"created": True, "rel_path": target.relative_to(base).as_posix(), "abs_path": str(target)}
 
     @app.post("/api/v1/system/pick-folder")
@@ -3029,6 +3091,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def upload_video(
         request: Request,
         filename: str = Query(..., min_length=1),
+        sub_dir: str = Query(default="uploads"),
         overwrite: bool = Query(default=False),
     ) -> dict:
         raw_name = Path(filename).name
@@ -3036,8 +3099,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if ext not in ALLOWED_VIDEO_EXTENSIONS:
             raise HTTPException(status_code=400, detail=f"Unsupported video extension: {ext}")
         safe_stem = sanitize_filename_component(Path(raw_name).stem, fallback="uploaded_video")
-        in_root = roots.get_root("input").path.resolve()
-        upload_dir = in_root / "uploads"
+        try:
+            in_root = roots.get_root("input").path.resolve()
+            clean_sub = (sub_dir or "uploads").strip().replace("\\", "/").lstrip("/")
+            upload_dir = roots.resolve("input", clean_sub or "uploads", require_writable=False)
+            upload_dir.relative_to(in_root)
+        except (PathSafetyError, ValueError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
         upload_dir.mkdir(parents=True, exist_ok=True)
         dest = upload_dir / f"{safe_stem}{ext}"
         if dest.is_symlink():

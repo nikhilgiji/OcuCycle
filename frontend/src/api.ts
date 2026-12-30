@@ -163,23 +163,28 @@ export const api = {
     req<{ count: number; items: MediaEntry[] }>(
       `/api/v1/sources?root_alias=${rootAlias}&relative_dir=${encodeURIComponent(relativeDir)}`
     ),
-  uploadVideo: async (file: File) => {
-    const res = await fetch(`/api/v1/videos/uploads?filename=${encodeURIComponent(file.name)}`, {
-      method: 'POST',
-      headers: { 'X-OcuCycle-Project': _activeProjectId },
-      body: file,
-    });
+  uploadVideo: async (file: File, subDir = 'uploads', overwrite = false) => {
+    const res = await fetch(
+      `/api/v1/videos/uploads?filename=${encodeURIComponent(file.name)}&sub_dir=${encodeURIComponent(subDir)}&overwrite=${overwrite ? 'true' : 'false'}`,
+      {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'X-OcuCycle-Project': _activeProjectId },
+        body: file,
+      }
+    );
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));
       throw new Error(body.detail || `Upload failed (${res.status})`);
     }
     return res.json() as Promise<{ root_alias: string; relative_path: string; size_bytes: number }>;
   },
-  uploadImage: async (file: File, subDir = 'uploads_images') => {
+  uploadImage: async (file: File, subDir = 'uploads_images', overwrite = false) => {
     const res = await fetch(
-      `/api/v1/images/uploads?filename=${encodeURIComponent(file.name)}&sub_dir=${encodeURIComponent(subDir)}`,
+      `/api/v1/images/uploads?filename=${encodeURIComponent(file.name)}&sub_dir=${encodeURIComponent(subDir)}&overwrite=${overwrite ? 'true' : 'false'}`,
       {
         method: 'POST',
+        credentials: 'same-origin',
         headers: { 'X-OcuCycle-Project': _activeProjectId },
         body: file,
       }
@@ -423,7 +428,8 @@ export const api = {
       current_abs: string;
       parent_rel: string | null;
       native_picker_available: boolean;
-      roots: { id: string; path: string }[];
+      server_mode?: string;
+      roots: { id: string; label?: string; path: string; kind?: 'workspace' | 'host' }[];
       dirs: { name: string; rel_path: string; abs_path: string }[];
       files: { name: string; rel_path: string; abs_path: string; size_bytes: number }[];
     }>(
@@ -1822,6 +1828,109 @@ export const api = {
     ),
   v3DistributedDispatch: (payload: Record<string, unknown>) =>
     req<Record<string, any>>('/api/v1/v3/distributed/dispatch', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  // Production CV Blueprint Lab (12 Inference-Only & Data-Engine SOTA Modules)
+  v3BlueprintSmartSplit: (payload: Record<string, unknown>) =>
+    req<Record<string, any>>('/api/v1/v3/blueprint/smart-split', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  v3BlueprintLongTailWeights: (payload: Record<string, unknown>) =>
+    req<Record<string, any>>('/api/v1/v3/blueprint/long-tail-weights', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  v3BlueprintListGoldenSlices: () =>
+    req<{ project_id: string; count: number; items: Record<string, any>[] }>('/api/v1/v3/blueprint/golden-slices'),
+  v3BlueprintUpsertGoldenSlice: (payload: Record<string, unknown>) =>
+    req<{ slice: Record<string, any> }>('/api/v1/v3/blueprint/golden-slices', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  v3BlueprintDeleteGoldenSlice: (name: string) =>
+    req<{ deleted: boolean; name: string }>(`/api/v1/v3/blueprint/golden-slices/${encodeURIComponent(name)}`, {
+      method: 'DELETE',
+    }),
+  v3BlueprintEvalGoldenSlices: (payload: Record<string, unknown>) =>
+    req<Record<string, any>>('/api/v1/v3/blueprint/golden-slices/evaluate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  v3BlueprintTempScale: (payload: Record<string, unknown>) =>
+    req<Record<string, any>>('/api/v1/v3/blueprint/calibration/temperature-scale', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  v3BlueprintMultiLabelThresholds: (payload: Record<string, unknown>) =>
+    req<Record<string, any>>('/api/v1/v3/blueprint/calibration/multilabel-thresholds', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  v3BlueprintPerClassNms: (payload: Record<string, unknown>) =>
+    req<Record<string, any>>('/api/v1/v3/blueprint/detection/per-class-nms', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  v3BlueprintSahiMerge: (payload: Record<string, unknown>) =>
+    req<Record<string, any>>('/api/v1/v3/blueprint/detection/sahi-merge', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  v3BlueprintMaskPostprocess: (payload: Record<string, unknown>) =>
+    req<Record<string, any>>('/api/v1/v3/blueprint/segmentation/postprocess-mask', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  v3BlueprintPanopticEval: (payload: Record<string, unknown>) =>
+    req<Record<string, any>>('/api/v1/v3/blueprint/evaluation/panoptic', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  v3BlueprintOcrValidate: (payload: Record<string, unknown>) =>
+    req<Record<string, any>>('/api/v1/v3/blueprint/ocr/validate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  v3BlueprintOcrEval: (payload: Record<string, unknown>) =>
+    req<Record<string, any>>('/api/v1/v3/blueprint/ocr/evaluate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  v3BlueprintVlmAudit: (payload: Record<string, unknown>) =>
+    req<Record<string, any>>('/api/v1/v3/blueprint/vlm/audit-json-counts', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  v3BlueprintSpatialCalib: (payload: Record<string, unknown>) =>
+    req<Record<string, any>>('/api/v1/v3/blueprint/spatial3d/verify-calibration', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  v3BlueprintSpatialTrack: (payload: Record<string, unknown>) =>
+    req<Record<string, any>>('/api/v1/v3/blueprint/spatial3d/track-audit', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  v3BlueprintShadowEval: (payload: Record<string, unknown>) =>
+    req<Record<string, any>>('/api/v1/v3/blueprint/shadow/evaluate', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
