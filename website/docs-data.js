@@ -16,7 +16,7 @@ window.OCUCYCLE_DOCS = [
     lead: 'OcuCycle V4.1 is a pure Apache-2.0, self-hosted, inference-only End-to-End Computer Vision Studio that closes the entire visual data loop — from raw video ingestion, 1M+ DuckDB/WAL cataloging, Git-style VisionVCS, 8-format interop & Lance, and WebGL 1M embeddings to foundation auto-labeling, team review queues, WebGL2 3D LiDAR inspection, live telemetry, multi-task evaluation, and multimodal SFT / RLHF / GRPO post-training.',
     html: `
       <div class="docs-callout safe">
-        <strong>Two Complementary Documentation Portals:</strong> You are reading the <strong>Interactive Product &amp; Architecture Guide</strong> (32 deeply explained guides covering <em>what every feature does</em>, <em>backend architecture under the hood</em>, <em>step-by-step usage</em>, and <em>complete worked examples</em>). For terse developer specs of all 248 REST endpoints, <code>OcuCycleDataset</code> / <code>OcuCycleView</code> / <code>@ocucycle_operator</code> signatures, and CLI flags, open the companion <a href="https://ocucycle.readthedocs.io/en/latest/" target="_blank" rel="noopener noreferrer"><strong>Read the Docs Technical Reference ↗</strong></a>.
+        <strong>Two Complementary Documentation Portals:</strong> You are reading the <strong>Interactive Product &amp; Architecture Guide</strong> (33 deeply explained guides covering <em>what every feature does</em>, <em>backend architecture under the hood</em>, <em>step-by-step usage</em>, and <em>complete worked examples</em>). For terse developer specs of all 271 REST operations, <code>OcuCycleDataset</code> / <code>OcuCycleView</code> / <code>@ocucycle_operator</code> signatures, and CLI flags, open the companion <a href="https://ocucycle.readthedocs.io/en/latest/" target="_blank" rel="noopener noreferrer"><strong>Read the Docs Technical Reference ↗</strong></a>.
       </div>
 
       <div class="docs-cards-grid">
@@ -165,23 +165,25 @@ ocucycle-download-models --only grounding-dino</code></pre>
           <thead><tr><th>Use Case</th><th>Recommended Option</th><th>Folder Browsing &amp; GPU</th></tr></thead>
           <tbody>
             <tr><td><strong>Solo Laptop / Apple Silicon Mac</strong></td><td><strong>PyPI (<code>pip install ocucycle</code>)</strong> or <strong>Build from Source</strong></td><td>Opens real native <strong>macOS Finder / Windows Explorer</strong> on any local folder + unlocks <strong>Apple Metal/MPS</strong> or local CUDA GPU</td></tr>
-            <tr><td><strong>Solo Zero-Setup Docker</strong></td><td><strong><code>docker/compose.solo.yml</code></strong> (no login, no Postgres, no <code>.env</code>)</td><td>Strictly <code>127.0.0.1:8080</code> — browses whichever local folders you mount via <code>OCUCYCLE_INPUT_HOST</code> / <code>OCUCYCLE_OUTPUT_HOST</code></td></tr>
+            <tr><td><strong>Solo Zero-Setup Docker</strong></td><td><strong><code>docker/compose.solo.yml</code></strong> (no login, no Postgres, no <code>.env</code>)</td><td>Strictly <code>127.0.0.1:8080</code> — auto-mounts <strong>Downloads, Documents &amp; Desktop</strong> zero-copy across macOS, Windows &amp; Linux (never <code>~/.ssh</code>/<code>~/.aws</code>) + optional <code>OCUCYCLE_EXTRA_HOST</code> + browser <strong>Upload Folder</strong></td></tr>
             <tr><td><strong>Company / Lab Team Server</strong></td><td><strong><code>docker/docker-compose.yml</code></strong> (<code>--profile team-cpu</code> / <code>team-gpu</code>)</td><td>Shared PostgreSQL 16 + RBAC/SSO + 1-click Private/Shared projects; teammates open the server URL in Chrome/Safari over shared <strong>NAS / NFS / S3</strong> mounts</td></tr>
           </tbody>
         </table>
       </div>
 
       <h2 id="solo-docker">1. Solo Docker (<code>docker/compose.solo.yml</code> — Zero .env / Zero Postgres)</h2>
-      <p>Both <code>docker/Dockerfile.cpu</code> and <code>docker/Dockerfile.gpu</code> are 3-stage builds on digest-pinned <strong>Chainguard Wolfi</strong> (native <code>glibc</code>, <code>0</code> HIGH/CRITICAL OS &amp; Python CVEs under Trivy <code>--ignore-unfixed=false</code>) with an isolated runtime venv, React UI, built-in Docs Portal at <code>/docs-portal/docs.html</code>, FFmpeg, PostgreSQL drivers, Polars, FAISS, and BLAKE3. Because Docker runs in an isolated Linux container, pass your local datasets folder via <code>OCUCYCLE_INPUT_HOST</code> / <code>OCUCYCLE_OUTPUT_HOST</code>:</p>
+      <p>Both <code>docker/Dockerfile.cpu</code> and <code>docker/Dockerfile.gpu</code> are 3-stage builds on digest-pinned <strong>Chainguard Wolfi</strong> (native <code>glibc</code>, <code>0</code> HIGH/CRITICAL OS &amp; Python CVEs under Trivy <code>--ignore-unfixed=false</code>) with an isolated runtime venv, React UI, built-in Docs Portal at <code>/docs-portal/docs.html</code>, FFmpeg, PostgreSQL drivers, Polars, FAISS, and BLAKE3. <code>compose.solo.yml</code> automatically exposes your local <strong>Downloads</strong>, <strong>Documents</strong>, and <strong>Desktop</strong> folders inside the Browse modal across macOS, Windows (PowerShell/CMD/WSL2), and Linux (never mounting <code>~/.ssh</code>, <code>~/.aws</code>, or <code>Keychains</code>), plus an optional <code>OCUCYCLE_EXTRA_HOST</code> drive and a native browser <strong>Upload Folder</strong> fallback:</p>
       <div class="code-card">
         <div class="code-card-head"><span>docker/compose.solo.yml · Zero-Config Solo Profiles</span><button type="button" class="copy-btn" data-copy-code>Copy</button></div>
-        <pre><code># Solo CPU (macOS, Linux, Windows Docker Desktop — no .env or Postgres required)
+        <pre><code># Solo CPU (macOS, Linux, Windows PowerShell/CMD/WSL2 — auto-mounts Downloads/Documents/Desktop)
 docker compose -f docker/compose.solo.yml up --build
 
-# Mount your own local folders directly into OcuCycle's Browse picker
-OCUCYCLE_INPUT_HOST=~/Videos \\
-OCUCYCLE_OUTPUT_HOST=~/Datasets \\
+# Optional: add an external SSD / custom dataset drive as the "Local" tab
+OCUCYCLE_EXTRA_HOST=/Volumes/MySSD \\
 docker compose -f docker/compose.solo.yml up --build
+
+# Native Linux (optional UID/GID match if host ~/Downloads is chmod 700)
+OCUCYCLE_UID=$(id -u) OCUCYCLE_GID=$(id -g) docker compose -f docker/compose.solo.yml up
 
 # Solo NVIDIA CUDA GPU (Linux / WSL2 with NVIDIA Container Toolkit)
 docker compose -f docker/compose.solo.yml --profile gpu up --build</code></pre>
@@ -1974,6 +1976,85 @@ ocucycle cluster dispatch --op quality_score --root output --partitions 16 --ray
         <pre><code>curl -X POST http://127.0.0.1:8080/api/v1/v3/spatial3d/demo-scene \\
   -H "Content-Type: application/json" \\
   -d '{"num_points": 6000, "include_frustums": true, "include_bev": true}'</code></pre>
+      </div>
+    `,
+  },
+
+  {
+    id: 'production-blueprint',
+    group: 'AI & Evaluation',
+    title: 'Production CV Blueprint Lab (12 SOTA Engines & Notebooks)',
+    keywords: 'smart split golden slices long tail weighted random sampler temperature scaling ece calibration multilabel sla threshold per class nms sahi wbf weighted boxes fusion mosaic mixup copy paste obb rotate feather stitch morphology panoptic pq static int8 ptq ocr deskew vin iban luhn cer wer vlm json schema count audit ptq calibration 3d lidar kalman hungarian shadow mode canary notebooks',
+    lead: 'The complete confusion-free playbook for every inference-only data-engine, splitting, calibration, evaluation, quantization, and production rollout feature in OcuCycle — including exactly when to use each tool, how to select it for your CV modality, and 6 executable end-to-end Jupyter notebooks.',
+    html: `
+      <h2 id="bp-map">1. Never Get Confused: Where Every Feature Fits in Your CV Workflow</h2>
+      <p>OcuCycle is strictly <strong>inference-only</strong> and pure <strong>Apache-2.0</strong> — you train neural weights in your preferred external trainer (PyTorch, RF-DETR, SegFormer, Hugging Face, TRL, LLaMA-Factory), while OcuCycle handles <strong>everything before training and everything after training</strong>. Follow this 6-stage lifecycle to know exactly which tool to click at each step:</p>
+      <div class="data-table-wrap">
+        <table class="data-table">
+          <thead><tr><th>Lifecycle Stage</th><th>Problem You Are Solving</th><th>OcuCycle Blueprint Tool to Use</th></tr></thead>
+          <tbody>
+            <tr><td><strong>Stage 1 · Pre-Ingest Sanity</strong></td><td>Broken 3D camera-to-LiDAR calibration or tilted/blurry OCR scans silently ruin datasets before labeling starts.</td><td><strong>3D Calibration Integrity Gate</strong> (checks <code>det(R)=+1</code>, FoV &amp; reprojection IoU) · <strong>OCR Crop/Deskew + Synthetic Bootstrapping</strong></td></tr>
+            <tr><td><strong>Stage 2 · Smart Splitting &amp; Balancing</strong></td><td>Random 70/20/10 splits leak consecutive video frames, cameras, PDF templates, or driving logs; 99% normal images drown out 1% rare defects.</td><td><strong>Smart Split v2</strong> (fixed <code>val_count</code>/<code>test_count</code> like <code>98/1/1</code>, entity/geo-fence/template grouping, iterative multi-label stratification) · <strong>Long-Tail Sampling Weights</strong> (<code>WeightedRandomSampler</code>) · <strong>Named Golden Slices</strong></td></tr>
+            <tr><td><strong>Stage 3 · Offline Dataset Prep</strong></td><td>Crowded scenes, tiny defects, rotated aerial objects (OBB), or hallucinated VLM JSON counts before training.</td><td><strong>Box &amp; OBB Augmentations</strong> (4-Image Mosaic, MixUp, Copy-Paste, Angle-Safe OBB Rotate) · <strong>VLM JSON-Schema &amp; Count-Offload Auditor</strong></td></tr>
+            <tr><td><strong>Stage 4 · External Model Training</strong></td><td>Updating weights (Focal Loss, LoRA, QAT, RF-DETR, SegFormer, SmolVLM2).</td><td>Dispatch via <strong>External Training Hub</strong> or run in one of our <strong>6 Jupyter Notebooks</strong> (<code>notebooks/01..06</code>).</td></tr>
+            <tr><td><strong>Stage 5 · Post-Training Calibration &amp; Edge Serving</strong></td><td>Overconfident probabilities, wrong 0.50 cutoffs, missed tiny 4K objects, tile seams, mask speckles, INT8 box degradation, or noisy 3D tracks.</td><td><strong>Temperature Scaling (ECE)</strong> · <strong>Multi-Label SLA Thresholds</strong> · <strong>Per-Class Detection NMS</strong> · <strong>SAHI + WBF</strong> · <strong>Seamless Feather Stitch</strong> · <strong>Morphological Mask Cleanup</strong> · <strong>Panoptic PQ</strong> · <strong>Static INT8 Mixed-Precision PTQ</strong> · <strong>OCR Checksums + CER/WER</strong> · <strong>64–128 VLM PTQ Pack</strong> · <strong>3D Kalman + Hungarian Tracker</strong></td></tr>
+            <tr><td><strong>Stage 6 · CI Gate &amp; Live Canary Rollout</strong></td><td>How do you prove Model B beats Model A on every edge case and catch drift in production without risking live users?</td><td><strong>Golden Slices CI Gate</strong> (<code>exit 0</code> vs <code>2</code>) · <strong>Shadow Mode Disagreement &amp; PSI Drift → Auto-Route Hard Frames to Maker-Checker Review Queue</strong></td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2 id="bp-decision">2. Quick Selector: Which Tools &amp; Jupyter Notebook Match Your Project?</h2>
+      <p>Pick your modality below — each row tells you the exact tools to enable in <strong>AI &amp; Deployment → Production Blueprint Lab</strong> and which runnable Jupyter notebook walks through the entire Studio → Training → Post-Training cycle end-to-end:</p>
+      <div class="data-table-wrap">
+        <table class="data-table">
+          <thead><tr><th>Your CV Use Case</th><th>Exact Blueprint Tools to Select</th><th>End-to-End Jupyter Notebook</th></tr></thead>
+          <tbody>
+            <tr><td><strong>Classification (Single / Multi-Label / Defects)</strong></td><td>Smart Split v2 (<code>camera_id</code> + Iterative Multi-Label) → Long-Tail Effective-Number Weights → Temperature Scaling (ECE) → Multi-Label SLA Thresholds → Shadow Mode</td><td><code>notebooks/01_classification_long_tail_calibration_sla.ipynb</code></td></tr>
+            <tr><td><strong>Object Detection (4K Tiny Objects, Crowds, OBB)</strong></td><td>Smart Split v2 (<code>source</code> clip) → Golden Slices → Mosaic / MixUp / Copy-Paste / Angle-Safe OBB Rotate → SAHI + WBF → Per-Class NMS/Conf Tuner → Static INT8 Mixed-Precision ONNX PTQ</td><td><code>notebooks/02_object_detection_sahi_obb_static_ptq.ipynb</code></td></tr>
+            <tr><td><strong>Segmentation (100MP Tiles, Masks, Panoptic)</strong></td><td>Seamless Raised-Cosine Tile Stitcher → Morphological Mask Cleanup (speckles, holes, polygons) → Panoptic Quality (<code>PQ = SQ × RQ</code>)</td><td><code>notebooks/03_segmentation_feather_stitch_morphology_panoptic.ipynb</code></td></tr>
+            <tr><td><strong>OCR (Plates, VINs, IBANs, Invoices, Serials)</strong></td><td>Synthetic OCR Crops → Smart Split v2 (<code>vendor_template</code>) → 4-Pt Perspective / Auto-Skew Deskew + CLAHE → VIN/IBAN/Luhn/Regex/Lexicon Validator → CER/WER Eval</td><td><code>notebooks/04_ocr_detect_deskew_validate_cer_wer.ipynb</code></td></tr>
+            <tr><td><strong>Vision-Language Models (VLMs &amp; JSON Extraction)</strong></td><td>Strict JSON-Schema &amp; Deterministic Count-Offload Auditor → Farthest-Point 64–128 PTQ Calibration Pack (AWQ / AutoRound / imatrix)</td><td><code>notebooks/05_vlm_sft_schema_audit_ptq_calibration.ipynb</code></td></tr>
+            <tr><td><strong>3D Vision (LiDAR, Robotics, Autonomous Driving)</strong></td><td>Smart Split v2 (<code>geo_fence</code> grid) → Camera-to-LiDAR Calibration Gate → 6-DOF Kalman + Hungarian Tracker → Shadow Mode Loop</td><td><code>notebooks/06_3d_lidar_calibration_kalman_shadow_rollout.ipynb</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2 id="bp-details">3. Deep-Dive on All 12 Blueprint Engines (What, When &amp; How)</h2>
+      <div class="data-table-wrap">
+        <table class="data-table">
+          <thead><tr><th>Engine</th><th>When to Use It</th><th>How It Works Under the Hood</th></tr></thead>
+          <tbody>
+            <tr><td><strong>1. Smart Splitting v2</strong></td><td>Every dataset &gt; 500 frames, multi-camera video, multi-label defects, invoices, or driving logs.</td><td>Supports fixed <code>val_count</code>/<code>test_count</code> (e.g. <code>98/1/1</code>), strict entity/geo-fence/template grouping with cryptographic <code>0.00%</code> overlap verification, and inverted-index Group-Aware Iterative Multi-Label Stratification (<code>673k samples/s</code> on M5 Pro).</td></tr>
+            <tr><td><strong>2. Long-Tail Sampling Weights</strong></td><td>Whenever majority classes outnumber rare defects by &gt; 5× (e.g. 95% normal vs 0.5% micro-cracks).</td><td>Computes Cui et al. Effective Number (<code>(1-β)/(1-β^n)</code>), Temperature Scaling (<code>n^(1/τ)</code>), Inverse, or Sqrt-Inverse weights and exports a ready-to-use <code>WeightedRandomSampler</code> JSON manifest.</td></tr>
+            <tr><td><strong>3. Persistent Golden Slices</strong></td><td>Before every model release or CI pull request to prevent silent edge-case regressions.</td><td>Saves versioned named slices (<code>night_glare</code>, <code>tiny_objects</code>) per project with per-slice <code>min_f1</code> / <code>min_recall</code> / <code>min_precision</code> thresholds returning deterministic CI exit code <code>0</code> or <code>2</code>.</td></tr>
+            <tr><td><strong>4. Temperature Scaling (ECE)</strong></td><td>Before putting any classifier into production or setting confidence-based automation rules.</td><td>Fits 1 scalar <code>T*</code> via safeguarded Golden-Section minimization of NLL on held-out logits — cuts Expected Calibration Error by 60–96% in ~200 ms for 100k logits with zero weight retraining.</td></tr>
+            <tr><td><strong>5. Multi-Label SLA Thresholds</strong></td><td>Any multi-label classifier where business SLA matters (e.g. "maximize defect recall while precision ≥ 95%").</td><td>Exact <code>O(N log N)</code> vectorized sorted cumulative sweep testing every distinct cutoff per class (supports <code>max_f1</code>, <code>max_fbeta</code>, <code>max_recall_at_precision</code>, <code>max_precision_at_recall</code>, and <code>min_expected_cost</code>).</td></tr>
+            <tr><td><strong>6. Per-Class Detection NMS Tuner</strong></td><td>When different object classes have very different sizes/crowding (tiny bolts vs. large pallets).</td><td>Sweeps per-class confidence &amp; IoU cutoffs across <code>class_aware</code>, <code>class_agnostic</code>, and <code>nms_free</code> (end-to-end DETR) modes using vectorized NumPy NMS.</td></tr>
+            <tr><td><strong>7. SAHI Tiled Detection + WBF</strong></td><td>4K/8K aerial, factory, or security frames where resizing to 640×640 erases tiny objects.</td><td>Slices overlapping tiles, runs any detector callback, projects coordinates to global frame, and merges border duplicates with confidence-weighted <strong>Weighted Boxes Fusion (WBF)</strong>.</td></tr>
+            <tr><td><strong>8. Box &amp; OBB Augmentations</strong></td><td>Generating hard crowded training sets or rotated aerial/warehouse OBB datasets before external training.</td><td>4-Image Mosaic, MixUp, Copy-Paste (with IoU occlusion guard), and affine Angle-Safe OBB Rotation (<code>expand=True</code> guarantees <code>0%</code> clipped corners).</td></tr>
+            <tr><td><strong>9. Seamless Feather Stitch + Morphology + Panoptic PQ</strong></td><td>100MP pathology/satellite segmentation, cleaning noisy binary masks, or evaluating unified <code>things + stuff</code> models.</td><td>2D raised-cosine Hann weighted overlap blending (zero seams), OpenCV speckle removal + flood-fill holes + Douglas-Peucker polygons (<code>5.4 ms</code> @ 1080p), and Kirillov <code>PQ = SQ × RQ</code>.</td></tr>
+            <tr><td><strong>10. Static INT8 Mixed-Precision ONNX PTQ</strong></td><td>Deploying detectors to edge CPUs/NPUs without INT8 rounding destroying bounding-box coordinates.</td><td>Automatically walks backward from ONNX graph outputs to keep terminal regression/head layers in FP32/FP16 while quantizing the backbone to Static INT8 QDQ with calibration data + parity check.</td></tr>
+            <tr><td><strong>11. OCR Engine &amp; VLM Schema/PTQ Auditor</strong></td><td>Reading VINs, IBANs, serial plates, or auditing VLM structured JSON outputs before 4-bit/6-bit PTQ.</td><td>4-pt perspective/auto-skew deskew + CLAHE, ISO 3779 VIN / ISO 7064 IBAN / Luhn / Regex / Lexicon repair (<code>0↔O, 1↔I, 5↔S</code>), CER/WER metrics, VLM count-vs-GT-box hallucination checks, and 64–128 diverse PTQ pack export.</td></tr>
+            <tr><td><strong>12. 3D Calib Gate, 3D Kalman-Hungarian &amp; Shadow Mode</strong></td><td>Autonomous vehicles, robotics LiDAR logs, and zero-risk Production A vs. Candidate B canary rollouts.</td><td>Checks <code>||R^T R - I||</code>, <code>det(R)=+1</code>, FoV &amp; reprojection IoU; pure-NumPy 6-DOF Kalman + Hungarian tracker cuts jitter ~69% &amp; flags 180° yaw flips; Shadow Mode logs PSI drift and auto-routes hard disagreements straight to <strong>Maker-Checker Review Queue</strong>.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2 id="bp-how">4. Step-by-Step: Using the Production Blueprint Lab &amp; Notebooks</h2>
+      <ol>
+        <li><strong>Try Everything Interactively in 30 Seconds:</strong> Launch Studio (<code>OCUCYCLE_OPEN_IN_BROWSER=1 python -m visionops.desktop</code>), open <strong>AI &amp; Deployment → Production Blueprint Lab (SOTA)</strong>, and click through the 6 sub-tabs (<em>Smart Split &amp; Golden Slices</em>, <em>Calibration &amp; SLA Thresholds</em>, <em>SAHI, Mask &amp; Panoptic PQ</em>, <em>OCR &amp; VLM Audit</em>, <em>3D Calib &amp; Kalman</em>, and <em>Shadow Mode Loop</em>).</li>
+        <li><strong>Run an End-to-End Jupyter Cookbook on Your Own Data:</strong> Open any of the 6 self-contained cookbooks in <code>notebooks/</code> — each notebook loads/generates a dataset, runs OcuCycle's pre-training prep, runs a real external training/inference step, applies OcuCycle's post-training calibration/tuning/PTQ, and checks the Golden Slice &amp; Shadow Canary gate.</li>
+        <li><strong>Automate in CI/CD:</strong> Call <code>POST /api/v1/v3/blueprint/golden-slices/evaluate</code>, <code>/spatial3d/verify-calibration</code>, or <code>/shadow/evaluate</code> in GitHub Actions and fail the release automatically whenever <code>exit_code == 2</code>.</li>
+      </ol>
+
+      <div class="code-card">
+        <div class="code-card-head"><span>Terminal · Launch Jupyter Cookbooks or Reproduce M5 Pro Benchmarks</span><button type="button" class="copy-btn" data-copy-code>Copy</button></div>
+        <pre><code># 1. Open all 6 end-to-end Production Blueprint Jupyter notebooks
+pip install jupyterlab
+jupyter lab notebooks/
+
+# 2. Reproduce all 12 verified CPU benchmarks on your own machine
+python scripts/benchmark_production_blueprint.py</code></pre>
       </div>
     `,
   },

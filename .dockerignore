@@ -10,6 +10,9 @@
 .readthedocs.yaml
 docs/security/
 trivy-reports/
+qa_workbenches/
+notebooks/
+.ipynb_checkpoints/
 site/
 
 # Test suites (never enter runtime container)
@@ -49,7 +52,7 @@ dist/
 build/
 frontend/node_modules/
 frontend/dist/
-frontend/tsconfig.tsbuildinfo
+*.tsbuildinfo
 
 # Local media datasets, databases, logs, model weights & scratch outputs
 data/

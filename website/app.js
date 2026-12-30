@@ -1075,15 +1075,18 @@
   if (deployTitle && deployCode) {
     const DEPLOY_SNIPPETS = {
       docker: {
-        title: 'OcuCycle Docker Compose · Solo CPU & NVIDIA CUDA 12.4 GPU',
+        title: 'OcuCycle Zero-Config Solo Docker · Cross-OS Local Folder Browsing (macOS, Windows & Linux)',
         code: `git clone https://github.com/nikhilgiji/OcuCycle.git
 cd OcuCycle
 
-# NVIDIA CUDA 12.4 GPU + Polars/FAISS/BLAKE3 + Built-In Docs on http://127.0.0.1:8080
-docker compose -f docker/docker-compose.yml --profile gpu up --build
+# Solo CPU (127.0.0.1:8080, 0-CVE Chainguard Wolfi, auto-mounts Downloads/Documents/Desktop zero-copy)
+docker compose -f docker/compose.solo.yml up --build
 
-# Or CPU-only Docker profile on macOS, Linux, or Windows Docker Desktop
-docker compose -f docker/docker-compose.yml --profile cpu up --build`,
+# Optional: mount an extra drive / dataset folder as the "Local" tab
+OCUCYCLE_EXTRA_HOST=/Volumes/MySSD docker compose -f docker/compose.solo.yml up
+
+# Or Solo NVIDIA CUDA GPU (Linux / Windows WSL2 with NVIDIA Container Toolkit)
+docker compose -f docker/compose.solo.yml --profile gpu up --build`,
       },
       team: {
         title: 'OcuCycle Self-Hosted Team Server · PostgreSQL 16 + Built-In Accounts & RBAC',
@@ -1112,17 +1115,18 @@ npm --prefix frontend ci && npm --prefix frontend run build
 OCUCYCLE_OPEN_IN_BROWSER=1 python -m visionops.desktop`,
       },
       models: {
-        title: 'OcuCycle Local Foundation Model Downloader & Hardware Benchmarks',
-        code: `# Download default open weights into ./models/
+        title: 'OcuCycle Models, Real Hardware Benchmarks & 6 Runnable Jupyter Cookbooks',
+        code: `# Download default open weights into ./models/ (Apache-2.0 / MIT / BSD only)
 ocucycle-download-models --only all
 
-# Or pull specific studios individually:
-ocucycle-download-models --only sam2
-ocucycle-download-models --only depth-metric
-ocucycle-download-models --only grounding-dino
+# Reproduce all 12 Production CV Blueprint CPU benchmarks on your machine:
+python scripts/benchmark_production_blueprint.py
 
-# Run real-hardware Section 9 speed, latency & peak-RSS benchmarks:
-vision benchmark --profile standard --markdown var/state/benchmarks/latest.md`,
+# Run standard data-plane & 1M-row soak benchmarks:
+vision benchmark --profile standard --markdown var/state/benchmarks/latest.md
+
+# Launch all 6 self-contained end-to-end Jupyter Cookbooks:
+pip install jupyterlab && jupyter lab notebooks/`,
       },
     };
 

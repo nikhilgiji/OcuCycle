@@ -416,3 +416,123 @@ def evaluate_classification(samples: list[dict[str, Any]]) -> dict[str, Any]:
         "misclassified_samples": misclassified,
         "recommendations": advice,
     }
+
+
+def evaluate_panoptic(
+    samples: list[dict[str, Any]],
+    *,
+    thing_classes: list[str] | None = None,
+    stuff_classes: list[str] | None = None,
+) -> dict[str, Any]:
+    """Compute Kirillov et al. (CVPR 2019) Panoptic Quality (PQ = SQ * RQ) across 'things' and 'stuff'.
+
+    Each sample provides:
+      - gt_segments:   [{"id": int, "category": str, "is_thing": bool, "mask": 2D array}]
+      - pred_segments: [{"id": int, "category": str, "is_thing": bool, "mask": 2D array}]
+    Or compact 2D panoptic maps where segment masks are binary 0/1 arrays.
+    """
+    if not samples:
+        raise ValueError("samples must contain at least one panoptic evaluation record.")
+
+    import numpy as np
+
+    thing_set = {str(c).strip() for c in (thing_classes or []) if str(c).strip()}
+    stuff_set = {str(c).strip() for c in (stuff_classes or []) if str(c).strip()}
+
+    iou_sum: dict[str, float] = {}
+    tp_c: Counter[str] = Counter()
+    fp_c: Counter[str] = Counter()
+    fn_c: Counter[str] = Counter()
+    cat_is_thing: dict[str, bool] = {}
+
+    for sample in samples:
+        gt_segs = list(sample.get("gt_segments") or [])
+        pr_segs = list(sample.get("pred_segments") or [])
+
+        # Group by category for exact unique-match IoU > 0.5 pairing (Theorem 1 in Kirillov et al.)
+        cats = set()
+        for seg in gt_segs:
+            c = str(seg.get("category", "unknown"))
+            cats.add(c)
+            if c not in cat_is_thing:
+                cat_is_thing[c] = bool(seg.get("is_thing", c in thing_set or c not in stuff_set))
+        for seg in pr_segs:
+            c = str(seg.get("category", "unknown"))
+            cats.add(c)
+            if c not in cat_is_thing:
+                cat_is_thing[c] = bool(seg.get("is_thing", c in thing_set or c not in stuff_set))
+
+        for cat in cats:
+            g_list = [s for s in gt_segs if str(s.get("category", "unknown")) == cat]
+            p_list = [s for s in pr_segs if str(s.get("category", "unknown")) == cat]
+            matched_p: set[int] = set()
+            matched_g: set[int] = set()
+            for gi, gs in enumerate(g_list):
+                gm = np.asarray(gs["mask"]) > 0
+                for pi, ps in enumerate(p_list):
+                    if pi in matched_p:
+                        continue
+                    pm = np.asarray(ps["mask"]) > 0
+                    inter = int(np.count_nonzero(gm & pm))
+                    if inter == 0:
+                        continue
+                    union = int(np.count_nonzero(gm | pm))
+                    iou = inter / max(1, union)
+                    if iou > 0.5:
+                        matched_g.add(gi)
+                        matched_p.add(pi)
+                        tp_c[cat] += 1
+                        iou_sum[cat] = iou_sum.get(cat, 0.0) + iou
+                        break
+            fn_c[cat] += len(g_list) - len(matched_g)
+            fp_c[cat] += len(p_list) - len(matched_p)
+
+    per_class: list[dict[str, Any]] = []
+    all_pq: list[float] = []
+    all_sq: list[float] = []
+    all_rq: list[float] = []
+    thing_pq: list[float] = []
+    stuff_pq: list[float] = []
+
+    for cat in sorted(cat_is_thing.keys()):
+        tp, fp, fn = tp_c[cat], fp_c[cat], fn_c[cat]
+        if tp + fp + fn == 0:
+            continue
+        sq = (iou_sum.get(cat, 0.0) / tp) if tp > 0 else 0.0
+        rq = tp / (tp + 0.5 * fp + 0.5 * fn)
+        pq = sq * rq
+        is_thing = cat_is_thing[cat]
+        all_pq.append(pq)
+        all_sq.append(sq)
+        all_rq.append(rq)
+        if is_thing:
+            thing_pq.append(pq)
+        else:
+            stuff_pq.append(pq)
+        per_class.append(
+            {
+                "category": cat,
+                "kind": "thing" if is_thing else "stuff",
+                "pq": round(pq, 5),
+                "sq": round(sq, 5),
+                "rq": round(rq, 5),
+                "tp": tp,
+                "fp": fp,
+                "fn": fn,
+            }
+        )
+
+    return {
+        "task": "panoptic_segmentation",
+        "samples_evaluated": len(samples),
+        "summary": {
+            "pq": round(float(np.mean(all_pq)), 5) if all_pq else 0.0,
+            "sq": round(float(np.mean(all_sq)), 5) if all_sq else 0.0,
+            "rq": round(float(np.mean(all_rq)), 5) if all_rq else 0.0,
+            "pq_things": round(float(np.mean(thing_pq)), 5) if thing_pq else 0.0,
+            "pq_stuff": round(float(np.mean(stuff_pq)), 5) if stuff_pq else 0.0,
+            "num_thing_classes": len(thing_pq),
+            "num_stuff_classes": len(stuff_pq),
+        },
+        "per_class": per_class,
+    }

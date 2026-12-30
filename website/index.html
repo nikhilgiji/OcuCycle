@@ -45,6 +45,7 @@
 
       <nav class="nav-links" aria-label="Primary Navigation">
         <a href="index.html" class="active">Platform</a>
+        <a href="resources.html">Resources</a>
         <a href="research.html">Research</a>
         <a href="self-improving-vision.html">Self-Improving Vision</a>
         <a href="docs.html">Docs</a>
@@ -93,6 +94,7 @@
 
     <div class="mobile-drawer" id="mobile-drawer">
       <a href="index.html" class="active">Platform</a>
+      <a href="resources.html">Resources</a>
       <a href="research.html">Research</a>
       <a href="self-improving-vision.html">Self-Improving Vision</a>
       <a href="docs.html">Documentation</a>
@@ -110,7 +112,7 @@
         <div class="hero-open-inner" data-parallax="0.16">
           <div class="eyebrow-tag reveal">
             <span class="eyebrow-dot"></span>
-            <span>Apache-2.0 · V4.1 · 123/123 Tests · 0-CVE Wolfi Containers · M5 Pro Benchmarked</span>
+            <span>Apache-2.0 · V4.1 · 129/129 Tests · 12 Blueprint Engines · 6 Verified Notebooks · 0-CVE Wolfi Containers</span>
           </div>
 
           <h1 class="hero-headline reveal">
@@ -127,7 +129,7 @@
             <a href="#deploy" class="btn btn-primary btn-lg">
               Get Started <span class="btn-dot" aria-hidden="true"></span>
             </a>
-            <a href="#sandbox" class="btn btn-secondary btn-lg">Explore Model Lab</a>
+            <a href="resources.html" class="btn btn-secondary btn-lg">Resources &amp; Cookbooks</a>
             <a href="docs.html" class="btn btn-ghost btn-lg">Read Docs →</a>
           </div>
         </div>
@@ -168,7 +170,7 @@
       <div class="container">
         <div class="section-head reveal">
           <p class="section-kicker">01 · Layered Platform Architecture</p>
-          <h2 class="section-title">Three integrated layers. Flowing locally without lock-in.</h2>
+          <h2 class="section-title">Four integrated layers. Flowing locally without lock-in.</h2>
           <p class="section-lead">
             Every layer glides directly over your local filesystem, SQLite WAL catalog, and GPU runtime —
             keeping raw pixels, weights, and audit trails completely under your ownership.
@@ -230,6 +232,26 @@
               <div class="sheet-spec-row"><span>Verifiable IoU / OCR / JSON RLVR (F135)</span><strong>143,540 /s</strong></div>
               <div class="sheet-spec-row"><span>Blind Elo RLHF Arena + Cohen's κ (F132)</span><strong>TRL DPO / KTO</strong></div>
               <div class="sheet-spec-row"><span>Model Context Protocol safety gate (F134)</span><strong>Human Approval</strong></div>
+            </div>
+          </article>
+
+          <article class="layer-sheet sheet-sky scroll-depth-stage reveal">
+            <div>
+              <div class="sheet-kicker">Layer 04 · Production CV Blueprint Lab</div>
+              <h3>12 Inference-Only SOTA Engines &amp; 6 Cookbooks</h3>
+              <p>
+                Go beyond basic splits with entity/geo-fence Smart Splitting v2, Cui Long-Tail weights, Temperature
+                Scaling (ECE), exact O(N log N) Multi-Label SLA thresholds, SAHI+WBF, angle-safe OBB rotation, seamless
+                Hann feather stitching, Static INT8 head-protected PTQ, OCR deskew/checksums, VLM schema/count audits,
+                3D Kalman+Hungarian tracking, and Shadow Mode → Review Queue loops.
+              </p>
+              <a href="resources.html" class="sheet-link">Explore Deep-Dives &amp; 6 Jupyter Cookbooks →</a>
+            </div>
+            <div class="sheet-specs">
+              <div class="sheet-spec-row"><span>Smart Split v2 (100k multi-label · 0% leak)</span><strong>673,854 samp/s</strong></div>
+              <div class="sheet-spec-row"><span>Temperature Scaling (100k×10 logits)</span><strong>220.6 ms · -96.6% ECE</strong></div>
+              <div class="sheet-spec-row"><span>1080p Mask Cleanup · 3D Kalman+Hungarian</span><strong>5.37 ms · 2,000 FPS</strong></div>
+              <div class="sheet-spec-row"><span>Shadow Mode PSI Drift + Review Queue Loop</span><strong>6.96 ms / 1k frames</strong></div>
             </div>
           </article>
         </div>
@@ -508,7 +530,8 @@
           <p class="section-kicker">04 · Verified Real Hardware Telemetry</p>
           <h2 class="section-title">Measured directly on Apple M5 Pro.</h2>
           <p class="section-lead">
-            Produced by <code>ocucycle benchmark --profile standard</code> &amp; <code>scripts/soak_1m_benchmark.py</code> on Apple M5 Pro (15 cores, Python 3.12.13, 2026-12-28).
+            Produced by <code>ocucycle benchmark --profile standard</code>, <code>scripts/soak_1m_benchmark.py</code>, &amp;
+            <code>scripts/benchmark_production_blueprint.py</code> on Apple M5 Pro (15 cores, Python 3.12.13).
           </p>
         </div>
 
@@ -555,6 +578,35 @@
             <span class="bench-val">393.45 MB</span>
             <span class="status-pill">PASS &lt; 1 GB</span>
           </div>
+          <div class="bench-row reveal">
+            <strong>Smart Split v2 (Entity + Iterative Multi-Label)</strong>
+            <span class="bench-sub">100,000 samples · 5,000 camera groups · 0.00% leakage (TVD 0.00525)</span>
+            <span class="bench-val">148.4 ms · 673.9k/s</span>
+            <span class="status-pill">~100× vs O(N²)</span>
+          </div>
+          <div class="bench-row reveal">
+            <strong>Temperature Scaling &amp; Exact Multi-Label SLA Thresholds</strong>
+            <span class="bench-sub">100k × 10 logits (-96.6% ECE) · 50k × 20 probs exact O(N log N) sweep</span>
+            <span class="bench-val">220.6 ms · 133.3 ms</span>
+            <span class="status-pill">ZERO SCIPY</span>
+          </div>
+          <div class="bench-row reveal">
+            <strong>SAHI+WBF · 1080p Mask Cleanup · OCR VIN Auto-Repair</strong>
+            <span class="bench-sub">2k tile boxes (28.1 ms) · 1080p polygons (~186 FPS) · 1k ISO 3779 VINs</span>
+            <span class="bench-val">5.37 ms · 8.68 ms</span>
+            <span class="status-pill">100% CHECKSUM</span>
+          </div>
+          <div class="bench-row reveal">
+            <strong>3D Calib Gate · 3D Kalman+Hungarian · Shadow Mode</strong>
+            <span class="bench-sub">50k LiDAR pts (1.69 ms) · 100×15 cuboids (-68.9% jitter) · 1k Shadow frames</span>
+            <span class="bench-val">2,000 FPS · 6.96 ms</span>
+            <span class="status-pill">PASS</span>
+          </div>
+        </div>
+
+        <div class="hero-actions reveal" style="margin-top: 28px; justify-content: center;">
+          <a href="resources.html#deep-dives" class="btn btn-primary btn-md">How Every Engine Achieves This Speed →</a>
+          <a href="resources.html#notebooks" class="btn btn-secondary btn-md">Open 6 Runnable Jupyter Cookbooks</a>
         </div>
       </div>
     </section>
@@ -609,6 +661,7 @@
         <div class="footer-col">
           <h5>Platform</h5>
           <a href="index.html">Overview</a>
+          <a href="resources.html">Engineering Resources</a>
           <a href="self-improving-vision.html">Self-Improving Vision</a>
           <a href="#sandbox">Interactive Model Lab</a>
           <a href="#benchmarks">M5 Pro Benchmarks</a>
@@ -617,6 +670,7 @@
           <h5>Research &amp; Docs</h5>
           <a href="research.html">Research &amp; Tenets</a>
           <a href="docs.html">Documentation Home</a>
+          <a href="docs.html#production-blueprint">Production Blueprint Guide</a>
           <a href="docs.html#vision-vcs">VisionVCS Guide</a>
           <a href="docs.html#cli-reference">CLI &amp; REST Reference</a>
         </div>
@@ -629,7 +683,7 @@
       </div>
       <div class="footer-bottom">
         <span>OcuCycle V4.1 · End-to-End Computer Vision Studio · Apache-2.0 License</span>
-        <span class="mono">123/123 Tests · 0-CVE Wolfi Containers · Apple M5 Pro Benchmarked</span>
+        <span class="mono">129/129 Tests · 6 Verified Notebooks · 0-CVE Wolfi Containers · Apple M5 Pro Benchmarked</span>
       </div>
     </div>
   </footer>

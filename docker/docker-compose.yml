@@ -32,6 +32,7 @@ services:
       OCUCYCLE_PORT: "8080"
       OCUCYCLE_SERVER_MODE: "docker"
       OCUCYCLE_AUTH_MODE: "${OCUCYCLE_AUTH_MODE:-off}"
+      OCUCYCLE_BROWSE_ROOTS: "${OCUCYCLE_BROWSE_ROOTS:-}"
       HF_TOKEN: "${HF_TOKEN:-}"
     volumes:
       - ${OCUCYCLE_INPUT_HOST:-../data/input}:/app/data/input
@@ -65,6 +66,7 @@ services:
       OCUCYCLE_PORT: "8080"
       OCUCYCLE_SERVER_MODE: "docker"
       OCUCYCLE_AUTH_MODE: "${OCUCYCLE_AUTH_MODE:-off}"
+      OCUCYCLE_BROWSE_ROOTS: "${OCUCYCLE_BROWSE_ROOTS:-}"
       NVIDIA_VISIBLE_DEVICES: "all"
       NVIDIA_DRIVER_CAPABILITIES: "compute,utility,video"
       HF_TOKEN: "${HF_TOKEN:-}"
@@ -153,6 +155,7 @@ services:
       OCUCYCLE_TRUSTED_PROXY_CIDRS: "${OCUCYCLE_TRUSTED_PROXY_CIDRS:-127.0.0.1/32,::1/128}"
       OCUCYCLE_PROXY_SHARED_SECRET: "${OCUCYCLE_PROXY_SHARED_SECRET:-}"
       OCUCYCLE_DATABASE_URL: "postgresql+psycopg://${POSTGRES_USER:-ocucycle}:${POSTGRES_PASSWORD:?Set a strong POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-ocucycle}"
+      OCUCYCLE_BROWSE_ROOTS: "${OCUCYCLE_BROWSE_ROOTS:-}"
       HF_TOKEN: "${HF_TOKEN:-}"
     volumes:
       - ${OCUCYCLE_INPUT_HOST:-../data/input}:/app/data/input
@@ -195,6 +198,7 @@ services:
       OCUCYCLE_TRUSTED_PROXY_CIDRS: "${OCUCYCLE_TRUSTED_PROXY_CIDRS:-127.0.0.1/32,::1/128}"
       OCUCYCLE_PROXY_SHARED_SECRET: "${OCUCYCLE_PROXY_SHARED_SECRET:-}"
       OCUCYCLE_DATABASE_URL: "postgresql+psycopg://${POSTGRES_USER:-ocucycle}:${POSTGRES_PASSWORD:?Set a strong POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-ocucycle}"
+      OCUCYCLE_BROWSE_ROOTS: "${OCUCYCLE_BROWSE_ROOTS:-}"
       NVIDIA_VISIBLE_DEVICES: "all"
       NVIDIA_DRIVER_CAPABILITIES: "compute,utility,video"
       HF_TOKEN: "${HF_TOKEN:-}"

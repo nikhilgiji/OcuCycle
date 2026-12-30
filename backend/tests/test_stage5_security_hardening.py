@@ -601,3 +601,85 @@ def test_security_checklist_ssrf_jwt_cookies_no_dup_routes_and_sha_pinned_action
     assert "cosign verify" in readme
     assert "ocucycle security verify-audit" in readme
 
+
+def test_dynamic_browse_roots_security_and_nested_video_upload(tmp_path: Path) -> None:
+    """Verify Option A cross-OS OCUCYCLE_BROWSE_ROOTS, dotfile/secret blocking, symlink containment & nested upload."""
+    downloads_dir = tmp_path / "Downloads"
+    datasets_dir = downloads_dir / "vision_pack"
+    datasets_dir.mkdir(parents=True)
+    (datasets_dir / "sample.jpg").write_bytes(b"\xff\xd8\xff\xd9")
+
+    # Sensitive directories that MUST be hidden and blocked even if present inside a mounted folder
+    (downloads_dir / ".ssh").mkdir()
+    (downloads_dir / ".ssh" / "id_rsa").write_text("dummy", encoding="utf-8")
+    (downloads_dir / ".aws").mkdir()
+    (downloads_dir / "Keychains").mkdir()
+
+    # Forbidden root directories that MUST be ignored when configured via OCUCYCLE_BROWSE_ROOTS
+    bad_ssh_root = tmp_path / ".ssh"
+    bad_ssh_root.mkdir()
+    outside_dir = tmp_path / "outside_secret"
+    outside_dir.mkdir()
+    escape_link = downloads_dir / "escape_link"
+    escape_link.symlink_to(outside_dir)
+
+    cfg = Settings(
+        input_root=tmp_path / "in",
+        output_root=tmp_path / "out",
+        state_dir=tmp_path / "state",
+        models_dir=tmp_path / "models",
+        server_mode="docker",
+        auth_mode="off",
+        browse_roots=f"Downloads={downloads_dir},Root=/,Etc=/etc,BadSSH={bad_ssh_root},Missing={tmp_path / 'nope'}",
+    )
+    cfg.ensure_local_dirs()
+    app = create_app(cfg)
+    client = TestClient(app)
+
+    # 1. Only safe, existing host browse roots are exposed (never /, /etc, .ssh, or missing paths)
+    r_list = client.get("/api/v1/system/browse-fs?root=downloads&include_files=true")
+    assert r_list.status_code == 200
+    body = r_list.json()
+    root_ids = {r["id"] for r in body["roots"]}
+    assert "downloads" in root_ids
+    assert not (root_ids & {"root", "etc", "badssh", "missing"})
+    dl_meta = next(r for r in body["roots"] if r["id"] == "downloads")
+    assert dl_meta["kind"] == "host"
+    assert dl_meta["label"] == "Downloads"
+    assert body["server_mode"] == "docker"
+
+    # 2. Listing hides dotfiles, sensitive credential folders, and symlink escapes
+    dir_names = {d["name"] for d in body["dirs"]}
+    assert "vision_pack" in dir_names
+    assert ".ssh" not in dir_names
+    assert ".aws" not in dir_names
+    assert "Keychains" not in dir_names
+    assert "escape_link" not in dir_names
+
+    # 3. Direct access to hidden/sensitive/traversal paths is strictly rejected (403)
+    for bad_rel in (".ssh", ".aws", "Keychains", "../outside_secret", "escape_link"):
+        r_bad = client.get(f"/api/v1/system/browse-fs?root=downloads&rel={bad_rel}")
+        assert r_bad.status_code == 403, f"Expected 403 for rel={bad_rel!r}, got {r_bad.status_code}"
+
+    # 4. Creating a hidden/sensitive subfolder via mkdir is blocked
+    r_mk_bad = client.post("/api/v1/system/mkdir", json={"root": "downloads", "rel": "", "name": "Keychains"})
+    assert r_mk_bad.status_code == 403
+
+    # 5. Legitimate subdirectory browsing and nested video upload succeed; traversal upload is blocked
+    r_sub = client.get("/api/v1/system/browse-fs?root=downloads&rel=vision_pack&include_files=true")
+    assert r_sub.status_code == 200
+    assert any(f["name"] == "sample.jpg" for f in r_sub.json()["files"])
+
+    r_vid_ok = client.post(
+        "/api/v1/videos/uploads?filename=clip.mp4&sub_dir=uploads/trip_01/cam_left&overwrite=true",
+        content=b"\x00\x00\x00\x18ftypmp42" + b"\x00" * 32,
+    )
+    assert r_vid_ok.status_code == 201
+    assert r_vid_ok.json()["relative_path"] == "uploads/trip_01/cam_left/clip.mp4"
+
+    r_vid_esc = client.post(
+        "/api/v1/videos/uploads?filename=clip.mp4&sub_dir=../../escape",
+        content=b"\x00\x00\x00\x18ftypmp42",
+    )
+    assert r_vid_esc.status_code == 400
+

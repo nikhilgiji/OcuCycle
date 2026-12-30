@@ -1,20 +1,22 @@
 # OcuCycle V4.1 — Zero-Config Solo Workstation Docker Compose (No PostgreSQL, No Login, No .env Required)
 #
-# Quickstart (CPU — macOS, Linux, Windows Docker Desktop):
+# Cross-OS Local Folder Browsing (Option A — Safe by Default on macOS, Windows & Linux):
+#   Automatically mounts your Desktop, Documents, and Downloads folders into the in-browser Folder Picker
+#   (NEVER mounts ~/.ssh, ~/.aws, ~/.gnupg, ~/.kube, or ~/Library/Keychains).
+#
+# Quickstart (CPU — macOS, Linux, Windows PowerShell / CMD / WSL2):
 #   docker compose -f docker/compose.solo.yml up --build
 #
-# Mount your own local datasets & videos folders directly into the browser Folder Picker:
-#   OCUCYCLE_INPUT_HOST=~/Videos OCUCYCLE_OUTPUT_HOST=~/Datasets \
-#   docker compose -f docker/compose.solo.yml up --build
+# Optional: Add an extra drive / custom datasets root (appears as the "Local" tab in Browse):
+#   macOS / Linux:      OCUCYCLE_EXTRA_HOST=/Volumes/MySSD docker compose -f docker/compose.solo.yml up
+#   Windows PowerShell: $env:OCUCYCLE_EXTRA_HOST="D:\Datasets"; docker compose -f docker/compose.solo.yml up
+#   Native Linux UID:   OCUCYCLE_UID=$(id -u) OCUCYCLE_GID=$(id -g) docker compose -f docker/compose.solo.yml up
 #
-# NVIDIA CUDA GPU (Linux / WSL2 with NVIDIA Container Toolkit):
+# NVIDIA CUDA GPU (Linux / Windows WSL2 with NVIDIA Container Toolkit):
 #   docker compose -f docker/compose.solo.yml --profile gpu up --build
 #
-# Need native macOS Finder / Windows Explorer browsing on arbitrary folders or Apple Silicon MPS GPU?
-# Run natively via `pip install ocucycle` or Build from Source (`OCUCYCLE_OPEN_IN_BROWSER=1 python -m visionops.desktop`).
-#
 # Deploying for a multi-engineer company/lab team with PostgreSQL 16, NAS/NFS mounts & RBAC?
-# Use `docker/docker-compose.yml` (`--profile team-cpu` or `--profile team-gpu`).
+#   Use `docker/docker-compose.yml` (`--profile team-cpu` or `--profile team-gpu`).
 
 services:
   ocucycle-solo-cpu:
@@ -23,6 +25,7 @@ services:
       dockerfile: docker/Dockerfile.cpu
     image: ocucycle:v4.1-cpu
     container_name: ocucycle-solo-cpu
+    user: "${OCUCYCLE_UID:-10001}:${OCUCYCLE_GID:-10001}"
     ports:
       - "127.0.0.1:${OCUCYCLE_PORT:-8080}:8080"
     environment:
@@ -30,12 +33,17 @@ services:
       OCUCYCLE_PORT: "8080"
       OCUCYCLE_SERVER_MODE: "docker"
       OCUCYCLE_AUTH_MODE: "off"
+      OCUCYCLE_BROWSE_ROOTS: "${OCUCYCLE_BROWSE_ROOTS:-Downloads=/host/Downloads,Documents=/host/Documents,Desktop=/host/Desktop,Local=/host/Local}"
       HF_TOKEN: "${HF_TOKEN:-}"
     volumes:
       - ${OCUCYCLE_INPUT_HOST:-../data/input}:/app/data/input
       - ${OCUCYCLE_OUTPUT_HOST:-../data/output}:/app/data/output
       - ${OCUCYCLE_MODELS_HOST:-../models}:/app/models
       - ${OCUCYCLE_STATE_HOST:-../var/state}:/app/var/state
+      - ${OCUCYCLE_DOWNLOADS_HOST:-${HOME:-${USERPROFILE:-../data}}/Downloads}:/host/Downloads
+      - ${OCUCYCLE_DOCUMENTS_HOST:-${HOME:-${USERPROFILE:-../data}}/Documents}:/host/Documents
+      - ${OCUCYCLE_DESKTOP_HOST:-${HOME:-${USERPROFILE:-../data}}/Desktop}:/host/Desktop
+      - ${OCUCYCLE_EXTRA_HOST:-../data/local}:/host/Local
     read_only: true
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=512m
@@ -54,6 +62,7 @@ services:
       dockerfile: docker/Dockerfile.gpu
     image: ocucycle:v4.1-gpu
     container_name: ocucycle-solo-gpu
+    user: "${OCUCYCLE_UID:-10001}:${OCUCYCLE_GID:-10001}"
     ports:
       - "127.0.0.1:${OCUCYCLE_PORT:-8080}:8080"
     environment:
@@ -61,6 +70,7 @@ services:
       OCUCYCLE_PORT: "8080"
       OCUCYCLE_SERVER_MODE: "docker"
       OCUCYCLE_AUTH_MODE: "off"
+      OCUCYCLE_BROWSE_ROOTS: "${OCUCYCLE_BROWSE_ROOTS:-Downloads=/host/Downloads,Documents=/host/Documents,Desktop=/host/Desktop,Local=/host/Local}"
       NVIDIA_VISIBLE_DEVICES: "all"
       NVIDIA_DRIVER_CAPABILITIES: "compute,utility,video"
       HF_TOKEN: "${HF_TOKEN:-}"
@@ -69,6 +79,10 @@ services:
       - ${OCUCYCLE_OUTPUT_HOST:-../data/output}:/app/data/output
       - ${OCUCYCLE_MODELS_HOST:-../models}:/app/models
       - ${OCUCYCLE_STATE_HOST:-../var/state}:/app/var/state
+      - ${OCUCYCLE_DOWNLOADS_HOST:-${HOME:-${USERPROFILE:-../data}}/Downloads}:/host/Downloads
+      - ${OCUCYCLE_DOCUMENTS_HOST:-${HOME:-${USERPROFILE:-../data}}/Documents}:/host/Documents
+      - ${OCUCYCLE_DESKTOP_HOST:-${HOME:-${USERPROFILE:-../data}}/Desktop}:/host/Desktop
+      - ${OCUCYCLE_EXTRA_HOST:-../data/local}:/host/Local
     read_only: true
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=1g

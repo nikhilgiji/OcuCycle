@@ -42,12 +42,13 @@ import { CatalogDrilldownSlice, PostTrainingAuditsPanel } from './components/Pos
 import { ScaleExplorerV3 } from './components/ScaleExplorerV3';
 import { ServerBrowseModal } from './components/ServerBrowseModal';
 import { SimilarityAndOneShotV3 } from './components/SimilarityAndOneShotV3';
+import { ProductionBlueprintPanel } from './components/ProductionBlueprintPanel';
 import { Spatial3DLab } from './components/Spatial3DLab';
 import { AuthUser, TeamLoginScreen, TeamWorkspaceModal } from './components/TeamAuthModals';
 import { TeamReviewAndTrainingHub } from './components/TeamReviewAndTrainingHub';
 import { VersioningHubV3 } from './components/VersioningHubV3';
 
-type Tab = 'dashboard' | 'scale_explorer' | 'versioning_v3' | 'similarity_oneshot_v3' | 'frontier_lab_v3' | 'review_train_hub' | 'spatial_3d_lab' | 'extract' | 'image' | 'dataset' | 'pipelines' | 'segmentation' | 'auto_depth' | 'auto_detect' | 'live_inference' | 'tide_eval' | 'conversion' | 'copilot' | 'integrations' | 'jobs';
+type Tab = 'dashboard' | 'scale_explorer' | 'versioning_v3' | 'similarity_oneshot_v3' | 'frontier_lab_v3' | 'production_blueprint' | 'review_train_hub' | 'spatial_3d_lab' | 'extract' | 'image' | 'dataset' | 'pipelines' | 'segmentation' | 'auto_depth' | 'auto_detect' | 'live_inference' | 'tide_eval' | 'conversion' | 'copilot' | 'integrations' | 'jobs';
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -143,13 +144,15 @@ function FolderPickerInput({
   placeholder,
   title = 'Select Folder',
   initialRoot = 'output',
+  preferHostRoot = false,
   returnAbsolute = true,
 }: {
   value: string;
   onChange: (val: string) => void;
   placeholder?: string;
   title?: string;
-  initialRoot?: 'output' | 'input' | 'project' | 'data' | 'models';
+  initialRoot?: string;
+  preferHostRoot?: boolean;
   returnAbsolute?: boolean;
 }) {
   const [picking, setPicking] = useState(false);
@@ -192,6 +195,7 @@ function FolderPickerInput({
         mode="folder"
         title={title}
         initialRoot={initialRoot}
+        preferHostRoot={preferHostRoot}
         returnAbsolute={returnAbsolute}
         onSelect={onChange}
         onClose={() => setServerModalOpen(false)}
@@ -1151,6 +1155,7 @@ export default function App() {
         { id: 'auto_detect', title: 'Auto Detect', icon: Sparkles },
         { id: 'live_inference', title: 'Live Inference & Metrics', icon: Play, badge: infRuns.length ? String(infRuns.length) : undefined },
         { id: 'tide_eval', title: 'Model Evaluation', icon: ShieldCheck },
+        { id: 'production_blueprint', title: 'Production Blueprint Lab', icon: Activity, badge: 'SOTA' },
         { id: 'conversion', title: 'Conversion Studio', icon: Wrench },
       ],
     },
@@ -1186,6 +1191,7 @@ export default function App() {
     auto_detect: { title: 'Auto Detect', subtitle: 'Automatic bounding-box detection using Grounding DINO or RT-DETR-Large on images or videos, plus COCO/YOLO/Label Studio export.' },
     live_inference: { title: 'Live Video Inference & MLflow-Style Metrics', subtitle: 'Load local trained weights, run video inference, and compare runs with latency & confidence telemetry.' },
     tide_eval: { title: 'Multi-Task Model Evaluation & Safe RSI', subtitle: 'Evaluate Object Detection (TIDE + Safe RSI), Segmentation (mIoU/Dice), Depth (AbsRel/RMSE/δ), and Classification (Top-1/5 & F1).' },
+    production_blueprint: { title: 'Production CV Blueprint Lab (Inference-Only SOTA)', subtitle: 'Smart Splitting v2, Golden Slices, Temperature Scaling, Multi-Label SLA Thresholds, SAHI+WBF, OBB Aug, Panoptic PQ, Static INT8 Mixed PTQ, OCR Deskew/Checksum, VLM Schema/Count Audit, 3D Calib/Kalman & Shadow Mode.' },
     conversion: { title: 'Conversion Studio', subtitle: 'PyTorch → ONNX / TorchScript / CoreML conversion with compatibility validation and ONNX Runtime verification.' },
     copilot: { title: 'OcuCycle Agent & MCP', subtitle: 'Connect open-weight local LLMs (Ollama/vLLM) or OpenAI/Gemini APIs to plan and execute MCP workflows.' },
     review_train_hub: { title: 'Team Review, External Training & Plugins', subtitle: 'Maker-Checker review queues with Cohen’s κ consensus, closed-loop external training dispatchers, and sandboxed @ocucycle_operator Python plugins.' },
@@ -1209,6 +1215,7 @@ export default function App() {
     auto_detect: 'auto-detect',
     live_inference: 'live-inference',
     tide_eval: 'model-evaluation',
+    production_blueprint: 'production-blueprint',
     conversion: 'conversion-studio',
     copilot: 'agent-mcp',
     review_train_hub: 'curation-post-training',
@@ -1492,6 +1499,16 @@ export default function App() {
                 videos={sources}
                 images={imageEntries}
                 onError={(msg) => setError(msg)}
+              />
+            )}
+
+            {/* PRODUCTION CV BLUEPRINT LAB: ALL 12 INFERENCE-ONLY SOTA ENGINES */}
+            {tab === 'production_blueprint' && (
+              <ProductionBlueprintPanel
+                projectId={activeProjectId}
+                projectName={activeProjectName}
+                onError={(msg) => setError(msg)}
+                onOpenReviewQueue={() => setTab('review_train_hub')}
               />
             )}
 
@@ -6790,7 +6807,9 @@ export default function App() {
 
       {/* V3 Create Isolated Project Workspace Modal (Docker/Team-Aware Folder Path + 1-Click Visibility) */}
       {newProjectOpen && (() => {
-        const isServerWorkspaceMode = serverMode === 'docker' || serverMode === 'team' || authMode !== 'off';
+        const isTeamServerMode = serverMode === 'team' || authMode !== 'off';
+        const isSoloDockerMode = serverMode === 'docker' && authMode === 'off';
+        const isServerWorkspaceMode = isTeamServerMode || isSoloDockerMode;
         const slugifyLocal = (raw: string) =>
           raw
             .trim()
@@ -6811,9 +6830,13 @@ export default function App() {
           >
             <h3 className="text-base font-bold text-slate-900">Create Isolated Project Workspace</h3>
             <p className="mt-1 text-xs text-slate-500">
-              {isServerWorkspaceMode ? (
+              {isTeamServerMode ? (
                 <>
-                  Choose a folder inside the server&apos;s mounted workspace (<code className="font-mono">/app/data/output/projects/…</code>). OcuCycle creates isolated <code className="font-mono">input/</code>, <code className="font-mono">output/</code>, and <code className="font-mono">artifacts/</code> directories inside it.
+                  Choose a folder inside the team server&apos;s mounted workspace or NAS (<code className="font-mono">/app/data/output/projects/…</code>). OcuCycle creates isolated <code className="font-mono">input/</code>, <code className="font-mono">output/</code>, and <code className="font-mono">artifacts/</code> directories inside it.
+                </>
+              ) : isSoloDockerMode ? (
+                <>
+                  Choose any mounted folder on your computer (<code className="font-mono">Downloads</code>, <code className="font-mono">Documents</code>, <code className="font-mono">Desktop</code>, <code className="font-mono">Local</code>) or workspace path. OcuCycle creates isolated <code className="font-mono">input/</code>, <code className="font-mono">output/</code>, and <code className="font-mono">artifacts/</code> directories inside it.
                 </>
               ) : (
                 <>
@@ -6841,7 +6864,7 @@ export default function App() {
               </div>
               <div>
                 <label className="mb-1 block text-xs font-medium text-slate-700">
-                  {isServerWorkspaceMode ? 'Server Workspace Folder' : 'Local Project Folder'}{' '}
+                  {isTeamServerMode ? 'Server Workspace Folder' : isSoloDockerMode ? 'Local / Mounted Project Folder' : 'Local Project Folder'}{' '}
                   <span className="text-rose-500">*</span>
                 </label>
                 <FolderPickerInput
@@ -6850,12 +6873,15 @@ export default function App() {
                     setNewProjectFolderManual(true);
                     setNewProjectRootDir(val);
                   }}
+                  preferHostRoot={isSoloDockerMode}
                   placeholder={
-                    isServerWorkspaceMode
+                    isTeamServerMode
                       ? '/app/data/output/projects/my_project (or click Browse)'
-                      : 'Click Browse to select a local folder for this project'
+                      : isSoloDockerMode
+                        ? 'Click Browse to pick from Downloads / Documents / Desktop / Local'
+                        : 'Click Browse to select a local folder for this project'
                   }
-                  title={isServerWorkspaceMode ? 'Select Server Workspace Folder' : 'Select Local Root Folder for Project'}
+                  title={isTeamServerMode ? 'Select Server Workspace Folder' : 'Select Local Root Folder for Project'}
                 />
                 {!newProjectRootDir.trim() ? (
                   <p className="mt-1 text-[11px] text-amber-700">
@@ -6863,9 +6889,13 @@ export default function App() {
                       ? 'Type a Project Name to auto-fill /app/data/output/projects/<name>, or click Browse.'
                       : 'Required: select or enter a local directory path before creating the project.'}
                   </p>
-                ) : isServerWorkspaceMode ? (
+                ) : isTeamServerMode ? (
                   <p className="mt-1 text-[11px] text-slate-500">
-                    Stored on the Team/Docker server&apos;s mounted volume. Run OcuCycle natively from source for local Finder folder access.
+                    Stored on the Team server&apos;s mounted workspace or NAS volume.
+                  </p>
+                ) : isSoloDockerMode ? (
+                  <p className="mt-1 text-[11px] text-slate-500">
+                    Click <strong>Browse</strong> to pick any folder on your computer zero-copy, or upload a folder via your OS picker.
                   </p>
                 ) : null}
               </div>
@@ -7016,6 +7046,7 @@ export default function App() {
                 <FolderPickerInput
                   value={relocateRootDir}
                   onChange={setRelocateRootDir}
+                  preferHostRoot={serverMode === 'docker' && authMode === 'off'}
                   placeholder="Click Browse to choose a new local root folder"
                   title={`Select New Root Folder for ${relocateProject.name}`}
                 />
