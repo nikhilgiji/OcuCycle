@@ -253,7 +253,7 @@ OCUCYCLE_OPEN_IN_BROWSER=1 python -m visionops.desktop
 OcuCycle is built to be auditable enough for real engineering teams from day one:
 
 - **Security Controls:** Root-aliased path confinement (`SafeRootManager`), streaming upload size caps & extension allowlists, opt-in PBKDF2-HMAC-SHA256 + HS256 JWT / Personal API Key authentication with project-level RBAC, Docker-safe server directory traversal checks, mandatory human dry-run approval gates for mutating MCP tools, and zero model weights committed to Git.
-- **Automated Verification:** Comprehensive `pytest` acceptance, security, RBAC, SDK parity, VisionVCS, SFT/RLHF, TIDE optimization, and Production Blueprint suites (`129/129` tests) run against live FastAPI `TestClient` + SQLite + FFmpeg fixtures.
+- **Automated Verification:** Comprehensive `pytest` acceptance, security, RBAC, SDK parity, VisionVCS, SFT/RLHF, TIDE optimization, and Production Blueprint suites (`132/132` tests) run against live FastAPI `TestClient` + SQLite + FFmpeg fixtures.
 - **Open Source (Apache-2.0):** Clone the repository, inspect every line of code, add custom model adapters, or connect your own MCP agent workflows.
 
 ---

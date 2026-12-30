@@ -66,6 +66,8 @@ def weighted_boxes_fusion(
       - "max": preserves peak tile confidence (ideal for SAHI where most tiles don't overlap a tiny object)
       - "avg": confidence-weighted mean across merged overlapping tiles
     """
+    if len(detections) > 20_000:
+        raise ValueError(f"detections count ({len(detections)}) exceeds maximum (20,000).")
     filtered = [d for d in detections if float(d.get("score", 0.0)) >= float(skip_box_thr)]
     if not filtered:
         return []
@@ -148,6 +150,8 @@ def merge_tiled_detections(
     class_agnostic: bool = False,
 ) -> list[dict[str, Any]]:
     """Merge overlapping cross-tile detections via WBF or vectorized NMS."""
+    if len(detections) > 20_000:
+        raise ValueError(f"detections count ({len(detections)}) exceeds maximum (20,000).")
     mode = merge_mode.strip().lower()
     if mode == "wbf":
         return weighted_boxes_fusion(

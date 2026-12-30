@@ -11,11 +11,18 @@ semantic/instance segmentation masks via fast OpenCV + NumPy kernels:
 
 from __future__ import annotations
 
+import math
 import time
 from typing import Any
 
 import cv2
 import numpy as np
+
+MAX_MASK_DIM = 8192
+MAX_MASK_PIXELS = 16_777_216  # 16 MP hard ceiling
+MAX_MORPH_KERNEL = 63
+MAX_SMOOTH_SIGMA = 25.0
+MAX_SIMPLIFY_EPSILON = 100.0
 
 
 def _fill_binary_holes(binary_u8: np.ndarray) -> np.ndarray:
@@ -40,11 +47,30 @@ def postprocess_segmentation_mask(
 ) -> dict[str, Any]:
     """Run morphological cleanup on a binary/probability mask and extract clean polygons."""
     t0 = time.perf_counter()
+    if not math.isfinite(float(threshold)) or not (0.0 <= float(threshold) <= 255.0):
+        raise ValueError("threshold must be finite and within [0.0, 255.0].")
+    if int(min_area_px) < 0 or int(min_area_px) > MAX_MASK_PIXELS:
+        raise ValueError(f"min_area_px must be within [0..{MAX_MASK_PIXELS}].")
+    if int(open_kernel) < 0 or int(open_kernel) > MAX_MORPH_KERNEL:
+        raise ValueError(f"open_kernel ({open_kernel}) must be within [0..{MAX_MORPH_KERNEL}].")
+    if int(close_kernel) < 0 or int(close_kernel) > MAX_MORPH_KERNEL:
+        raise ValueError(f"close_kernel ({close_kernel}) must be within [0..{MAX_MORPH_KERNEL}].")
+    if not math.isfinite(float(smooth_sigma)) or float(smooth_sigma) < 0.0 or float(smooth_sigma) > MAX_SMOOTH_SIGMA:
+        raise ValueError(f"smooth_sigma ({smooth_sigma}) must be finite and within [0.0..{MAX_SMOOTH_SIGMA}].")
+    if not math.isfinite(float(simplify_epsilon)) or float(simplify_epsilon) < 0.0 or float(simplify_epsilon) > MAX_SIMPLIFY_EPSILON:
+        raise ValueError(f"simplify_epsilon ({simplify_epsilon}) must be finite and within [0.0..{MAX_SIMPLIFY_EPSILON}].")
+
     arr = np.asarray(mask)
     if arr.ndim == 3:
         arr = arr[:, :, 0]
     if arr.ndim != 2 or arr.size == 0:
         raise ValueError("mask must be a non-empty 2D array.")
+    h, w = int(arr.shape[0]), int(arr.shape[1])
+    if h > MAX_MASK_DIM or w > MAX_MASK_DIM or (h * w) > MAX_MASK_PIXELS:
+        raise ValueError(
+            f"mask dimensions ({w}x{h}) exceed safe allocation budget "
+            f"(max side {MAX_MASK_DIM}, max pixels {MAX_MASK_PIXELS:,})."
+        )
 
     # Convert probability or 0..255 mask into clean float32 probability map
     if np.issubdtype(arr.dtype, np.floating):

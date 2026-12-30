@@ -673,8 +673,17 @@ def build_rlvr_grpo_and_bon_dataset(
     }
 
 
-def _validate_json_against_schema(value: Any, schema: dict[str, Any], path: str = "$") -> list[str]:
-    """Lightweight strict JSON-Schema subset validator (zero external dependencies)."""
+def _validate_json_against_schema(
+    value: Any,
+    schema: dict[str, Any],
+    path: str = "$",
+    *,
+    _depth: int = 0,
+    _max_depth: int = 32,
+) -> list[str]:
+    """Lightweight strict JSON-Schema subset validator (zero external dependencies, depth-bounded)."""
+    if _depth > _max_depth:
+        return [f"{path}: JSON nesting depth exceeds maximum ({_max_depth})"]
     errors: list[str] = []
     expected_type = schema.get("type")
     if expected_type:
@@ -717,7 +726,11 @@ def _validate_json_against_schema(value: Any, schema: dict[str, Any], path: str 
                 errors.append(f"{path}.{ek}: additional property not allowed")
         for k, sub_schema in props.items():
             if k in value and isinstance(sub_schema, dict):
-                errors.extend(_validate_json_against_schema(value[k], sub_schema, f"{path}.{k}"))
+                errors.extend(
+                    _validate_json_against_schema(
+                        value[k], sub_schema, f"{path}.{k}", _depth=_depth + 1, _max_depth=_max_depth
+                    )
+                )
 
     if isinstance(value, list):
         if "minItems" in schema and len(value) < int(schema["minItems"]):
@@ -727,7 +740,11 @@ def _validate_json_against_schema(value: Any, schema: dict[str, Any], path: str 
         item_schema = schema.get("items")
         if isinstance(item_schema, dict):
             for idx, elem in enumerate(value):
-                errors.extend(_validate_json_against_schema(elem, item_schema, f"{path}[{idx}]"))
+                errors.extend(
+                    _validate_json_against_schema(
+                        elem, item_schema, f"{path}[{idx}]", _depth=_depth + 1, _max_depth=_max_depth
+                    )
+                )
 
     return errors
 
@@ -745,6 +762,8 @@ def audit_vlm_json_and_counts(
     t0 = time.perf_counter()
     if not records:
         raise ValueError("At least one VLM record is required for schema/count auditing.")
+    if len(records) > 5000:
+        raise ValueError(f"VLM audit batch size ({len(records)}) exceeds maximum (5000).")
 
     valid_json_cnt = 0
     schema_pass_cnt = 0
@@ -850,17 +869,30 @@ def export_vlm_ptq_calibration_pack(
     t0 = time.perf_counter()
     if not samples:
         raise ValueError("At least one VLM image-text sample is required.")
+    if len(samples) > 10_000:
+        raise ValueError(f"VLM PTQ sample pool ({len(samples)}) exceeds maximum (10,000).")
+    if int(target_size) < 1 or int(target_size) > 512:
+        raise ValueError(f"target_size ({target_size}) must be within [1..512].")
     k_target = max(1, min(len(samples), int(target_size)))
+
+    max_embed_dim = 4096
+    max_matrix_elems = 16_777_216
 
     # Build L2-normalized feature matrix from explicit embeddings or deterministic prompt/image descriptor
     feats: list[np.ndarray] = []
+    max_seen_dim = 32
     for idx, s in enumerate(samples):
         emb = s.get("embedding")
         if isinstance(emb, list) and len(emb) >= 4:
+            if len(emb) > max_embed_dim:
+                raise ValueError(f"Sample {idx} embedding dim ({len(emb)}) exceeds maximum ({max_embed_dim}).")
             v = np.asarray(emb, dtype=np.float32)
+            if not np.all(np.isfinite(v)):
+                raise ValueError(f"Sample {idx} embedding contains non-finite values.")
+            max_seen_dim = max(max_seen_dim, len(v))
         else:
-            # Deterministic lightweight trigram/hash embedding over prompt + category + image path
-            txt = f"{s.get('prompt', '')} {s.get('category', '')} {s.get('image', '')}".lower()
+            # Deterministic lightweight trigram/hash embedding over bounded prompt + category + image path
+            txt = f"{s.get('prompt', '')} {s.get('category', '')} {s.get('image', '')}".lower()[:1024]
             v = np.zeros(32, dtype=np.float32)
             for bi in range(max(1, len(txt) - 2)):
                 tri = txt[bi : bi + 3]
@@ -871,8 +903,13 @@ def export_vlm_ptq_calibration_pack(
         nrm = float(np.linalg.norm(v))
         feats.append(v / max(nrm, 1e-8))
 
-    # Pad/align dims if heterogeneous
-    dim = max(len(f) for f in feats)
+    # Pad/align dims if heterogeneous after checking total allocation budget
+    dim = max(max_seen_dim, max(len(f) for f in feats))
+    if (len(feats) * dim) > max_matrix_elems:
+        raise ValueError(
+            f"VLM PTQ feature matrix ({len(feats)} x {dim} = {len(feats) * dim:,} elements) "
+            f"exceeds safe allocation budget ({max_matrix_elems:,})."
+        )
     X = np.zeros((len(feats), dim), dtype=np.float32)
     for i, f in enumerate(feats):
         X[i, : len(f)] = f

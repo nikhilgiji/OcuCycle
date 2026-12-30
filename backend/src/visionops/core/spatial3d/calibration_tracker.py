@@ -44,6 +44,14 @@ def verify_camera_lidar_calibration(
 ) -> dict[str, Any]:
     """Run automated pre-ingestion Camera-to-LiDAR calibration sanity checks."""
     t0 = time.perf_counter()
+    if int(image_width) < 1 or int(image_width) > 32768 or int(image_height) < 1 or int(image_height) > 32768:
+        raise ValueError("image_width and image_height must be within [1..32768].")
+    if points_xyz is not None and len(points_xyz) > 500_000:
+        raise ValueError(f"points_xyz count ({len(points_xyz)}) exceeds maximum (500,000).")
+    if cuboids_3d is not None and len(cuboids_3d) > 2000:
+        raise ValueError(f"cuboids_3d count ({len(cuboids_3d)}) exceeds maximum (2000).")
+    if boxes_2d is not None and len(boxes_2d) > 2000:
+        raise ValueError(f"boxes_2d count ({len(boxes_2d)}) exceeds maximum (2000).")
     K_arr = np.asarray(K, dtype=np.float64)
     T_arr = np.asarray(T_cam_lidar, dtype=np.float64)
     checks: list[dict[str, Any]] = []
@@ -330,6 +338,20 @@ def track_and_audit_3d_cuboids(
     t0 = time.perf_counter()
     if not frames:
         raise ValueError("frames must contain at least one frame with 'cuboids'.")
+    if len(frames) > 2000:
+        raise ValueError(f"frames count ({len(frames)}) exceeds maximum (2000).")
+    if not math.isfinite(float(dt_seconds)) or float(dt_seconds) < 1e-4 or float(dt_seconds) > 60.0:
+        raise ValueError("dt_seconds must be finite and within [1e-4..60.0].")
+    if int(max_misses) < 0 or int(max_misses) > 50:
+        raise ValueError("max_misses must be within [0..50].")
+    max_cuboids_per_frame = 256
+    max_active_tracks = 512
+    for f_idx, frame in enumerate(frames):
+        c_cnt = len(frame.get("cuboids") or [])
+        if c_cnt > max_cuboids_per_frame:
+            raise ValueError(
+                f"Frame {f_idx} cuboid count ({c_cnt}) exceeds O(n^3) Hungarian safety limit ({max_cuboids_per_frame})."
+            )
 
     tracks: list[_KalmanTrack3D] = []
     all_tracks: list[_KalmanTrack3D] = []
@@ -341,6 +363,12 @@ def track_and_audit_3d_cuboids(
     for f_idx, frame in enumerate(frames):
         dets = list(frame.get("cuboids") or [])
         dt = float(frame.get("dt_seconds") or dt_seconds)
+        if not math.isfinite(dt) or dt < 1e-4 or dt > 60.0:
+            raise ValueError(f"Frame {f_idx} dt_seconds ({dt}) must be within [1e-4..60.0].")
+        if len(tracks) > max_active_tracks:
+            # Keep most recently updated tracks bounded before O(n^3) Hungarian assignment
+            tracks.sort(key=lambda tr: (tr.misses, -tr.hits))
+            tracks = tracks[:max_active_tracks]
 
         # 1. Predict all active tracks
         preds = [tr.predict(dt) for tr in tracks]

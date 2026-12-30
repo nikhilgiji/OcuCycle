@@ -433,8 +433,27 @@ def evaluate_panoptic(
     """
     if not samples:
         raise ValueError("samples must contain at least one panoptic evaluation record.")
+    if len(samples) > 500:
+        raise ValueError(f"Panoptic evaluation batch ({len(samples)}) exceeds maximum (500 samples).")
 
     import numpy as np
+
+    total_mask_pixels = 0
+    max_total_mask_pixels = 16_777_216
+    for s_idx, sample in enumerate(samples):
+        gt_segs_chk = sample.get("gt_segments") or []
+        pr_segs_chk = sample.get("pred_segments") or []
+        if len(gt_segs_chk) > 200 or len(pr_segs_chk) > 200:
+            raise ValueError(f"Sample {s_idx} exceeds maximum segment count (200 per side).")
+        for seg in (*gt_segs_chk, *pr_segs_chk):
+            arr_chk = np.asarray(seg.get("mask"))
+            if arr_chk.ndim != 2 or arr_chk.size == 0:
+                raise ValueError(f"Sample {s_idx} contains invalid non-2D segment mask.")
+            total_mask_pixels += int(arr_chk.size)
+            if total_mask_pixels > max_total_mask_pixels:
+                raise ValueError(
+                    f"Aggregate panoptic mask pixel count exceeds maximum ({max_total_mask_pixels:,})."
+                )
 
     thing_set = {str(c).strip() for c in (thing_classes or []) if str(c).strip()}
     stuff_set = {str(c).strip() for c in (stuff_classes or []) if str(c).strip()}

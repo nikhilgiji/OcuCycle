@@ -115,6 +115,8 @@ def evaluate_shadow_rollout(
     t0 = time.perf_counter()
     if not observations:
         raise ValueError("observations must contain at least one frame comparing Model A and Model B.")
+    if len(observations) > 50_000:
+        raise ValueError(f"observations count ({len(observations)}) exceeds maximum (50,000).")
 
     t_mode = task.strip().lower()
     if t_mode not in {"detection", "classification", "ocr"}:
@@ -142,6 +144,8 @@ def evaluate_shadow_rollout(
         if t_mode == "detection":
             ba = list(prod.get("boxes") or [])
             bb = list(shad.get("boxes") or [])
+            if len(ba) > 500 or len(bb) > 500:
+                raise ValueError(f"Observation {idx} box count exceeds maximum (500 per model).")
             for b in ba:
                 if b.get("score") is not None:
                     confs_a.append(float(b["score"]))
@@ -163,6 +167,8 @@ def evaluate_shadow_rollout(
         else:  # ocr
             ta = str(prod.get("text") or "").strip()
             tb = str(shad.get("text") or "").strip()
+            if len(ta) > 2048 or len(tb) > 2048:
+                raise ValueError(f"Observation {idx} OCR text length exceeds maximum (2048).")
             if prod.get("confidence") is not None:
                 confs_a.append(float(prod["confidence"]))
             if shad.get("confidence") is not None:
