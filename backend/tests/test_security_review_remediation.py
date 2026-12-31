@@ -476,10 +476,14 @@ def test_s08_upload_quotas_overwrite_symlinks_and_bounded_predict(tmp_path: Path
     outside = tmp_path / "outside_target.txt"
     outside.write_text("do-not-overwrite", encoding="utf-8")
     sym_dest = cfg.input_root / "uploads" / "evil_link.mp4"
-    sym_dest.symlink_to(outside)
-    r_sym = client.post("/api/v1/videos/uploads?filename=evil_link.mp4&overwrite=true", content=b"XYZ")
-    assert r_sym.status_code == 400
-    assert outside.read_text(encoding="utf-8") == "do-not-overwrite"
+    try:
+        sym_dest.symlink_to(outside)
+    except OSError:
+        sym_dest = None  # Windows runners without symlink privilege skip this sub-check
+    if sym_dest is not None:
+        r_sym = client.post("/api/v1/videos/uploads?filename=evil_link.mp4&overwrite=true", content=b"XYZ")
+        assert r_sym.status_code == 400
+        assert outside.read_text(encoding="utf-8") == "do-not-overwrite"
 
     # 4. Typed bounded predict payloads reject excessive batch size (422) and invalid types
     for ep in ("/api/v1/depth/predict", "/api/v1/detection/predict", "/api/v1/segmentation/predict"):

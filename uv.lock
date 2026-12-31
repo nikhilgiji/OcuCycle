@@ -2021,6 +2021,10 @@ desktop = [
     { name = "pywebview" },
 ]
 dev = [
+    { name = "numpy" },
+    { name = "onnx" },
+    { name = "onnxruntime" },
+    { name = "opencv-python-headless" },
     { name = "pytest" },
 ]
 gpu = [
@@ -2058,12 +2062,16 @@ requires-dist = [
     { name = "httpx", specifier = ">=0.27.0,<1.0.0" },
     { name = "huggingface-hub", marker = "extra == 'ai'", specifier = ">=0.25.0" },
     { name = "huggingface-hub", marker = "extra == 'gpu'", specifier = ">=0.25.0" },
+    { name = "numpy", marker = "extra == 'dev'", specifier = ">=1.26.0" },
     { name = "onnx", marker = "extra == 'ai'", specifier = ">=1.16.0" },
+    { name = "onnx", marker = "extra == 'dev'", specifier = ">=1.16.0" },
     { name = "onnx", marker = "extra == 'gpu'", specifier = ">=1.16.0" },
     { name = "onnxruntime", marker = "extra == 'ai'", specifier = ">=1.18.0" },
+    { name = "onnxruntime", marker = "extra == 'dev'", specifier = ">=1.18.0" },
     { name = "onnxruntime-gpu", marker = "extra == 'gpu'", specifier = ">=1.18.0" },
     { name = "open-clip-torch", marker = "extra == 'scale'", specifier = ">=2.26.0" },
     { name = "opencv-python-headless", marker = "extra == 'ai'", specifier = ">=4.9.0" },
+    { name = "opencv-python-headless", marker = "extra == 'dev'", specifier = ">=4.9.0" },
     { name = "opencv-python-headless", marker = "extra == 'gpu'", specifier = ">=4.9.0" },
     { name = "pillow", specifier = ">=13.0.0,<14.0.0" },
     { name = "polars", marker = "extra == 'scale'", specifier = ">=1.0.0" },

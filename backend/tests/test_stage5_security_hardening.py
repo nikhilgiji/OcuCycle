@@ -454,6 +454,12 @@ def test_stage5_docker_supply_chain_compose_deploy_workflows_and_license_gate() 
     assert "sbom: true" in dr and "provenance: mode=max" in dr
     assert "trivy-action" in dr and "CRITICAL" in dr
     assert "packages: write" in dr and "id-token: write" in dr
+    # Never reference secrets.* inside GitHub Actions `if:` expressions (workflow parse error)
+    for wf_file in sorted((REPO_ROOT / ".github" / "workflows").glob("*.yml")):
+        for line_no, raw_line in enumerate(wf_file.read_text(encoding="utf-8").splitlines(), start=1):
+            stripped = raw_line.strip()
+            if stripped.startswith("if:") and "secrets." in stripped:
+                raise AssertionError(f"Illegal secrets.* inside if: expression at {wf_file.name}:{line_no}: {stripped}")
 
     sw = (REPO_ROOT / ".github" / "workflows" / "security-weekly.yml").read_text(encoding="utf-8")
     assert "schedule:" in sw and "trivy-action" in sw and "check_licenses.py" in sw
@@ -463,7 +469,8 @@ def test_stage5_docker_supply_chain_compose_deploy_workflows_and_license_gate() 
 
     # 7. Live execution of Full-Stack Transitive License Gate (must pass exit code 0)
     env = dict(os.environ)
-    env["PATH"] = f"/opt/homebrew/bin:{env.get('PATH', '')}"
+    if sys.platform == "darwin":
+        env["PATH"] = f"/opt/homebrew/bin{os.pathsep}{env.get('PATH', '')}"
     proc = subprocess.run(
         [sys.executable, str(REPO_ROOT / "scripts" / "check_licenses.py")],
         capture_output=True,
@@ -621,7 +628,10 @@ def test_dynamic_browse_roots_security_and_nested_video_upload(tmp_path: Path) -
     outside_dir = tmp_path / "outside_secret"
     outside_dir.mkdir()
     escape_link = downloads_dir / "escape_link"
-    escape_link.symlink_to(outside_dir)
+    try:
+        escape_link.symlink_to(outside_dir, target_is_directory=True)
+    except OSError:
+        pass  # Windows runners without CreateSymbolicLink privilege skip symlink creation
 
     cfg = Settings(
         input_root=tmp_path / "in",
