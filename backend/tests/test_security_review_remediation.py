@@ -1151,3 +1151,82 @@ def test_n02_blueprint_endpoints_derived_allocations_path_safety_and_cpu_caps(
         "/api/v1/v3/blueprint/conversion/static-mixed-ptq",
         json={"onnx_relative_path": "giant_shape.onnx", "output_relative_path": "q/out.onnx"},
     ).status_code == 400
+
+
+def test_n01_safe_regex_property_fuzz_and_semantic_parity() -> None:
+    """Deterministic fuzz/property suite verifying SafeLinearRegex matches Python re.fullmatch
+    on 300+ generated regular expressions and handles malformed/adversarial inputs safely."""
+    import random
+    import re
+    import time
+
+    from visionops.core.ocr.safe_regex import (
+        MAX_NFA_STATES,
+        SafeRegexError,
+        compile_safe_regex,
+    )
+
+    rng = random.Random(424242)
+    atoms = [
+        "a", "b", "c", "0", "9", "-", "_", ".",
+        r"\d", r"\D", r"\w", r"\W", r"\s", r"\S",
+        "[a-c]", "[0-9]", "[^0-9]", "[a-zA-Z0-9_-]",
+    ]
+    quants = ["", "", "", "?", "*", "+", "{2}", "{1,3}", "{0,2}"]
+
+    def _gen_expr(depth: int = 0) -> str:
+        n_branches = rng.choice([1, 1, 2])
+        branches = []
+        for _ in range(n_branches):
+            n_items = rng.randint(1, 3)
+            parts = []
+            for _ in range(n_items):
+                if depth < 2 and rng.random() < 0.28:
+                    sub = _gen_expr(depth + 1)
+                    inner = f"(?:{sub})" if rng.random() < 0.5 else f"({sub})"
+                else:
+                    inner = rng.choice(atoms)
+                parts.append(inner + rng.choice(quants))
+            branches.append("".join(parts))
+        return "|".join(branches)
+
+    alphabet = "abc019-_ A\t\n"
+    test_strings = [
+        "", "a", "ab", "aaab", "09", "a-9_", "A_0", "   ", "\t", "a\nb",
+        "abc019", "999", "---", "b0-c1",
+    ]
+    for _ in range(20):
+        test_strings.append("".join(rng.choice(alphabet) for _ in range(rng.randint(0, 10))))
+
+    checked_patterns = 0
+    for _ in range(320):
+        pat = _gen_expr()
+        if rng.random() < 0.25:
+            pat = f"^{pat}$"
+        try:
+            safe_re = compile_safe_regex(pat)
+        except SafeRegexError:
+            continue
+        assert safe_re.state_count <= MAX_NFA_STATES
+        py_re = re.compile(pat, flags=re.ASCII)
+        checked_patterns += 1
+        for sample in test_strings:
+            expected = py_re.fullmatch(sample) is not None
+            actual = safe_re.fullmatch(sample)
+            assert actual is expected, f"Parity mismatch for pattern={pat!r} sample={sample!r}: expected {expected}, got {actual}"
+    assert checked_patterns >= 250
+
+    # Adversarial & malformed random fuzz corpus: must NEVER crash with non-SafeRegexError or hang
+    fuzz_alphabet = r"ab01()[]{}*+?|^$.\dws-:,<>!="
+    for i in range(120):
+        raw = "".join(rng.choice(fuzz_alphabet) for _ in range(rng.randint(1, 64)))
+        t0 = time.perf_counter()
+        try:
+            compiled = compile_safe_regex(raw)
+            assert compiled.state_count <= MAX_NFA_STATES
+            compiled.fullmatch("a" * 64 + "!")
+        except SafeRegexError:
+            pass
+        elapsed = time.perf_counter() - t0
+        assert elapsed < 0.15, f"Fuzz case #{i} {raw!r} exceeded budget: {elapsed:.3f}s"
+
