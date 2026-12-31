@@ -7,7 +7,7 @@ RUN npm ci
 COPY frontend ./
 RUN npm run build
 
-FROM cgr.dev/chainguard/wolfi-base@sha256:046a67617955321254c25dcffa15f1e0d237249e244286edebf0e3a4ea526a22 AS py-builder
+FROM cgr.dev/chainguard/wolfi-base@sha256:dc17cfca41dcfd5aad6efab3e3c74708112ceef2f53f08fb09c9e5db8cb55127 AS py-builder
 RUN apk add --no-cache python-3.12 py3.12-pip libstdc++ libgomp
 WORKDIR /build
 COPY pyproject.toml README.md LICENSE NOTICE uv.lock alembic.ini ./
@@ -35,7 +35,7 @@ RUN python3.12 -m venv --without-pip /opt/ocucycle-venv && \
     blake3 \
     faiss-cpu
 
-FROM cgr.dev/chainguard/wolfi-base@sha256:046a67617955321254c25dcffa15f1e0d237249e244286edebf0e3a4ea526a22
+FROM cgr.dev/chainguard/wolfi-base@sha256:dc17cfca41dcfd5aad6efab3e3c74708112ceef2f53f08fb09c9e5db8cb55127
 
 LABEL org.opencontainers.image.title="OcuCycle" \
       org.opencontainers.image.version="4.1.0" \
