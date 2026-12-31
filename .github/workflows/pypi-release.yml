@@ -1,9 +1,11 @@
 # OcuCycle — PyPI Trusted Publishing Release Workflow (OIDC, Zero Stored API Tokens)
 #
-# Dormant until you:
+# Dormant for PyPI upload until you:
 #   1. Register `ocucycle` as a Trusted Publisher on https://pypi.org/manage/account/publishing/
 #      (Repository: nikhilgiji/OcuCycle, Workflow: pypi-release.yml, Environment: pypi)
-#   2. Push a release tag (e.g. `git tag -s v4.1.0 -m "v4.1.0" && git push origin v4.1.0`) or trigger manually.
+#   2. Set repository variable `ENABLE_PYPI_PUBLISH=true` (Settings -> Secrets and variables -> Actions -> Variables)
+#      for automatic tag publishing, OR trigger manually via workflow_dispatch with `publish: true`.
+#   (Wheel/sdist build, twine check, and license verification still run on every `v*` tag.)
 #
 # Bundles pure-Python backend + prebuilt frontend/dist + website/ Docs Portal (~7 MB wheel).
 # Never bundles PyTorch, CUDA, or model weights (pure Apache-2.0).
@@ -76,7 +78,7 @@ jobs:
   publish-pypi:
     name: Publish to PyPI (OIDC Trusted Publisher)
     needs: build-and-verify
-    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.publish == true)
+    if: (github.event_name == 'workflow_dispatch' && inputs.publish == true) || (startsWith(github.ref, 'refs/tags/v') && vars.ENABLE_PYPI_PUBLISH == 'true')
     runs-on: ubuntu-latest
     environment:
       name: pypi
