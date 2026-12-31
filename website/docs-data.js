@@ -178,15 +178,17 @@ ocucycle-download-models --only grounding-dino</code></pre>
         <pre><code># Solo CPU (macOS, Linux, Windows PowerShell/CMD/WSL2 — auto-mounts Downloads/Documents/Desktop)
 docker compose -f docker/compose.solo.yml up --build
 
-# Optional: add an external SSD / custom dataset drive as the "Local" tab
-OCUCYCLE_EXTRA_HOST=/Volumes/MySSD \\
+# Optional: add an external SSD ("Local") and/or an NFS/SMB network share ("Network")
+OCUCYCLE_EXTRA_HOST=/Volumes/MySSD OCUCYCLE_NFS_HOST=/Volumes/LabNAS \\
 docker compose -f docker/compose.solo.yml up --build
 
-# Native Linux (optional UID/GID match if host ~/Downloads is chmod 700)
-OCUCYCLE_UID=$(id -u) OCUCYCLE_GID=$(id -g) docker compose -f docker/compose.solo.yml up
+# Or mount unlimited local / SSD / NFS / SMB drives via drop-in override (zero extra privileges)
+cp docker/compose.drives.example.yml docker/compose.drives.yml
+docker compose -f docker/compose.solo.yml -f docker/compose.drives.yml up -d
 
-# Solo NVIDIA CUDA GPU (Linux / WSL2 with NVIDIA Container Toolkit)
-docker compose -f docker/compose.solo.yml --profile gpu up --build</code></pre>
+# Solo NVIDIA CUDA GPU (Linux / WSL2 with NVIDIA Container Toolkit) + live GPU verification
+docker compose -f docker/compose.solo.yml --profile gpu up --build
+docker exec ocucycle-solo-gpu ocucycle doctor --verify-gpu</code></pre>
       </div>
 
       <h2 id="team-server-docker">2. Shared Team Server (PostgreSQL 16 + Accounts + RBAC)</h2>
@@ -239,6 +241,54 @@ OCUCYCLE_OPEN_IN_BROWSER=1 python -m visionops.desktop</code></pre>
             <tr><td><code>HF_TOKEN</code></td><td><em>unset</em></td><td>Optional Hugging Face token for gated models such as SAM 3 or DINOv3.</td></tr>
           </tbody>
         </table>
+      </div>
+    `,
+  },
+
+  {
+    id: 'gpu-storage-mounts',
+    group: 'Getting Started',
+    title: 'GPU Verification & Drive Mounting (Local / NFS / NAS)',
+    keywords: 'gpu cuda mps nvidia doctor verify drives nfs smb nas raid mounts docker solo team windows linux macos',
+    lead: 'Configure and verify NVIDIA CUDA or Apple Silicon MPS GPUs across all 4 deployment modes, and mount local SSDs or unlimited company NFS/SMB/NAS drives while keeping hardened container isolation intact.',
+    html: `
+      <h2 id="gpu-matrix">1. GPU Configuration &amp; Verification (All 4 Modes)</h2>
+      <div class="data-table-wrap">
+        <table class="data-table">
+          <thead><tr><th>Mode</th><th>GPU Acceleration</th><th>Enable Command</th><th>Verify Command</th></tr></thead>
+          <tbody>
+            <tr><td><strong>Solo Docker</strong></td><td>NVIDIA CUDA (Linux &amp; Windows WSL2)</td><td><code>docker compose -f docker/compose.solo.yml --profile gpu up -d</code></td><td><code>docker exec ocucycle-solo-gpu ocucycle doctor --verify-gpu</code></td></tr>
+            <tr><td><strong>Team Docker</strong></td><td>NVIDIA CUDA (Linux GPU Server)</td><td><code>docker compose -f docker/docker-compose.yml --profile team-gpu up -d</code></td><td><code>docker exec ocucycle-team-gpu ocucycle doctor --verify-gpu</code></td></tr>
+            <tr><td><strong>Solo Native</strong></td><td>Apple Silicon MPS (macOS), NVIDIA CUDA (Linux/Windows)</td><td>macOS: <code>pip install "ocucycle[ai,scale]"</code> · Linux: <code>pip install "ocucycle[gpu,scale]"</code> · Windows: install CUDA <code>torch</code> wheel first</td><td><code>ocucycle doctor --verify-gpu</code></td></tr>
+            <tr><td><strong>Team Native</strong></td><td>NVIDIA CUDA (Linux GPU Server)</td><td><code>pip install "ocucycle[gpu,scale,team]"</code> + PostgreSQL 16 + <code>OCUCYCLE_SERVER_MODE=team</code></td><td><code>ocucycle doctor --verify-gpu --require-gpu</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="callout callout-tip"><strong>macOS Apple Silicon + Docker Note:</strong> Docker on macOS runs inside a Linux VM and cannot pass Apple Metal/MPS GPUs to containers. Use the native Python install on Apple Silicon Macs for MPS acceleration, or verify any running instance via <code>GET /api/v1/devices?verify=true</code>.</div>
+      <div class="code-card">
+        <div class="code-card-head"><span>Pin Specific GPUs &amp; Verify Live Tensor Compute</span><button type="button" class="copy-btn" data-copy-code>Copy</button></div>
+        <pre><code># Pin GPU 0 &amp; 1 with 4 GB shared memory on a multi-GPU server
+OCUCYCLE_GPU_DEVICES=0,1 OCUCYCLE_SHM_SIZE=4g \\
+  docker compose -f docker/docker-compose.yml --profile team-gpu up -d
+
+# Live hardware + GPU tensor matmul probe + mounted drive audit
+curl -s "http://127.0.0.1:8080/api/v1/devices?verify=true"</code></pre>
+      </div>
+
+      <h2 id="drive-mounting">2. Mounting Local SSDs &amp; Network Drives (NFS / SMB / NAS / RAID)</h2>
+      <p>OcuCycle containers keep strict security isolation (<code>cap_drop: [ALL]</code>, non-root <code>UID 10001</code>, <code>read_only: true</code>, zero <code>CAP_SYS_ADMIN</code>). Attach drives cleanly in two safe layers:</p>
+      <ul>
+        <li><strong>Zero-Restart Live Cloud/NAS Mounts (Browser UI):</strong> Open <strong>Dataset Catalog → Cloud &amp; NAS Mounts</strong> to connect AWS S3, MinIO, Cloudflare R2, GCS, or S3-enabled NAS live with zero container restart.</li>
+        <li><strong>Solo Docker Quick Slots (<code>docker/compose.solo.yml</code>):</strong> Pass <code>OCUCYCLE_EXTRA_HOST=/Volumes/MySSD</code> (<strong>Local</strong> tab) and/or <code>OCUCYCLE_NFS_HOST=/Volumes/LabNAS</code> (<strong>Network</strong> tab) — on Windows PowerShell use <code>$env:OCUCYCLE_EXTRA_HOST="D:\\Datasets"</code> and <code>$env:OCUCYCLE_NFS_HOST="Z:\\LabNAS"</code>.</li>
+        <li><strong>Unlimited Local, NFS, SMB &amp; RAID Drives (Team &amp; Solo Override):</strong> Copy <code>docker/compose.drives.example.yml</code> to <code>docker/compose.drives.yml</code> (gitignored), add host paths or direct Docker native NFS/CIFS volumes plus <code>OCUCYCLE_BROWSE_ROOTS</code> labels, and apply in 3 seconds:</li>
+      </ul>
+      <div class="code-card">
+        <div class="code-card-head"><span>Mount Unlimited Drives Without Breaking Container Isolation</span><button type="button" class="copy-btn" data-copy-code>Copy</button></div>
+        <pre><code>cp docker/compose.drives.example.yml docker/compose.drives.yml
+# Team GPU Server (host NFS/RAID mounts OR native Docker NFS v4 / SMB volumes)
+docker compose -f docker/docker-compose.yml -f docker/compose.drives.yml --profile team-gpu up -d
+# Solo Workstation
+docker compose -f docker/compose.solo.yml -f docker/compose.drives.yml up -d</code></pre>
       </div>
     `,
   },
@@ -1438,9 +1488,30 @@ snap-v3 (sha256:c10b44f9...)  =  { train@v3 (18,200),  val@v2 (2,400),  test@v1 
               <td>Export dataset manifests, QC scores, and split assignments into SQLite or any SQLAlchemy-compatible Postgres/MySQL database.</td>
               <td><code>POST /api/v1/sql/export-manifest</code></td>
             </tr>
+            <tr>
+              <td><strong>Hugging Face Hub &amp; Parquet</strong></td>
+              <td>Export VisionVCS datasets to Hugging Face Parquet shards and push/pull directly with <code>HF_TOKEN</code>.</td>
+              <td><code>POST /api/v1/v3/interop/hf/push</code>, <code>/pull</code></td>
+            </tr>
+            <tr>
+              <td><strong>DuckDB <code>httpfs</code> Remote SQL</strong></td>
+              <td>Run read-only SQL queries directly over remote <code>s3://</code>, <code>https://</code>, or local Parquet/CSV/JSONL URIs without downloading datasets.</td>
+              <td><code>POST /api/v1/v3/interop/httpfs/query</code></td>
+            </tr>
+            <tr>
+              <td><strong>External Training (8 Providers)</strong></td>
+              <td>Dispatch frozen VisionVCS tags to Local CLI, Docker, Slurm, Modal, RunPod, SkyPilot, K8s, GitHub Actions, or SSRF-safe webhooks and auto-ingest predictions back.</td>
+              <td><code>POST /api/v1/v3/training/dispatches</code></td>
+            </tr>
+            <tr>
+              <td><strong>BYOM Agent &amp; MCP Server</strong></td>
+              <td>Connect local Ollama, vLLM, OpenAI, or Gemini to OcuCycle’s 15+ MCP tools with mandatory human approval gates.</td>
+              <td><code>GET /api/v1/mcp/manifest</code>, <code>POST /api/v1/agent/plan</code></td>
+            </tr>
           </tbody>
         </table>
       </div>
+      <div class="callout callout-tip"><strong>Runnable Copy-Paste Examples:</strong> Run <code>python examples/09_integrations_s3_labelstudio_mlflow_hf_sql_httpfs.py</code> and <code>python examples/10_agent_mcp_byom_and_sdk_parity.py</code> (plus <code>examples/01..08</code> for every Studio module and <code>notebooks/01..06</code> for all 12 Production Blueprint engines).</div>
 
       <h2 id="jobs-gallery">Durable Jobs &amp; Artifact Gallery</h2>
       <p>Long-running operations (multi-video extraction, large image transforms, 4-stage pipelines, batch catalog transforms) execute asynchronously through OcuCycle’s <strong>SQLite WAL Durable Job Queue</strong>:</p>

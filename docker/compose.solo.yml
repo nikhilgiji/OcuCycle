@@ -7,13 +7,17 @@
 # Quickstart (CPU — macOS, Linux, Windows PowerShell / CMD / WSL2):
 #   docker compose -f docker/compose.solo.yml up --build
 #
-# Optional: Add an extra drive / custom datasets root (appears as the "Local" tab in Browse):
-#   macOS / Linux:      OCUCYCLE_EXTRA_HOST=/Volumes/MySSD docker compose -f docker/compose.solo.yml up
-#   Windows PowerShell: $env:OCUCYCLE_EXTRA_HOST="D:\Datasets"; docker compose -f docker/compose.solo.yml up
+# Optional: Add an extra local drive (SSD) and/or an NFS/SMB network share:
+#   macOS / Linux:      OCUCYCLE_EXTRA_HOST=/Volumes/MySSD OCUCYCLE_NFS_HOST=/Volumes/LabNAS docker compose -f docker/compose.solo.yml up
+#   Windows PowerShell: $env:OCUCYCLE_EXTRA_HOST="D:\Datasets"; $env:OCUCYCLE_NFS_HOST="Z:\LabNAS"; docker compose -f docker/compose.solo.yml up
+#   Unlimited drives / direct Docker NFS volumes (zero container privileges):
+#     cp docker/compose.drives.example.yml docker/compose.drives.yml
+#     docker compose -f docker/compose.solo.yml -f docker/compose.drives.yml up -d
 #   Native Linux UID:   OCUCYCLE_UID=$(id -u) OCUCYCLE_GID=$(id -g) docker compose -f docker/compose.solo.yml up
 #
 # NVIDIA CUDA GPU (Linux / Windows WSL2 with NVIDIA Container Toolkit):
 #   docker compose -f docker/compose.solo.yml --profile gpu up --build
+#   Verify GPU: docker exec ocucycle-solo-gpu ocucycle doctor --verify-gpu
 #
 # Deploying for a multi-engineer company/lab team with PostgreSQL 16, NAS/NFS mounts & RBAC?
 #   Use `docker/docker-compose.yml` (`--profile team-cpu` or `--profile team-gpu`).
@@ -33,7 +37,7 @@ services:
       OCUCYCLE_PORT: "8080"
       OCUCYCLE_SERVER_MODE: "docker"
       OCUCYCLE_AUTH_MODE: "off"
-      OCUCYCLE_BROWSE_ROOTS: "${OCUCYCLE_BROWSE_ROOTS:-Downloads=/host/Downloads,Documents=/host/Documents,Desktop=/host/Desktop,Local=/host/Local}"
+      OCUCYCLE_BROWSE_ROOTS: "${OCUCYCLE_BROWSE_ROOTS:-Downloads=/host/Downloads,Documents=/host/Documents,Desktop=/host/Desktop,Local=/host/Local,Network=/host/Network}"
       HF_TOKEN: "${HF_TOKEN:-}"
     volumes:
       - ${OCUCYCLE_INPUT_HOST:-../data/input}:/app/data/input
@@ -44,6 +48,7 @@ services:
       - ${OCUCYCLE_DOCUMENTS_HOST:-${HOME:-${USERPROFILE:-../data}}/Documents}:/host/Documents
       - ${OCUCYCLE_DESKTOP_HOST:-${HOME:-${USERPROFILE:-../data}}/Desktop}:/host/Desktop
       - ${OCUCYCLE_EXTRA_HOST:-../data/local}:/host/Local
+      - ${OCUCYCLE_NFS_HOST:-../data/network}:/host/Network
     read_only: true
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=512m
@@ -70,8 +75,8 @@ services:
       OCUCYCLE_PORT: "8080"
       OCUCYCLE_SERVER_MODE: "docker"
       OCUCYCLE_AUTH_MODE: "off"
-      OCUCYCLE_BROWSE_ROOTS: "${OCUCYCLE_BROWSE_ROOTS:-Downloads=/host/Downloads,Documents=/host/Documents,Desktop=/host/Desktop,Local=/host/Local}"
-      NVIDIA_VISIBLE_DEVICES: "all"
+      OCUCYCLE_BROWSE_ROOTS: "${OCUCYCLE_BROWSE_ROOTS:-Downloads=/host/Downloads,Documents=/host/Documents,Desktop=/host/Desktop,Local=/host/Local,Network=/host/Network}"
+      NVIDIA_VISIBLE_DEVICES: "${OCUCYCLE_GPU_DEVICES:-all}"
       NVIDIA_DRIVER_CAPABILITIES: "compute,utility,video"
       HF_TOKEN: "${HF_TOKEN:-}"
     volumes:
@@ -83,6 +88,8 @@ services:
       - ${OCUCYCLE_DOCUMENTS_HOST:-${HOME:-${USERPROFILE:-../data}}/Documents}:/host/Documents
       - ${OCUCYCLE_DESKTOP_HOST:-${HOME:-${USERPROFILE:-../data}}/Desktop}:/host/Desktop
       - ${OCUCYCLE_EXTRA_HOST:-../data/local}:/host/Local
+      - ${OCUCYCLE_NFS_HOST:-../data/network}:/host/Network
+    shm_size: "${OCUCYCLE_SHM_SIZE:-2g}"
     read_only: true
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=1g

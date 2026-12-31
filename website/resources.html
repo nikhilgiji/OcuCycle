@@ -255,11 +255,38 @@ jupyter lab notebooks/</code></pre>
       </div>
     </section>
 
+    <!-- Complete Runnable Feature & Integrations Examples (examples/01..10) -->
+    <section class="layer-section" id="examples-library">
+      <div class="container">
+        <div class="section-head reveal">
+          <p class="section-kicker">04 · Complete Feature &amp; Integrations Examples (examples/01..10)</p>
+          <h2 class="section-title">Self-contained Python examples for every Studio feature &amp; integration.</h2>
+          <p class="section-lead">
+            Need to see how VisionVCS branching, DuckDB cross-filtering, TIDE evaluation, Maker-Checker Team Review, 3D MCAP streaming,
+            or S3 / Label Studio / MLflow / Hugging Face / Ollama MCP work? Every script runs locally in seconds with zero API keys.
+          </p>
+        </div>
+
+        <div class="nb-grid stagger-layer">
+          <article class="nb-card reveal"><div class="nb-num">EXAMPLE 01</div><h3>Workspaces, GPU Doctor &amp; Pipelines</h3><p>Isolated projects, live <code>GET /api/v1/devices?verify=true</code> GPU probe, EXIF Image Studio transforms, Dataset QC, splits &amp; safe atomic rename.</p><div class="nb-foot"><span class="nb-tag">01_workspaces_video_image_pipelines.py</span><a href="https://github.com/nikhilgiji/OcuCycle/blob/main/examples/01_workspaces_video_image_pipelines.py" target="_blank" rel="noopener">View →</a></div></article>
+          <article class="nb-card reveal"><div class="nb-num">EXAMPLE 02</div><h3>Catalog, DuckDB NL-to-SQL &amp; Quality</h3><p>Streaming SQLite WAL scan, Brain Quality Scoring, &lt;10 ms DuckDB facets, NL-to-SQL queries &amp; Model A vs. B eval runs.</p><div class="nb-foot"><span class="nb-tag">02_catalog_duckdb_clip_embeddings.py</span><a href="https://github.com/nikhilgiji/OcuCycle/blob/main/examples/02_catalog_duckdb_clip_embeddings.py" target="_blank" rel="noopener">View →</a></div></article>
+          <article class="nb-card reveal"><div class="nb-num">EXAMPLE 03</div><h3>Git-Style VisionVCS Branch &amp; Merge</h3><p>CAS blob store <code>fsck</code>, stage, commit, branch, switch, semantic box diff, 3-way merge, immutable release tag &amp; checkout.</p><div class="nb-foot"><span class="nb-tag">03_visionvcs_branching_diff_merge.py</span><a href="https://github.com/nikhilgiji/OcuCycle/blob/main/examples/03_visionvcs_branching_diff_merge.py" target="_blank" rel="noopener">View →</a></div></article>
+          <article class="nb-card reveal"><div class="nb-num">EXAMPLE 04</div><h3>Auto-Labeling, 8 Formats &amp; PyTorch</h3><p>Foundation model registry, Pascal VOC / CVAT / TFRecord / OBB lossless round-trips, Lance export &amp; <code>OcuCycleDataset</code>.</p><div class="nb-foot"><span class="nb-tag">04_auto_labeling_formats_and_pytorch.py</span><a href="https://github.com/nikhilgiji/OcuCycle/blob/main/examples/04_auto_labeling_formats_and_pytorch.py" target="_blank" rel="noopener">View →</a></div></article>
+          <article class="nb-card reveal"><div class="nb-num">EXAMPLE 05</div><h3>TIDE, Slice Regression &amp; Quant Parity</h3><p>TIDE error breakdown, Model A vs. B slice regression matrix, label noise audit, temporal flicker mining &amp; FP32/INT8 parity.</p><div class="nb-foot"><span class="nb-tag">05_model_evaluation_tide_parity_flicker.py</span><a href="https://github.com/nikhilgiji/OcuCycle/blob/main/examples/05_model_evaluation_tide_parity_flicker.py" target="_blank" rel="noopener">View →</a></div></article>
+          <article class="nb-card reveal"><div class="nb-num">EXAMPLE 06</div><h3>PII Redaction, SFT, RLVR/GRPO &amp; DPO</h3><p>Deterministic PII redaction receipt, OpenAI/Qwen-VL SFT packager, verifiable RLVR/GRPO rollouts &amp; blind RLHF DPO Arena.</p><div class="nb-foot"><span class="nb-tag">06_sft_rlvr_grpo_dpo_pii_redaction.py</span><a href="https://github.com/nikhilgiji/OcuCycle/blob/main/examples/06_sft_rlvr_grpo_dpo_pii_redaction.py" target="_blank" rel="noopener">View →</a></div></article>
+          <article class="nb-card reveal"><div class="nb-num">EXAMPLE 07</div><h3>Team Review, Multi-Cam, Training &amp; Plugins</h3><p>Synchronized multi-cam episodes, Maker-Checker queues + Cohen’s κ, Slurm/external training dispatch &amp; <code>@ocucycle_operator</code> plugins.</p><div class="nb-foot"><span class="nb-tag">07_team_review_multicam_training_plugins.py</span><a href="https://github.com/nikhilgiji/OcuCycle/blob/main/examples/07_team_review_multicam_training_plugins.py" target="_blank" rel="noopener">View →</a></div></article>
+          <article class="nb-card reveal"><div class="nb-num">EXAMPLE 08</div><h3>3D Spatial LiDAR, MCAP &amp; Ray Scale</h3><p>Binary <code>.pcd</code> point cloud parsing, BEV rasterization, MCAP Arrow ring-buffer streaming &amp; Ray / multi-worker distributed compute.</p><div class="nb-foot"><span class="nb-tag">08_spatial3d_lidar_mcap_and_ray_scale.py</span><a href="https://github.com/nikhilgiji/OcuCycle/blob/main/examples/08_spatial3d_lidar_mcap_and_ray_scale.py" target="_blank" rel="noopener">View →</a></div></article>
+          <article class="nb-card reveal"><div class="nb-num">EXAMPLE 09</div><h3>All External Integrations Cookbook</h3><p>Zero-copy S3/MinIO/NAS mounts, Label Studio push, MLflow REST 2.0, SQL sink, Hugging Face Parquet, DuckDB <code>httpfs</code> &amp; migrators.</p><div class="nb-foot"><span class="nb-tag">09_integrations_s3_labelstudio_mlflow_hf_sql_httpfs.py</span><a href="https://github.com/nikhilgiji/OcuCycle/blob/main/examples/09_integrations_s3_labelstudio_mlflow_hf_sql_httpfs.py" target="_blank" rel="noopener">View →</a></div></article>
+          <article class="nb-card reveal"><div class="nb-num">EXAMPLE 10</div><h3>BYOM Agent, MCP Tools &amp; Python SDK</h3><p>15+ MCP tools, Ollama/OpenAI/Gemini BYOM Agent planning + approval gate, Eval Arena, <code>AsyncOcuCycle</code> &amp; lazy <code>OcuCycleView</code> SQL.</p><div class="nb-foot"><span class="nb-tag">10_agent_mcp_byom_and_sdk_parity.py</span><a href="https://github.com/nikhilgiji/OcuCycle/blob/main/examples/10_agent_mcp_byom_and_sdk_parity.py" target="_blank" rel="noopener">View →</a></div></article>
+        </div>
+      </div>
+    </section>
+
     <!-- Complete Verified Apple M5 Pro Benchmarks -->
     <section class="layer-section" id="benchmarks">
       <div class="container">
         <div class="section-head reveal">
-          <p class="section-kicker">04 · Full Verified Apple M5 Pro Telemetry</p>
+          <p class="section-kicker">05 · Full Verified Apple M5 Pro Telemetry</p>
           <h2 class="section-title">Every benchmark reproduced from source on a single workstation.</h2>
           <p class="section-lead">
             Measured on Apple M5 Pro (15 CPU cores, Python 3.12.13) via <code>scripts/soak_1m_benchmark.py</code>,
@@ -381,7 +408,7 @@ jupyter lab notebooks/</code></pre>
       </div>
       <div class="footer-bottom">
         <span>OcuCycle V4.1 · End-to-End Computer Vision Studio · Apache-2.0 License</span>
-        <span class="mono">132/132 Tests · 6 Verified Notebooks · 0-CVE Wolfi Containers · Apple M5 Pro Benchmarked</span>
+        <span class="mono">133/133 Tests · 10 Examples · 6 Verified Notebooks · 0-CVE Wolfi Containers · Apple M5 Pro Benchmarked</span>
       </div>
     </div>
   </footer>

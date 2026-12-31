@@ -4,7 +4,7 @@
 
 !!! info "Two Complementary Documentation Portals"
     - **This Portal (Read the Docs — Technical Developer Reference):** Authoritative specification for the **Python SDK** (`OcuCycle`, `AsyncOcuCycle`, `OcuCycleDataset`, `OcuCycleView`, `@ocucycle_operator`), **271 REST API operations**, **45+ `ocucycle` / `vision` CLI commands**, the **12 Production CV Blueprint Inference-Only Engines**, **6 End-to-End Jupyter Cookbooks**, **Security & RBAC architecture**, **Alembic migrations**, and **verified hardware benchmarks**.
-    - **Interactive Product & Architecture Guide ([Website Docs Portal](https://nikhilgiji.github.io/OcuCycle/docs.html) · `/docs-portal/docs.html`):** Deep visual walkthroughs of every Studio feature explaining *what it is*, *how the backend works under the hood*, *step-by-step UI/CLI instructions*, and *complete worked real-world examples* across 33 interactive guides with `⌘K` search.
+    - **Interactive Product & Architecture Guide ([Website Docs Portal](https://nikhilgiji.github.io/OcuCycle/docs.html) · `/docs-portal/docs.html`):** Deep visual walkthroughs of every Studio feature explaining *what it is*, *how the backend works under the hood*, *step-by-step UI/CLI instructions*, and *complete worked real-world examples* across 34 interactive guides with `⌘K` search.
 
 ---
 
@@ -82,6 +82,8 @@ Measured directly on **Apple M5 Pro** (`Darwin 25.5.0 arm64` · 15 CPU cores · 
 | Section | What You Will Find |
 | :--- | :--- |
 | **[Getting Started & Config](getting-started.md)** | PyPI, Docker Compose profiles, Source builds, `ocucycle demo`, `ocucycle import-from`, `.env` variables, foundation model downloads & Cosign verification |
+| **[GPU & Drive Mounting](gpu-and-storage.md)** | NVIDIA CUDA & Apple Silicon MPS configuration across all 4 modes, `ocucycle doctor --verify-gpu`, and mounting local SSDs & unlimited NFS / SMB / NAS drives without weakening container isolation |
+| **[Integrations & Examples](integrations.md)** | Complete copy-paste guides for S3/MinIO, Label Studio, MLflow, Hugging Face Hub, SQL, DuckDB `httpfs`, external trainers, MCP/BYOM Agents & all **10 runnable `examples/`** |
 | **[Python SDK Reference](sdk.md)** | `OcuCycle`, `AsyncOcuCycle`, `OcuCycleDataset` (PyTorch / HF / WebDataset / Jupyter), `OcuCycleView` (DuckDB/Arrow lazy views), `@ocucycle_operator` plugin SDK |
 | **[REST API & CLI Reference](api-and-cli.md)** | Complete specification of all **271 REST operations**, auth headers, pagination cursors, **45+ `ocucycle` / `vision` CLI commands**, and CI exit codes |
 | **[Production CV Blueprint (12 Engines)](production-blueprint.md)** | End-to-end lifecycle map, modality decision table, math specs, `/api/v1/v3/blueprint/*` API, M5 Pro benchmarks & **6 runnable Jupyter Cookbooks** (`notebooks/`) |

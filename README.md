@@ -128,7 +128,18 @@ docker compose -f docker/docker-compose.yml --profile team-gpu up --build
 
 # Or CPU-only Team Server
 docker compose -f docker/docker-compose.yml --profile team-cpu up --build
+
+# Mount unlimited company NFS / SMB / NAS / RAID drives (keeps cap_drop: [ALL], zero container privileges)
+cp docker/compose.drives.example.yml docker/compose.drives.yml
+docker compose -f docker/docker-compose.yml -f docker/compose.drives.yml --profile team-gpu up -d
+
+# Verify NVIDIA CUDA / Apple MPS GPU, ONNX Runtime & mounted drives in 1 command
+docker exec ocucycle-team-gpu ocucycle doctor --verify-gpu
 ```
+
+> **Full GPU & Drive Mounting Guide:** See [docs/gpu-and-storage.md](docs/gpu-and-storage.md) for Solo Docker (`OCUCYCLE_EXTRA_HOST` + `OCUCYCLE_NFS_HOST`), Team GPU servers, Windows/Linux/macOS Native GPU setup, and zero-restart Browser Cloud/NAS Mounts.
+>
+> **Runnable Examples for Every Feature & Integration:** Browse [examples/](examples/) (`01`–`10` covering every Studio module + S3/MinIO, Label Studio, MLflow, Hugging Face, SQL, DuckDB `httpfs`, external trainers & Ollama/OpenAI/Gemini MCP) and [notebooks/](notebooks/) (`01`–`06` covering all 12 Production CV Blueprint engines).
 
 #### How Team Collaboration Works in OcuCycle
 1. **First-Run Admin Bootstrap:** Open `http://<your-server>:8080` in any teammate's browser. Create the first **Global Admin** account directly in the UI (zero external cloud auth required).

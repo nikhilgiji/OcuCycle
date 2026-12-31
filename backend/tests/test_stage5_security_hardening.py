@@ -683,3 +683,75 @@ def test_dynamic_browse_roots_security_and_nested_video_upload(tmp_path: Path) -
     )
     assert r_vid_esc.status_code == 400
 
+
+def test_gpu_doctor_drive_mounts_isolation_and_examples_compile(tmp_path: Path) -> None:
+    import py_compile
+
+    extra_drive = tmp_path / "mounted_ssd"
+    extra_drive.mkdir(parents=True, exist_ok=True)
+    cfg = Settings(
+        input_root=tmp_path / "in",
+        output_root=tmp_path / "out",
+        state_dir=tmp_path / "state",
+        models_dir=tmp_path / "models",
+        browse_roots=f"SSD={extra_drive}",
+    )
+    cfg.ensure_local_dirs()
+    client = TestClient(create_app(cfg))
+
+    # 1. GET /api/v1/devices?verify=true returns full GPU, ORT, FFmpeg, storage & mounted drive telemetry
+    r_dev = client.get("/api/v1/devices?verify=true")
+    assert r_dev.status_code == 200, r_dev.text
+    dev = r_dev.json()
+    assert dev["mode"] in {"cuda", "apple_mps", "cpu_only"}
+    assert "pytorch" in dev and "onnxruntime" in dev and "platform" in dev
+    assert dev["gpu_smoke_test"] is not None
+    assert any(m["id"] == "ssd" and m["readable"] for m in dev["mounted_drives"])
+
+    # 2. CLI `ocucycle doctor --verify-gpu` exits cleanly and emits JSON diagnostics
+    buf = io.StringIO()
+    with redirect_stdout(buf):
+        rc = run_cli(
+            [
+                "--input-root", str(cfg.input_root),
+                "--output-root", str(cfg.output_root),
+                "--state-dir", str(cfg.state_dir),
+                "doctor",
+                "--verify-gpu",
+            ]
+        )
+    assert rc == 0
+    cli_diag = json.loads(buf.getvalue())
+    assert cli_diag["mode"] == dev["mode"]
+
+    # 3. Solo, Team & Drives Compose files preserve hardened container isolation (ZERO CAP_SYS_ADMIN / privileged)
+    import yaml
+
+    solo_txt = (REPO_ROOT / "docker" / "compose.solo.yml").read_text(encoding="utf-8")
+    team_txt = (REPO_ROOT / "docker" / "docker-compose.yml").read_text(encoding="utf-8")
+    drives_txt = (REPO_ROOT / "docker" / "compose.drives.example.yml").read_text(encoding="utf-8")
+    for label, txt in (("compose.solo.yml", solo_txt), ("docker-compose.yml", team_txt), ("compose.drives.example.yml", drives_txt)):
+        active_lines = "\n".join(line for line in txt.splitlines() if not line.lstrip().startswith("#"))
+        assert "SYS_ADMIN" not in active_lines, f"Container isolation broken by CAP_SYS_ADMIN in {label}"
+        assert "privileged: true" not in active_lines, f"Container isolation broken by privileged: true in {label}"
+        parsed = yaml.safe_load(txt) or {}
+        for svc_name, svc in (parsed.get("services") or {}).items():
+            assert isinstance(svc, dict)
+            assert svc.get("privileged") is not True, f"{label}:{svc_name} must not set privileged: true"
+            cap_add = [str(c).upper() for c in (svc.get("cap_add") or [])]
+            assert not any("SYS_ADMIN" in c or c == "ALL" for c in cap_add), f"{label}:{svc_name} must not add {cap_add}"
+            if label != "compose.drives.example.yml" and svc_name.startswith("ocucycle"):
+                assert "ALL" in [str(c).upper() for c in (svc.get("cap_drop") or [])]
+                assert "no-new-privileges:true" in [str(o) for o in (svc.get("security_opt") or [])]
+                assert svc.get("read_only") is True
+    assert "OCUCYCLE_NFS_HOST" in solo_txt and "OCUCYCLE_GPU_DEVICES" in solo_txt and "shm_size:" in solo_txt
+    assert "OCUCYCLE_GPU_DEVICES" in team_txt and "shm_size:" in team_txt
+    assert "type: nfs" in drives_txt and "type: cifs" in drives_txt
+
+    # 4. All 10 runnable feature & integration examples exist and compile cleanly
+    ex_files = sorted((REPO_ROOT / "examples").glob("[0-9][0-9]_*.py"))
+    assert len(ex_files) == 10
+    for exf in ex_files:
+        py_compile.compile(str(exf), doraise=True)
+
+

@@ -96,8 +96,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     sub = parser.add_subparsers(dest="command", required=True)
 
-    # status
+    # status & doctor
     sub.add_parser("status", help="Show workspace projects, catalog stats, and blob store health")
+    doc_p = sub.add_parser("doctor", help="Verify GPU (CUDA/MPS), ONNX Runtime, FFmpeg, storage roots & mounted drives")
+    doc_p.add_argument("--verify-gpu", action="store_true", help="Run a live 128x128 float32 tensor matmul probe on detected GPU")
+    doc_p.add_argument("--require-gpu", action="store_true", help="Exit with code 2 if no CUDA or Apple MPS GPU is detected")
 
     # projects
     proj_p = sub.add_parser("projects", help="Manage isolated local projects")
@@ -462,6 +465,17 @@ def run_cli(argv: list[str] | None = None) -> int:
     cfg = _build_settings(args)
     catalog = MediaCatalog(cfg)
     pid = str(args.project or DEFAULT_PROJECT_ID)
+
+    if args.command == "doctor":
+        from visionops.core.system_diagnostics import collect_device_diagnostics
+
+        diag = collect_device_diagnostics(cfg, verify_gpu=bool(args.verify_gpu))
+        _emit(diag)
+        if args.require_gpu and not diag["gpu_available"]:
+            return 2
+        if args.verify_gpu and diag.get("gpu_smoke_test") and not diag["gpu_smoke_test"].get("passed"):
+            return 2
+        return 0
 
     if args.command == "status":
         projects = catalog.list_projects()
