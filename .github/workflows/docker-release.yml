@@ -119,7 +119,7 @@ jobs:
 
       # R04: Install Trivy via immutable commit-SHA-pinned setup-trivy (zero mutable container tag)
       - name: Set up Trivy (Immutable Commit SHA)
-        uses: aquasecurity/setup-trivy@3fb12ec12f41e471780db15c232d5dd185dcb514 # v0.2.6
+        uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
         with:
           version: v0.70.0
 
@@ -214,7 +214,7 @@ jobs:
           test "${PUBLISHED_DIGEST}" = "${CANDIDATE_DIGEST}"
 
       - name: Final Trivy Verification Scan on Published Immutable Digest
-        uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # v0.35.0
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: ${{ env.GHCR_IMAGE }}@${{ steps.build-candidate.outputs.digest }}
           format: table
@@ -225,7 +225,7 @@ jobs:
           severity: HIGH,CRITICAL
 
       - name: Install Cosign (Sigstore Keyless OIDC)
-        uses: sigstore/cosign-installer@398d4b0eeef1380460a10c8013a76f728fb906ac # v3
+        uses: sigstore/cosign-installer@7e8b541eb2e61bf99390e1afd4be13a184e9ebc5 # v3.10.1
 
       - name: Sign Immutable Promoted Digest on GHCR & Docker Hub with Cosign
         env:
