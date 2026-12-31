@@ -69,6 +69,7 @@ export function ServerBrowseModal({
   const [creating, setCreating] = useState<boolean>(false);
   const [uploading, setUploading] = useState<boolean>(false);
   const [uploadProgress, setUploadProgress] = useState<string>('');
+  const [showMountHelp, setShowMountHelp] = useState<boolean>(false);
   const folderUploadRef = useRef<HTMLInputElement | null>(null);
 
   const loadDir = async (targetRoot: string, targetRel: string, autoSwitchToHost = false) => {
@@ -242,6 +243,15 @@ export function ServerBrowseModal({
                 OS Dialog
               </button>
             )}
+            {(serverMode === 'docker' || serverMode === 'team') && (
+              <button
+                type="button"
+                onClick={() => setShowMountHelp((v) => !v)}
+                className="rounded-lg border border-indigo-200 bg-indigo-50/70 px-2.5 py-1.5 text-[11px] font-medium text-indigo-700 hover:bg-indigo-100"
+              >
+                {showMountHelp ? 'Hide Drive Setup' : '+ Mount Drives / NFS'}
+              </button>
+            )}
             <button
               type="button"
               onClick={onClose}
@@ -337,6 +347,35 @@ export function ServerBrowseModal({
                 </span>
               );
             })}
+          </div>
+        )}
+
+        {/* Helpful Docker / Team Drive Mounting Drawer (Zero container privilege escalation) */}
+        {showMountHelp && (serverMode === 'docker' || serverMode === 'team') && (
+          <div className="mx-5 mt-3 rounded-lg border border-indigo-200 bg-indigo-50/70 px-3.5 py-2.5 text-[11px] text-slate-800 space-y-1.5">
+            <div className="font-semibold text-indigo-950">
+              {serverMode === 'team'
+                ? 'Mount Company NFS / SMB / NAS / RAID Drives (Team Server)'
+                : 'Mount Additional Local SSDs & Network (NFS / SMB) Drives (Solo Docker)'}
+            </div>
+            <p className="text-slate-600">
+              For hardened container security (<code className="font-mono">cap_drop: [ALL]</code>, non-root), OS &amp; NFS mounts are attached cleanly by Docker Compose — never via privileged container syscalls.
+            </p>
+            {serverMode === 'team' ? (
+              <pre className="overflow-x-auto rounded bg-slate-900 px-2.5 py-1.5 font-mono text-[10px] text-slate-100">{`cp docker/compose.drives.example.yml docker/compose.drives.yml
+# Add host paths or native Docker NFS/CIFS volumes + OCUCYCLE_BROWSE_ROOTS labels
+docker compose -f docker/docker-compose.yml -f docker/compose.drives.yml --profile team-gpu up -d`}</pre>
+            ) : (
+              <pre className="overflow-x-auto rounded bg-slate-900 px-2.5 py-1.5 font-mono text-[10px] text-slate-100">{`# Quick single SSD + NFS mount:
+OCUCYCLE_EXTRA_HOST=/Volumes/MySSD OCUCYCLE_NFS_HOST=/Volumes/LabNAS \\
+  docker compose -f docker/compose.solo.yml up -d
+# Or unlimited drives / native Docker NFS volumes:
+cp docker/compose.drives.example.yml docker/compose.drives.yml
+docker compose -f docker/compose.solo.yml -f docker/compose.drives.yml up -d`}</pre>
+            )}
+            <p className="text-slate-600">
+              Need zero-restart cloud object storage (<strong>AWS S3 / MinIO / Cloudflare R2 / GCS</strong>)? Use <strong>Dataset Catalog → Cloud &amp; NAS Mounts</strong> directly in the browser.
+            </p>
           </div>
         )}
 

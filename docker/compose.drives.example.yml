@@ -1,0 +1,78 @@
+# OcuCycle V4.1 — Drop-In Local, External SSD & Network Drive (NFS / SMB / NAS / RAID) Override
+#
+# Preserves 100% hardened container isolation:
+#   - Keeps `cap_drop: [ALL]`, `no-new-privileges: true`, `read_only: true`, non-root `UID 10001`.
+#   - ZERO `CAP_SYS_ADMIN` inside the OcuCycle container (host or Docker daemon handles mounts safely).
+#
+# How to use AFTER installing OcuCycle:
+#   1. Copy this template (gitignored so your internal server IPs stay private):
+#        cp docker/compose.drives.example.yml docker/compose.drives.yml
+#   2. Edit the mount paths & `OCUCYCLE_BROWSE_ROOTS` labels below for the service you run:
+#        - Solo CPU:  ocucycle-solo-cpu  (with docker/compose.solo.yml)
+#        - Solo GPU:  ocucycle-solo-gpu  (with docker/compose.solo.yml --profile gpu)
+#        - Team CPU:  ocucycle-team-cpu  (with docker/docker-compose.yml --profile team-cpu)
+#        - Team GPU:  ocucycle-team-gpu  (with docker/docker-compose.yml --profile team-gpu)
+#   3. Apply in 3 seconds without losing any projects, DB rows, or state:
+#        Solo CPU:  docker compose -f docker/compose.solo.yml -f docker/compose.drives.yml up -d
+#        Solo GPU:  docker compose -f docker/compose.solo.yml -f docker/compose.drives.yml --profile gpu up -d
+#        Team GPU:  docker compose -f docker/docker-compose.yml -f docker/compose.drives.yml --profile team-gpu up -d
+#   4. Verify every mounted drive & GPU inside OcuCycle:
+#        docker exec ocucycle-team-gpu ocucycle doctor --verify-gpu
+#
+# Tip: Mount read-only raw camera/dataset shares with `:ro` and writable output/project shares with `:rw`.
+
+services:
+  # ===========================================================================
+  # OPTION A — Team GPU Server (or rename to `ocucycle-team-cpu` for Team CPU)
+  # ===========================================================================
+  ocucycle-team-gpu:
+    environment:
+      # Every `Label=/container/path` entry becomes a clickable tab under "Mounted Storage"
+      # inside the Browse Folder picker AND can be zero-copy indexed in Dataset Catalog -> Cloud/NAS Mounts.
+      OCUCYCLE_BROWSE_ROOTS: >-
+        NFS_Cameras=/mnt/drives/nfs_cameras,
+        SMB_Factory=/mnt/drives/smb_factory,
+        RAID_Datasets=/mnt/drives/raid_datasets
+    volumes:
+      # 1. Host-mounted RAID / local NVMe / pre-mounted NFS or Lustre folder
+      - /mnt/raid0/datasets:/mnt/drives/raid_datasets:ro
+      # 2. Direct Docker native NFS v4 volume (defined in `volumes:` below — no host fstab needed!)
+      - nfs_cameras_vol:/mnt/drives/nfs_cameras:ro
+      # 3. Direct Docker native SMB/CIFS share (or replace with host-mounted `/mnt/smb/factory:/mnt/drives/smb_factory:ro`)
+      - smb_factory_vol:/mnt/drives/smb_factory:ro
+
+  # ===========================================================================
+  # OPTION B — Solo Docker Workstation (uncomment if using `docker/compose.solo.yml`)
+  # ===========================================================================
+  # ocucycle-solo-cpu:   # (or `ocucycle-solo-gpu` when running `--profile gpu`)
+  #   environment:
+  #     OCUCYCLE_BROWSE_ROOTS: >-
+  #       Downloads=/host/Downloads,
+  #       Documents=/host/Documents,
+  #       Desktop=/host/Desktop,
+  #       SSD_Datasets=/mnt/drives/ssd_datasets,
+  #       Lab_NFS=/mnt/drives/lab_nfs
+  #   volumes:
+  #     # macOS: /Volumes/MySSD   |  Linux: /mnt/ssd  |  Windows: D:/Datasets
+  #     - /Volumes/MySSD:/mnt/drives/ssd_datasets:rw
+  #     # Host-mounted NFS/SMB share OR direct Docker NFS volume (`nfs_cameras_vol:/mnt/drives/lab_nfs:ro`)
+  #     - /Volumes/LabNAS:/mnt/drives/lab_nfs:ro
+
+# =============================================================================
+# Optional: Native Docker Network Volumes (Managed by Docker Daemon, Zero Container Privileges)
+# =============================================================================
+volumes:
+  nfs_cameras_vol:
+    driver: local
+    driver_opts:
+      type: nfs
+      o: "addr=10.0.0.50,nfsvers=4,soft,timeo=60,ro"
+      device: ":/exports/cameras"
+
+  smb_factory_vol:
+    driver: local
+    driver_opts:
+      type: cifs
+      # Store credentials in a root-owned 0600 file on the Docker host (never commit passwords!)
+      o: "vers=3.0,credentials=/etc/ocucycle-smb.creds,uid=10001,gid=10001,ro"
+      device: "//10.0.0.51/factory_vision"

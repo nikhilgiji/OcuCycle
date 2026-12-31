@@ -38,6 +38,7 @@ markdown_extensions:
 nav:
   - Home: index.md
   - Getting Started: getting-started.md
+  - GPU & Drive Mounting: gpu-and-storage.md
   - Python SDK Reference: sdk.md
   - REST API & CLI Reference: api-and-cli.md
   - Security, RBAC & Operations: security-and-ops.md

@@ -69,12 +69,17 @@ git clone https://github.com/nikhilgiji/OcuCycle.git && cd OcuCycle
 # CPU Solo Workstation (127.0.0.1:8080, zero .env — auto-mounts Downloads, Documents & Desktop)
 docker compose -f docker/compose.solo.yml up --build
 
-# Optional: mount an external drive as the "Local" tab (or match native Linux host UID/GID)
-OCUCYCLE_EXTRA_HOST=/Volumes/MySSD \
+# Optional: mount an external SSD ("Local" tab) and/or an NFS/SMB drive ("Network" tab)
+OCUCYCLE_EXTRA_HOST=/Volumes/MySSD OCUCYCLE_NFS_HOST=/Volumes/LabNAS \
 docker compose -f docker/compose.solo.yml up --build
+
+# Or mount unlimited local / NFS / SMB drives via drop-in override (preserves cap_drop: [ALL])
+cp docker/compose.drives.example.yml docker/compose.drives.yml
+docker compose -f docker/compose.solo.yml -f docker/compose.drives.yml up -d
 
 # NVIDIA CUDA GPU Solo Workstation (Linux / WSL2 with NVIDIA Container Toolkit)
 docker compose -f docker/compose.solo.yml --profile gpu up --build
+docker exec ocucycle-solo-gpu ocucycle doctor --verify-gpu
 ```
 
 ### B. Multi-Engineer Team Server (`docker/docker-compose.yml` — PostgreSQL 16 + RBAC + NAS/NFS)

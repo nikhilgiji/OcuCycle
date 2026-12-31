@@ -12,6 +12,8 @@ docs/security/
 trivy-reports/
 qa_workbenches/
 notebooks/
+examples/
+docker/compose.drives.yml
 .ipynb_checkpoints/
 site/
 

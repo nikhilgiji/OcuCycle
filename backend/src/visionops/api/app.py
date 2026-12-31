@@ -1244,26 +1244,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         }
 
     @app.get("/api/v1/devices")
-    def list_devices() -> dict:
-        cuda_ok = False
-        mps_ok = False
-        try:
-            import torch  # type: ignore[import-not-found]
-            cuda_ok = bool(torch.cuda.is_available())
-            mps_ok = bool(getattr(torch.backends, "mps", None) and torch.backends.mps.is_available())
-        except ImportError:
-            pass
+    def list_devices(verify: bool = Query(default=False)) -> dict:
+        from visionops.core.system_diagnostics import collect_device_diagnostics
 
-        if cuda_ok:
-            return {"gpu_available": True, "mode": "cuda", "devices": ["cuda:0"], "note": "NVIDIA CUDA GPU detected."}
-        if mps_ok:
-            return {"gpu_available": True, "mode": "apple_mps", "devices": ["mps"], "note": "Apple Silicon Metal (MPS) GPU detected. Keep 1 heavy model loaded at a time on 24 GB unified memory."}
-        return {
-            "gpu_available": False,
-            "mode": "cpu_only",
-            "devices": [],
-            "note": "No CUDA/MPS PyTorch runtime detected. CPU data-engineering workflows are active; install torch for Apple Silicon MPS or NVIDIA CUDA.",
-        }
+        return collect_device_diagnostics(cfg, verify_gpu=verify)
 
     @app.get("/api/v1/models")
     def list_models() -> dict:

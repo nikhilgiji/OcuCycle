@@ -13,6 +13,11 @@
 # Multi-Engineer Team Server (PostgreSQL 16 + Built-In Accounts & Project RBAC):
 #   Team CPU:   docker compose -f docker/docker-compose.yml --profile team-cpu up --build
 #   Team GPU:   docker compose -f docker/docker-compose.yml --profile team-gpu up --build
+#
+# Mounting Company NAS / NFS / SMB / RAID Drives (Zero extra container privileges):
+#   cp docker/compose.drives.example.yml docker/compose.drives.yml
+#   docker compose -f docker/docker-compose.yml -f docker/compose.drives.yml --profile team-gpu up -d
+#   Verify GPU & Mounts: docker exec ocucycle-team-gpu ocucycle doctor --verify-gpu
 
 services:
   # ---------------------------------------------------------------------------
@@ -67,7 +72,7 @@ services:
       OCUCYCLE_SERVER_MODE: "docker"
       OCUCYCLE_AUTH_MODE: "${OCUCYCLE_AUTH_MODE:-off}"
       OCUCYCLE_BROWSE_ROOTS: "${OCUCYCLE_BROWSE_ROOTS:-}"
-      NVIDIA_VISIBLE_DEVICES: "all"
+      NVIDIA_VISIBLE_DEVICES: "${OCUCYCLE_GPU_DEVICES:-all}"
       NVIDIA_DRIVER_CAPABILITIES: "compute,utility,video"
       HF_TOKEN: "${HF_TOKEN:-}"
     volumes:
@@ -75,6 +80,7 @@ services:
       - ${OCUCYCLE_OUTPUT_HOST:-../data/output}:/app/data/output
       - ${OCUCYCLE_MODELS_HOST:-../models}:/app/models
       - ${OCUCYCLE_STATE_HOST:-../var/state}:/app/var/state
+    shm_size: "${OCUCYCLE_SHM_SIZE:-2g}"
     read_only: true
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=1g
@@ -199,7 +205,7 @@ services:
       OCUCYCLE_PROXY_SHARED_SECRET: "${OCUCYCLE_PROXY_SHARED_SECRET:-}"
       OCUCYCLE_DATABASE_URL: "postgresql+psycopg://${POSTGRES_USER:-ocucycle}:${POSTGRES_PASSWORD:?Set a strong POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-ocucycle}"
       OCUCYCLE_BROWSE_ROOTS: "${OCUCYCLE_BROWSE_ROOTS:-}"
-      NVIDIA_VISIBLE_DEVICES: "all"
+      NVIDIA_VISIBLE_DEVICES: "${OCUCYCLE_GPU_DEVICES:-all}"
       NVIDIA_DRIVER_CAPABILITIES: "compute,utility,video"
       HF_TOKEN: "${HF_TOKEN:-}"
     volumes:
@@ -207,6 +213,7 @@ services:
       - ${OCUCYCLE_OUTPUT_HOST:-../data/output}:/app/data/output
       - ${OCUCYCLE_MODELS_HOST:-../models}:/app/models
       - ${OCUCYCLE_STATE_HOST:-../var/state}:/app/var/state
+    shm_size: "${OCUCYCLE_SHM_SIZE:-2g}"
     read_only: true
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=1g
