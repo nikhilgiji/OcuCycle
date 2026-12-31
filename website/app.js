@@ -1079,7 +1079,7 @@
         code: `git clone https://github.com/nikhilgiji/OcuCycle.git
 cd OcuCycle
 
-# Solo CPU (127.0.0.1:8080, 0-CVE Chainguard Wolfi, auto-mounts Downloads/Documents/Desktop zero-copy)
+# Solo CPU (127.0.0.1:8080, 0 HIGH/CRITICAL CVE Chainguard Wolfi, auto-mounts Downloads/Documents/Desktop zero-copy)
 docker compose -f docker/compose.solo.yml up --build
 
 # Optional: mount an extra drive / dataset folder as the "Local" tab

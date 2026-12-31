@@ -41,11 +41,11 @@ OcuCycle V4.1 ships via **three clean, reliable paths** — zero monolithic `.ex
 | Your Use Case | Recommended Option | Folder Browsing & GPU Behavior |
 |---|---|---|
 | **Solo Laptop / Mac (Apple Silicon MPS) / Full Local Folder Access** | **PyPI (`pip install ocucycle`)** or **Build from Source** | Opens real native **macOS Finder / Windows Explorer** on any local folder + unlocks **Apple Silicon Metal/MPS** or local CUDA GPU |
-| **Solo Zero-Setup Docker Workstation (No Login, No Postgres)** | **`docker/compose.solo.yml`** (`0-CVE` Chainguard Wolfi) | Strictly `127.0.0.1:8080`, zero `.env` needed — automatically mounts **Downloads, Documents & Desktop** zero-copy into the Browse picker (macOS, Windows & Linux; never `~/.ssh`/`~/.aws`/`Keychains`) + optional `OCUCYCLE_EXTRA_HOST` drive + browser **Upload Folder** fallback |
+| **Solo Zero-Setup Docker Workstation (No Login, No Postgres)** | **`docker/compose.solo.yml`** (`0 HIGH/CRITICAL CVE` Chainguard Wolfi) | Strictly `127.0.0.1:8080`, zero `.env` needed — automatically mounts **Downloads, Documents & Desktop** zero-copy into the Browse picker (macOS, Windows & Linux; never `~/.ssh`/`~/.aws`/`Keychains`) + optional `OCUCYCLE_EXTRA_HOST` drive + browser **Upload Folder** fallback |
 | **Company / Lab Multi-Engineer Team Server** | **`docker/docker-compose.yml` (`--profile team-cpu` / `team-gpu`)** | Shared PostgreSQL 16 + Built-In Accounts/RBAC or Enterprise SSO + 1-click Private/Shared projects; teammates open the server URL in their browser and work over mounted **NAS / NFS / S3** storage |
 
 1. **PyPI (`pip install ocucycle`) + 60-Second Instant Demo** *(Fastest local start)* — Includes the bundled React UI, Built-In Docs Portal, embedded DuckDB/PyArrow engine, `ocucycle demo`, 4 dataset migrators, and `OcuCycleDataset` Jupyter/PyTorch SDK.
-2. **Docker & Docker Compose** *(Recommended for Teams, NAS/NFS & NVIDIA CUDA GPUs)* — **0-CVE Chainguard Wolfi** multi-arch CPU (`amd64`/`arm64`), NVIDIA CUDA GPU, or **Self-Hosted Team Server** (PostgreSQL 16 + Built-In Accounts + 1-Click Private/Shared Project Visibility + RBAC + Cosign signatures on GHCR & Docker Hub).
+2. **Docker & Docker Compose** *(Recommended for Teams, NAS/NFS & NVIDIA CUDA GPUs)* — **0 HIGH/CRITICAL CVE Chainguard Wolfi** multi-arch CPU (`amd64`/`arm64`), NVIDIA CUDA GPU, or **Self-Hosted Team Server** (PostgreSQL 16 + Built-In Accounts + 1-Click Private/Shared Project Visibility + RBAC + Cosign signatures on GHCR & Docker Hub).
 3. **Build & Run from Source** *(Recommended for macOS Apple Silicon MPS, Native Finder Browsing & Contributors)* — Native Python 3.12 + React/Vite local workstation.
 
 ### Instant 60-Second Quickstart (PyPI)

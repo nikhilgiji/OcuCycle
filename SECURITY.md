@@ -30,7 +30,7 @@ Choose the deployment mode that matches your network boundary. **Never expose an
 4. **Admin-Only Redacted Diagnostics:** Global diagnostic log export (`/api/v1/diagnostics/logs/export`) requires Global Administrator access, redacts sensitive tokens/credentials before logging and on export, caps export size, and rotates log files.
 5. **Read-Only DuckDB Sandbox, XXE Protection & Subprocess Plugins:** Dataset Catalog Natural-Language-to-SQL executes on an ephemeral read-only DuckDB connection with `enable_external_access = false` and `SELECT`-only validation. Pascal VOC and CVAT XML importers reject `<!DOCTYPE` / `<!ENTITY` declarations (XXE & Billion-Laughs protection). User `@ocucycle_operator` plugins execute in isolated child subprocesses with stripped environment variables and strict timeouts.
 6. **Safe Media, Webhooks & Model Weights:** `ffmpeg`/`ffprobe` run strictly as argument-array subprocesses (`shell=False`); outbound webhooks and model downloads enforce `validate_outbound_url` blocking non-HTTP(S) schemes and loopback/link-local/cloud metadata ranges (`169.254.169.254`); PyTorch weight loading defaults to `weights_only=True` and prefers `safetensors`/`ONNX` over legacy pickle checkpoints.
-7. **0-CVE Chainguard Wolfi Hardened Containers:** 3-stage multi-stage Dockerfiles run on digest-pinned **Chainguard Wolfi** (`cgr.dev/chainguard/wolfi-base@sha256:...`, native `glibc`, `0` HIGH/CRITICAL OS & Python CVEs verified with Trivy `--ignore-unfixed=false`) with an isolated runtime venv (no `pip`, `curl`, `libgl1`, or compilers in final layers), non-root `UID 10001`, stripped SUID bits, preserved Apache-2.0 `/licenses/LICENSE` and `/licenses/NOTICE`, and `docker/docker-compose.yml` defaults of `127.0.0.1:8080`, `read_only: true`, `cap_drop: [ALL]`, `no-new-privileges:true`, and an isolated internal database network.
+7. **Hardened Chainguard Wolfi Containers (`0` HIGH/CRITICAL CVEs):** 3-stage multi-stage Dockerfiles run on digest-pinned **Chainguard Wolfi** (`cgr.dev/chainguard/wolfi-base@sha256:...`, native `glibc`, `0` HIGH/CRITICAL OS & Python CVEs verified with Trivy `--ignore-unfixed=false`) with an isolated runtime venv (no `pip`, `curl`, `libgl1`, or compilers in final layers), non-root `UID 10001`, stripped SUID bits, preserved Apache-2.0 `/licenses/LICENSE` and `/licenses/NOTICE`, and `docker/docker-compose.yml` defaults of `127.0.0.1:8080`, `read_only: true`, `cap_drop: [ALL]`, `no-new-privileges:true`, and an isolated internal database network.
 
 ---
 
@@ -65,8 +65,11 @@ docker buildx imagetools inspect ghcr.io/nikhilgiji/ocucycle:v4.1.0-cpu \
   --format '{{ json .Provenance }}'
 ```
 
-### 3. Inspect Per-Digest Trivy Vulnerability Reports
+### 3. Inspect Per-Digest Trivy Vulnerability Reports & Tracked Exceptions
 Every release workflow run on GitHub Actions retains per-platform JSON scan reports (`trivy-image-reports-cpu` and `trivy-image-reports-cuda12.4`) named by exact `sha256` digest as downloadable run artifacts for 90 days.
+
+- **Tracked Upstream Advisories (`.trivyignore.yaml`):** Blanket `--ignore-unfixed` is disabled in all CI and release gates. Any temporary risk acceptance requires a documented reachability statement, explicit owner, and expiration date:
+  - **`CVE-2026-137940` (`MEDIUM`, Pillow `13.0.0`, no upstream fix at release time):** `PIL.ImageMath` signed 32-bit integer divide/modulo overflow. OcuCycle has **zero imports or calls** to `PIL.ImageMath` across `backend/src`, `plugins`, and `scripts`. Tracked in `.trivyignore.yaml` (Owner: `@nikhilgiji`, expires `2027-03-31`) and will be upgraded immediately once an upstream Pillow patch releases. This exception represents explicit risk acceptance rather than a claim of zero advisories of any severity.
 
 ---
 
