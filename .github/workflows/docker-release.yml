@@ -59,8 +59,20 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Check Docker Hub Credentials
+        id: dockerhub
+        env:
+          DH_USER: ${{ secrets.DOCKERHUB_USERNAME }}
+          DH_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          if [ -n "$DH_USER" ] && [ -n "$DH_TOKEN" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Log in to Docker Hub (Scoped PAT — Never Account Password)
-        if: ${{ secrets.DOCKERHUB_USERNAME != '' && secrets.DOCKERHUB_TOKEN != '' }}
+        if: steps.dockerhub.outputs.enabled == 'true'
         uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
@@ -219,9 +231,9 @@ jobs:
         env:
           DIGEST: ${{ steps.build-candidate.outputs.digest }}
           DOCKERHUB_USER: ${{ secrets.DOCKERHUB_USERNAME }}
-          HAS_DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN != '' }}
+          DOCKERHUB_ENABLED: ${{ steps.dockerhub.outputs.enabled }}
         run: |
           cosign sign --yes "${GHCR_IMAGE}@${DIGEST}"
-          if [ -n "$DOCKERHUB_USER" ] && [ "$HAS_DOCKERHUB_TOKEN" = "true" ]; then
+          if [ -n "$DOCKERHUB_USER" ] && [ "$DOCKERHUB_ENABLED" = "true" ]; then
             cosign sign --yes "docker.io/${DOCKERHUB_USER}/ocucycle@${DIGEST}"
           fi

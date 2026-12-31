@@ -1,4 +1,6 @@
-# OcuCycle — Automated Dependency, Docker Base Image & GitHub Actions Security Updates
+# OcuCycle — Grouped Weekly Dependency, Docker Base Image & GitHub Actions Updates
+# Keeps PR noise minimal (1 grouped PR per ecosystem) while GitHub Dependabot
+# Security Updates remain enabled separately for immediate CVE patches.
 version: 2
 updates:
   - package-ecosystem: "pip"
@@ -6,7 +8,11 @@ updates:
     schedule:
       interval: "weekly"
       day: "monday"
-    open-pull-requests-limit: 10
+    open-pull-requests-limit: 2
+    groups:
+      python-dependencies:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
     labels: ["dependencies", "security"]
 
   - package-ecosystem: "npm"
@@ -14,7 +20,14 @@ updates:
     schedule:
       interval: "weekly"
       day: "monday"
-    open-pull-requests-limit: 10
+    open-pull-requests-limit: 2
+    groups:
+      frontend-dependencies:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
     labels: ["dependencies", "security", "frontend"]
 
   - package-ecosystem: "docker"
@@ -22,7 +35,10 @@ updates:
     schedule:
       interval: "weekly"
       day: "monday"
-    open-pull-requests-limit: 5
+    open-pull-requests-limit: 2
+    groups:
+      docker-base-images:
+        patterns: ["*"]
     labels: ["dependencies", "security", "docker"]
 
   - package-ecosystem: "github-actions"
@@ -30,5 +46,12 @@ updates:
     schedule:
       interval: "weekly"
       day: "monday"
-    open-pull-requests-limit: 10
+    open-pull-requests-limit: 2
+    groups:
+      github-actions:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
     labels: ["dependencies", "security", "ci"]
