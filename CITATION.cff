@@ -1,0 +1,32 @@
+cff-version: 1.2.0
+title: "OcuCycle: Pure Apache-2.0 End-to-End Computer Vision Data, Post-Training & Spatial Studio"
+message: "If you use OcuCycle in your research, engineering workflows, or benchmarks, please cite it using the metadata below."
+type: software
+authors:
+  - given-names: Nikhil
+    family-names: Giji
+    alias: nikhilgiji
+version: 4.1.0
+date-released: "2026-12-31"
+license: Apache-2.0
+repository-code: "https://github.com/nikhilgiji/OcuCycle"
+url: "https://nikhilgiji.github.io/OcuCycle/"
+abstract: >-
+  OcuCycle is a pure Apache-2.0, self-hosted, inference-only computer vision data engine
+  and VisionOps studio featuring million-scale SQLite WAL + DuckDB cataloging, Git-style
+  dataset versioning (VisionVCS), 8-format and multimodal Lance interoperability, WebGL2 3D
+  spatial inspection, 12 production CV blueprint engines (smart splitting, temperature
+  calibration, SAHI + WBF, mixed-precision static INT8 PTQ, OCR validation, VLM schema
+  auditing, 6-DOF Kalman 3D tracking, shadow-mode drift), foundation auto-labeling,
+  safe deterministic TIDE optimization, and multimodal SFT / RLHF / GRPO curation.
+keywords:
+  - computer-vision
+  - dataset-versioning
+  - visionops
+  - active-learning
+  - multimodal
+  - duckdb
+  - webdataset
+  - rlhf
+  - sft
+  - calibration

@@ -51,3 +51,25 @@ each model's respective upstream license:
   License: Upstream Meta License (requires explicit Hugging Face approval and
   user-supplied HF_TOKEN)
 - TIDE Evaluation Methodology — Bolya et al., ECCV 2020 (MIT)
+
+===============================================================================
+3. Academic & Algorithmic References (Implemented Natively Under Apache-2.0)
+===============================================================================
+The following published algorithms are implemented cleanly from scratch in
+OcuCycle's pure Apache-2.0 backend with full academic attribution:
+
+- Temperature Scaling & ECE — Guo et al., "On Calibration of Modern Neural
+  Networks", ICML 2017
+- Iterative Multi-Label Stratification — Sechidis, Tsoumakas & Vlahavas,
+  "On the Stratification of Multi-Label Data", ECML-PKDD 2011
+- Class-Balanced Effective-Number Weights — Cui et al., "Class-Balanced Loss
+  Based on Effective Number of Samples", CVPR 2019
+- Slicing Aided Hyper Inference (SAHI) — Akyon, Altinuc & Temizel, ICIP 2022
+- Weighted Boxes Fusion (WBF) — Solovyev, Wang & Gabruseva, Image and Vision
+  Computing, 2021
+- Panoptic Quality (PQ = SQ x RQ) — Kirillov et al., "Panoptic Segmentation",
+  CVPR 2019
+- Contrastive Language-Image Pre-Training / SigLIP — Radford et al., ICML 2021;
+  Zhai et al., ICCV 2023
+- Linear-Time Thompson NFA Simulation — K. Thompson, "Programming Techniques:
+  Regular Expression Search Algorithm", Communications of the ACM, 1968

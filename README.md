@@ -2,13 +2,13 @@
 ### Pure Apache-2.0 End-to-End Computer Vision Data, Post-Training & Spatial Studio
 
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
-[![Product Docs](https://img.shields.io/badge/Product_Docs-Interactive_Portal_(32_Guides)-6366f1.svg)](website/docs.html)
+[![Product Docs](https://img.shields.io/badge/Product_Docs-Interactive_Portal_(34_Guides)-6366f1.svg)](website/docs.html)
 [![API & SDK Ref](https://img.shields.io/badge/SDK_%26_API_Ref-ReadTheDocs-indigo.svg)](https://ocucycle.readthedocs.io/en/latest/)
 [![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-3776AB.svg)](https://www.python.org/)
-[![Docker](https://img.shields.io/badge/Deploy-PyPI_%7C_Docker_%7C_Source-2496ED.svg)](docker/docker-compose.yml)
+[![Docker](https://img.shields.io/badge/Deploy-GHCR_Docker_%7C_Source-2496ED.svg)](docker/docker-compose.yml)
 [![Release](https://img.shields.io/badge/version-v4.1.0-emerald.svg)](CHANGELOG.md)
-[![Tests](https://img.shields.io/badge/tests-123%2F123_passing-10b981.svg)](backend/tests)
-[![Container](https://img.shields.io/badge/Wolfi_Docker-0_CVEs-0ea5e9.svg)](docker/Dockerfile.cpu)
+[![Tests](https://img.shields.io/badge/tests-134%2F134_passing-10b981.svg)](backend/tests)
+[![Container](https://img.shields.io/badge/Wolfi_Docker-0_HIGH%2FCRITICAL_CVEs-0ea5e9.svg)](docker/Dockerfile.cpu)
 [![Medium](https://img.shields.io/badge/Medium-Architecture_Deep_Dive-000000?logo=medium&logoColor=white)](https://medium.com/@nikhilfrancisgiji/inside-ocucycle-building-a-self-hosted-mcp-native-computer-vision-workspace-with-safe-c1abae9925bb)
 
 **OcuCycle** is a pure **Apache-2.0**, self-hosted, inference-only **End-to-End Computer Vision Studio** for solo vision engineers and multi-engineer AI teams. It closes the complete computer vision data loop — from raw video ingestion, 1M+ SQLite WAL + embedded DuckDB cataloging, Git-style dataset versioning (**VisionVCS**), 8-format interop & multimodal Lance, WebGL 1M embeddings, and foundation auto-labeling to Maker-Checker team review queues, WebGL2 3D LiDAR inspection, live video telemetry, multi-task evaluation, Safe Deterministic RSI, edge conversion, and multimodal **SFT / RLHF / GRPO** post-training.
@@ -319,7 +319,7 @@ ocucycle security verify-audit
 OcuCycle ships **two purpose-built documentation portals** so both hands-on visual learners and API/SDK integrators get exactly what they need:
 
 1. **Interactive Product, Architecture & Examples Guide ([website/docs.html](website/docs.html) · `/docs-portal/docs.html`) & Engineering Resources ([website/resources.html](website/resources.html)):**
-   - **33 deeply explained guides** with `⌘K` instant search + interactive modality workflow selector, 16 speed-engineering deep-dives, **6 runnable Jupyter Cookbooks** ([`notebooks/`](notebooks/)), and verified Apple M5 Pro benchmarks.
+   - **34 deeply explained guides** with `⌘K` instant search + interactive modality workflow selector, 16 speed-engineering deep-dives, **10 runnable Python examples** ([`examples/`](examples/)), **6 runnable Jupyter Cookbooks** ([`notebooks/`](notebooks/)), and verified Apple M5 Pro benchmarks.
 2. **Technical Developer Reference ([Read the Docs](https://ocucycle.readthedocs.io/en/latest/) · `docs/`):**
    - Rigorous developer specifications for the **Python SDK** ([`docs/sdk.md`](docs/sdk.md): `OcuCycle`, `AsyncOcuCycle`, `OcuCycleDataset`, `OcuCycleView`, `@ocucycle_operator`), all **271 REST API operations & 45+ CLI commands** ([`docs/api-and-cli.md`](docs/api-and-cli.md)), the **12 Production CV Blueprint Engines** ([`docs/production-blueprint.md`](docs/production-blueprint.md)), **Security, RBAC & Operations** ([`docs/security-and-ops.md`](docs/security-and-ops.md)), and live **OpenAPI / Swagger** at `/docs`.
 
@@ -341,7 +341,26 @@ OcuCycle integrates open-source foundation models for inference-only auto-labeli
 | **Auto Detect** | **Grounding DINO** (Tiny) | [`IDEA-Research/grounding-dino-tiny`](https://huggingface.co/IDEA-Research/grounding-dino-tiny) | Liu et al., *"Grounding DINO: Marrying DINO with Grounded Pre-Training for Open-Set Object Detection"*, ECCV 2024 | Apache-2.0 |
 | **Auto Detect** | **RT-DETR** (R50VD) | [`PekingU/rtdetr_r50vd`](https://huggingface.co/PekingU/rtdetr_r50vd) | Zhao et al., *"DETRs Beat YOLOs on Real-time Object Detection"*, CVPR 2024 | Apache-2.0 |
 | **Model Evaluation & Safe RSI** | **TIDE** Error Diagnostics | [TIDE Methodology](https://arxiv.org/abs/2008.08115) | Bolya et al., *"TIDE: A General Toolbox for Identifying Object Detection Errors"*, ECCV 2020 | MIT |
+| **Zero-Shot Catalog Search** | **OpenCLIP / SigLIP** | [`open-clip-torch`](https://github.com/mlfoundations/open_clip) | Radford et al., ICML 2021; Zhai et al., *"Sigmoid Loss for Language Image Pre-Training"*, ICCV 2023 | MIT / Apache-2.0 |
+| **Blueprint Calibration & Splitting** | **Temperature Scaling, Iterative Stratification & Class-Balanced Sampling** | Implemented natively in OcuCycle (pure NumPy/Python) | Guo et al., ICML 2017; Sechidis et al., ECML-PKDD 2011; Cui et al., CVPR 2019 | Apache-2.0 |
+| **Blueprint Detection & Segmentation** | **SAHI, Weighted Boxes Fusion (WBF) & Panoptic Quality (PQ)** | Implemented natively in OcuCycle (pure NumPy/OpenCV) | Akyon et al., ICIP 2022; Solovyev et al., IVC 2021; Kirillov et al., CVPR 2019 | Apache-2.0 |
+| **Linear-Time OCR Validation** | **Thompson Lockstep NFA** | Implemented natively in `core/ocr/safe_regex.py` | Thompson, *"Programming Techniques: Regular Expression Search Algorithm"*, CACM 1968 | Apache-2.0 |
+
+## Citing OcuCycle
+
+If you use OcuCycle in research, benchmarks, or production vision pipelines, please cite it using [`CITATION.cff`](CITATION.cff) or the BibTeX entry below:
+
+```bibtex
+@software{giji2026ocucycle,
+  author       = {Nikhil Giji},
+  title        = {{OcuCycle}: Pure Apache-2.0 End-to-End Computer Vision Data, Post-Training \& Spatial Studio},
+  version      = {4.1.0},
+  year         = {2026},
+  license      = {Apache-2.0},
+  url          = {https://github.com/nikhilgiji/OcuCycle}
+}
+```
 
 ## License
 
-Licensed under the [Apache License 2.0](LICENSE). See [NOTICE](NOTICE) for third-party permissive runtime attributions and upstream optional model weight licenses.
+Licensed under the [Apache License 2.0](LICENSE). See [NOTICE](NOTICE) for third-party permissive runtime attributions, academic references, and upstream optional model weight licenses.
