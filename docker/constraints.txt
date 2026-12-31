@@ -19,7 +19,7 @@ colorama==0.4.6
 cryptography==51.0.1
 cuda-bindings==13.5.1
 cuda-pathfinder==1.10.2
-cuda-toolkit==13.2.2
+cuda-toolkit==13.5.1
 docutils==0.23.2
 duckdb==2.0.1
 faiss-cpu==1.16.1
