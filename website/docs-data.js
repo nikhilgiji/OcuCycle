@@ -16,7 +16,7 @@ window.OCUCYCLE_DOCS = [
     lead: 'OcuCycle V4.1 is a pure Apache-2.0, self-hosted, inference-only End-to-End Computer Vision Studio that closes the entire visual data loop — from raw video ingestion, 1M+ DuckDB/WAL cataloging, Git-style VisionVCS, 8-format interop & Lance, and WebGL 1M embeddings to foundation auto-labeling, team review queues, WebGL2 3D LiDAR inspection, live telemetry, multi-task evaluation, and multimodal SFT / RLHF / GRPO post-training.',
     html: `
       <div class="docs-callout safe">
-        <strong>Two Complementary Documentation Portals:</strong> You are reading the <strong>Interactive Product &amp; Architecture Guide</strong> (34 deeply explained guides covering <em>what every feature does</em>, <em>backend architecture under the hood</em>, <em>step-by-step usage</em>, and <em>complete worked examples</em>). For terse developer specs of all 271 REST operations, <code>OcuCycleDataset</code> / <code>OcuCycleView</code> / <code>@ocucycle_operator</code> signatures, and CLI flags, open the companion <a href="https://ocucycle.readthedocs.io/en/latest/" target="_blank" rel="noopener noreferrer"><strong>Read the Docs Technical Reference ↗</strong></a>.
+        <strong>Two Complementary Documentation Portals:</strong> You are reading the <strong>Interactive Product &amp; Architecture Guide</strong> (34 deeply explained guides covering <em>what every feature does</em>, <em>backend architecture under the hood</em>, <em>step-by-step usage</em>, and <em>complete worked examples</em>). For terse developer specs of all 271 REST operations, <code>OcuCycleDataset</code> / <code>OcuCycleView</code> / <code>@ocucycle_operator</code> signatures, and CLI flags, open the companion <a href="reference/"><strong>Technical SDK &amp; API Reference ↗</strong></a> — or visit <a href="resources.html"><strong>Resources &amp; Examples ↗</strong></a> to pick the right workflow and run all 10 Python examples &amp; 6 Jupyter notebooks.
       </div>
 
       <div class="docs-cards-grid">
@@ -156,7 +156,7 @@ ocucycle-download-models --only grounding-dino</code></pre>
     group: 'Getting Started',
     title: 'Docker, Team Server & Build from Source',
     keywords: 'docker nvidia cuda gpu team server postgres rbac auth accounts sso proxy source linux macos wsl2',
-    lead: 'OcuCycle V4.1 ships via PyPI (pip install ocucycle), hardened dual-registry Docker (Solo CPU, NVIDIA CUDA 12.4 GPU, or Multi-Engineer Team Server with PostgreSQL & RBAC), and Build from Source.',
+    lead: 'OcuCycle V4.1 ships via hardened Chainguard Wolfi Docker (Solo CPU, NVIDIA CUDA 12.4 GPU, or Multi-Engineer Team Server with PostgreSQL & RBAC) and Build from Source (Python 3.12 + React/Vite).',
     html: `
       <h2 id="two-official-paths">Which Installation Option Should I Pick?</h2>
       <p>Packaging PyTorch, CUDA drivers, SAM 2/3, Depth Anything V2, ONNX Runtime, FFmpeg, Polars, and FAISS inside a single monolithic <code>.exe</code> or <code>.dmg</code> creates fragile driver mismatches across machines. Choose the path that matches how you work:</p>
@@ -164,7 +164,7 @@ ocucycle-download-models --only grounding-dino</code></pre>
         <table class="data-table">
           <thead><tr><th>Use Case</th><th>Recommended Option</th><th>Folder Browsing &amp; GPU</th></tr></thead>
           <tbody>
-            <tr><td><strong>Solo Laptop / Apple Silicon Mac</strong></td><td><strong>PyPI (<code>pip install ocucycle</code>)</strong> or <strong>Build from Source</strong></td><td>Opens real native <strong>macOS Finder / Windows Explorer</strong> on any local folder + unlocks <strong>Apple Metal/MPS</strong> or local CUDA GPU</td></tr>
+            <tr><td><strong>Solo Laptop / Apple Silicon Mac</strong></td><td><strong>Build from Source (<code>pip install -e ".[ai,scale]"</code>)</strong></td><td>Opens real native <strong>macOS Finder / Windows Explorer</strong> on any local folder + unlocks <strong>Apple Metal/MPS</strong> or local CUDA GPU</td></tr>
             <tr><td><strong>Solo Zero-Setup Docker</strong></td><td><strong><code>docker/compose.solo.yml</code></strong> (no login, no Postgres, no <code>.env</code>)</td><td>Strictly <code>127.0.0.1:8080</code> — auto-mounts <strong>Downloads, Documents &amp; Desktop</strong> zero-copy across macOS, Windows &amp; Linux (never <code>~/.ssh</code>/<code>~/.aws</code>) + optional <code>OCUCYCLE_EXTRA_HOST</code> + browser <strong>Upload Folder</strong></td></tr>
             <tr><td><strong>Company / Lab Team Server</strong></td><td><strong><code>docker/docker-compose.yml</code></strong> (<code>--profile team-cpu</code> / <code>team-gpu</code>)</td><td>Shared PostgreSQL 16 + RBAC/SSO + 1-click Private/Shared projects; teammates open the server URL in Chrome/Safari over shared <strong>NAS / NFS / S3</strong> mounts</td></tr>
           </tbody>
@@ -259,8 +259,8 @@ OCUCYCLE_OPEN_IN_BROWSER=1 python -m visionops.desktop</code></pre>
           <tbody>
             <tr><td><strong>Solo Docker</strong></td><td>NVIDIA CUDA (Linux &amp; Windows WSL2)</td><td><code>docker compose -f docker/compose.solo.yml --profile gpu up -d</code></td><td><code>docker exec ocucycle-solo-gpu ocucycle doctor --verify-gpu</code></td></tr>
             <tr><td><strong>Team Docker</strong></td><td>NVIDIA CUDA (Linux GPU Server)</td><td><code>docker compose -f docker/docker-compose.yml --profile team-gpu up -d</code></td><td><code>docker exec ocucycle-team-gpu ocucycle doctor --verify-gpu</code></td></tr>
-            <tr><td><strong>Solo Native</strong></td><td>Apple Silicon MPS (macOS), NVIDIA CUDA (Linux/Windows)</td><td>macOS: <code>pip install "ocucycle[ai,scale]"</code> · Linux: <code>pip install "ocucycle[gpu,scale]"</code> · Windows: install CUDA <code>torch</code> wheel first</td><td><code>ocucycle doctor --verify-gpu</code></td></tr>
-            <tr><td><strong>Team Native</strong></td><td>NVIDIA CUDA (Linux GPU Server)</td><td><code>pip install "ocucycle[gpu,scale,team]"</code> + PostgreSQL 16 + <code>OCUCYCLE_SERVER_MODE=team</code></td><td><code>ocucycle doctor --verify-gpu --require-gpu</code></td></tr>
+            <tr><td><strong>Solo Native</strong></td><td>Apple Silicon MPS (macOS), NVIDIA CUDA (Linux/Windows)</td><td>macOS: <code>pip install -e ".[ai,scale]"</code> · Linux: <code>pip install -e ".[gpu,scale]"</code> · Windows: install CUDA <code>torch</code> wheel first</td><td><code>ocucycle doctor --verify-gpu</code></td></tr>
+            <tr><td><strong>Team Native</strong></td><td>NVIDIA CUDA (Linux GPU Server)</td><td><code>pip install -e ".[gpu,scale,team]"</code> + PostgreSQL 16 + <code>OCUCYCLE_SERVER_MODE=team</code></td><td><code>ocucycle doctor --verify-gpu --require-gpu</code></td></tr>
           </tbody>
         </table>
       </div>

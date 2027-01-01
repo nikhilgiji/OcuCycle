@@ -9,23 +9,29 @@
 
 | Scenario | Recommended Option | Folder Access & GPU |
 | :--- | :--- | :--- |
-| **Solo Laptop / Apple Silicon Mac / Full Local Folder Browsing** | **Option 1 (PyPI)** or **Option 3 (Build from Source)** | Opens native **macOS Finder / Windows Explorer** on any local folder + unlocks **Apple Silicon Metal/MPS** or local CUDA GPU |
-| **Solo Zero-Setup Docker Workstation** *(no login, no Postgres)* | **Option 2A (`docker/compose.solo.yml`)** | Strictly `127.0.0.1:8080`, zero `.env` needed — auto-mounts **Downloads, Documents & Desktop** zero-copy into the Browse picker across macOS, Windows & Linux (never `~/.ssh`/`~/.aws`/`Keychains`), plus `OCUCYCLE_EXTRA_HOST` & browser **Upload Folder** |
+| **Solo Laptop / Apple Silicon Mac / Full Local Folder Browsing** | **Option 1 (Build from Source — Native Python)** | Opens native **macOS Finder / Windows Explorer** on any local folder + unlocks **Apple Silicon Metal/MPS** or local CUDA GPU |
+| **Solo Zero-Setup Docker Workstation** *(no login, no Postgres)* | **Option 2A (`docker/compose.solo.yml`)** | Strictly `127.0.0.1:8080`, zero `.env` needed — auto-mounts **Downloads, Documents & Desktop** zero-copy into the Browse picker across macOS, Windows & Linux (never `~/.ssh`/`~/.aws`/`Keychains`), plus `OCUCYCLE_EXTRA_HOST` / `OCUCYCLE_NFS_HOST` & browser **Upload Folder** |
 | **Company / Lab Multi-Engineer Team Server** | **Option 2B (`docker/docker-compose.yml` `team-cpu` / `team-gpu`)** | Shared PostgreSQL 16 + RBAC/SSO + 1-click Private/Shared projects; teammates connect via browser over shared **NAS / NFS / S3** mounts (and upload laptop files via browser/CLI) |
 
 ---
 
-## Option 1: Install from PyPI + 60-Second Instant Demo
+## Option 1: Native Source Install + 60-Second Instant Demo
 
 ```bash
-# Core install (FastAPI, SQLite WAL, DuckDB, PyArrow, Alembic, Bundled React UI & Docs Portal)
-pip install ocucycle
+git clone https://github.com/nikhilgiji/OcuCycle.git && cd OcuCycle
+python3 -m venv .venv && source .venv/bin/activate
+
+# Lightweight core (FastAPI, SQLite WAL, DuckDB, PyArrow, Alembic)
+pip install -e .
 
 # Full local workstation with PyTorch, Transformers, ONNX Runtime, Polars, FAISS & Ray Data
-pip install "ocucycle[ai,scale]"
+pip install -e ".[ai,scale]"
 
 # Linux workstation with NVIDIA CUDA ONNX Runtime GPU acceleration
-pip install "ocucycle[gpu,scale]"
+pip install -e ".[gpu,scale]"
+
+# Build the React frontend UI
+npm --prefix frontend ci && npm --prefix frontend run build
 ```
 
 ### Launch the 60-Second Instant Demo
