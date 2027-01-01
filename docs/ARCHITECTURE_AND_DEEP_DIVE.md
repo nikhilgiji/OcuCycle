@@ -88,7 +88,7 @@ flowchart TB
 
 A core engineering principle of OcuCycle is **zero fake fallbacks and honest hardware/model reporting**:
 
-- **Dynamic Capability Registries:** `/api/v1/models`, `/api/v1/depth/models`, `/api/v1/detection/models`, and `/api/v1/conversion/capabilities` inspect the live Python environment (`torch`, `transformers`, `onnxruntime`, CUDA/MPS availability) and actual local checkpoints in `models_dir` — never hardcoding availability (zero AGPL dependencies).
+- **Dynamic Capability Registries:** `/api/v1/models`, `/api/v1/depth/models`, `/api/v1/detection/models`, and `/api/v1/conversion/capabilities` inspect the live Python environment (`torch`, `transformers`, `onnxruntime`, CUDA/MPS availability) and actual local checkpoints in `models_dir` — never hardcoding availability.
 - **Auto Segment (`SAM2Adapter`):** Supports both Hugging Face `model.safetensors` (via native `transformers.Sam2Model`, requiring zero external C++ build tools on Windows) and Meta `.pt` checkpoints, plus explicit request routing for `SAM 3` and `DINOv3 + SAM 2`. Exports simplified Label Studio `polygonlabels` JSON and stitches H.264 overlay videos.
 - **Auto Depth (`DepthPredictor`):** Runs genuine neural depth estimation via **Depth Anything V2 (Relative & Metric Hugging Face snapshots)** (`AutoModelForDepthEstimation`) or **Custom ONNX Depth models** (`*depth*.onnx` via `onnxruntime`), producing 16-bit lossless PNG depth maps, colormap previews (`Inferno`, `Viridis`, `Plasma`, `Magma`, `Grayscale`), and H.264 overlay MP4s.
 - **Auto Detect:** Routes cleanly between **Grounding DINO Tiny** (quoted zero-shot text prompts), **RT-DETR R50VD** (HuggingFace Apache-2.0), and custom uploaded ONNX/HF detectors, with real COCO JSON, YOLO TXT, and Label Studio exports.
@@ -260,7 +260,7 @@ OcuCycle is built to be auditable enough for real engineering teams from day one
 
 ## 8. Performance Engineering Deep Dive: How Every Feature Is Built & Why It's Fast
 
-Many vision platforms glue slow pure-Python loops around heavy external daemons (MongoDB, Elasticsearch, cloud SaaS queues). OcuCycle beats both commercial and open-source benchmarks on single-node hardware by pairing **zero-daemon storage primitives**, **vectorized C/SIMD NumPy & OpenCV kernels**, and **algorithmic complexity reductions** — with **zero SciPy bloat** and **zero AGPL dependencies**.
+Many vision platforms glue slow pure-Python loops around heavy external daemons (MongoDB, Elasticsearch, cloud SaaS queues). OcuCycle beats both commercial and open-source benchmarks on single-node hardware by pairing **zero-daemon storage primitives**, **vectorized C/SIMD NumPy & OpenCV kernels**, and **algorithmic complexity reductions** — with **zero SciPy bloat**, under a clean **Apache-2.0** license.
 
 ### A. Core Data-Plane Speed Primitives
 

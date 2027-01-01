@@ -8,6 +8,9 @@ When to use:
 
 Run locally:
   python examples/07_team_review_multicam_training_plugins.py
+
+Studio UI Walkthrough (Click-by-Click):
+  - examples/gui_walkthroughs/06_team_review_plugins_agent_integrations_ui.md
 """
 
 from __future__ import annotations
@@ -18,8 +21,8 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from visionops.api.app import create_app
-from visionops.config import Settings
+from ocucycle.api.app import create_app
+from ocucycle.config import Settings
 
 
 def main() -> None:

@@ -9,6 +9,9 @@ When to use:
 Run locally:
   python examples/02_catalog_duckdb_clip_embeddings.py
 
+Studio UI Walkthrough (Click-by-Click):
+  - examples/gui_walkthroughs/03_scale_catalog_vcs_embeddings_curation_ui.md
+
 CLI equivalents:
   ocucycle scan --root output
   ocucycle score-quality
@@ -24,8 +27,8 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 from PIL import Image, ImageDraw
 
-from visionops.api.app import create_app
-from visionops.config import Settings
+from ocucycle.api.app import create_app
+from ocucycle.config import Settings
 
 
 def _create_diverse_scenes(folder: Path) -> None:

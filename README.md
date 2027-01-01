@@ -5,7 +5,7 @@
 [![Live Website](https://img.shields.io/badge/Website-OcuCycle_Live-0f172a.svg)](https://nikhilgiji.github.io/OcuCycle/)
 [![Product Docs](https://img.shields.io/badge/Product_Docs-Interactive_Portal_(34_Guides)-6366f1.svg)](https://nikhilgiji.github.io/OcuCycle/docs.html)
 [![API & SDK Ref](https://img.shields.io/badge/SDK_%26_API_Ref-Technical_Docs-indigo.svg)](https://nikhilgiji.github.io/OcuCycle/reference/)
-[![Examples](https://img.shields.io/badge/Examples-10_Scripts_%2B_6_Notebooks-8b5cf6.svg)](https://nikhilgiji.github.io/OcuCycle/resources.html)
+[![Examples](https://img.shields.io/badge/Examples-7_UI_Guides_%2B_10_Scripts_%2B_6_Notebooks-8b5cf6.svg)](https://nikhilgiji.github.io/OcuCycle/resources.html#ui-walkthroughs)
 [![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-3776AB.svg)](https://www.python.org/)
 [![Docker](https://img.shields.io/badge/Deploy-GHCR_Docker_%7C_Source-2496ED.svg)](docker/docker-compose.yml)
 [![Release](https://img.shields.io/badge/version-v4.1.0-emerald.svg)](CHANGELOG.md)
@@ -15,16 +15,17 @@
 
 **OcuCycle** is a pure **Apache-2.0**, self-hosted, inference-only **End-to-End Computer Vision Studio** for solo vision engineers and multi-engineer AI teams. It closes the complete computer vision data loop — from raw video ingestion, 1M+ SQLite WAL + embedded DuckDB cataloging, Git-style dataset versioning (**VisionVCS**), 8-format interop & multimodal Lance, WebGL 1M embeddings, and foundation auto-labeling to Maker-Checker team review queues, WebGL2 3D LiDAR inspection, live video telemetry, multi-task evaluation, Safe Deterministic RSI, edge conversion, and multimodal **SFT / RLHF / GRPO** post-training.
 
-> **Scope Boundary:** OcuCycle is strictly **data-centric and inference-only** with **zero AGPL-3.0 dependencies**. It prepares, versions, curates, auto-labels, evaluates, and exports pristine training datasets — then hands off cleanly to your external training framework (PyTorch, RF-DETR, Hugging Face, TRL, Qwen-VL, LLaMA-Factory).
+> **Scope Boundary:** OcuCycle is strictly **data-centric and inference-only**, licensed under **Apache-2.0**. It prepares, versions, curates, auto-labels, evaluates, and exports pristine training datasets — then hands off cleanly to your external training framework (PyTorch, RF-DETR, Hugging Face, TRL, Qwen-VL, LLaMA-Factory).
 
-### Start Here — Documentation, Examples & Workflow Selector
+### Start Here — Studio UI Walkthroughs, Docs & Code Examples
 
 | What Are You Looking For? | Where to Go |
 |---|---|
-| **"Which OcuCycle tool should I use for my CV task?"** | [**Resources & Modality Selector ↗**](https://nikhilgiji.github.io/OcuCycle/resources.html) — Interactive workflow picker, 16 engineering deep-dives, **10 Python examples**, and **6 Jupyter notebooks** |
-| **Visual Feature Guides & Worked Walkthroughs (34 Guides)** | [**Interactive Product Docs Portal ↗**](https://nikhilgiji.github.io/OcuCycle/docs.html) — Explains *what* each studio does, *how* the backend works, and step-by-step usage (`⌘K` search) |
+| **New to the Studio GUI? Click-by-Click Walkthroughs (7 Guides)** | [**Start with End-to-End Object Detection UI Guide**](examples/gui_walkthroughs/01_end_to_end_object_detection_ui.md) · [**All 7 Studio UI Walkthroughs**](examples/README.md#part-1--step-by-step-studio-ui-walkthroughs-start-here) (Video, Image, QC, Scale/VCS, AI Studios, Eval/Conversion, Team/Agent, 3D/Ray) |
+| **"Which OcuCycle tool should I use for my CV task?"** | [**Resources & Modality Selector ↗**](https://nikhilgiji.github.io/OcuCycle/resources.html) — Interactive workflow picker, 7 UI walkthroughs, 16 engineering deep-dives, **10 Python examples**, and **6 Jupyter notebooks** |
+| **Visual Feature Guides & Architecture Walkthroughs (34 Guides)** | [**Interactive Product Docs Portal ↗**](https://nikhilgiji.github.io/OcuCycle/docs.html) — Every section links directly to its UI walkthrough & runnable example (`⌘K` search) |
 | **Python SDK, 271 REST Endpoints, CLI & Ops Specs** | [**Technical Developer Reference ↗**](https://nikhilgiji.github.io/OcuCycle/reference/) — Material-for-MkDocs spec (`docs/`), plus live Swagger at `http://127.0.0.1:8080/docs` |
-| **Runnable End-to-End Code & Notebooks** | [**`examples/01..10`**](examples/README.md) (every Studio feature & all 9 integrations) · [**`notebooks/01..06`**](notebooks/) (6 verified modality cookbooks) |
+| **Runnable Python Scripts (`from ocucycle...`) & Notebooks** | [**`examples/01..10`**](examples/README.md#part-2--runnable-python-sdk--rest-api-examples-from-ocucycle) (every Studio feature & all 9 integrations) · [**`notebooks/01..06`**](notebooks/) (6 verified modality cookbooks) |
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/ocucycle-overview-dark.png">
@@ -72,7 +73,7 @@ ocucycle demo
 ocucycle import-from roboflow ./exports/dataset.zip --project-name "My Vision Project"
 
 # Launch OcuCycle Studio UI + Built-In Docs Portal on http://127.0.0.1:8080
-OCUCYCLE_OPEN_IN_BROWSER=1 python -m visionops.desktop
+OCUCYCLE_OPEN_IN_BROWSER=1 python -m ocucycle.desktop
 ```
 
 ---

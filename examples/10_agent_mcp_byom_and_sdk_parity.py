@@ -8,6 +8,9 @@ When to use:
 
 Run locally:
   python examples/10_agent_mcp_byom_and_sdk_parity.py
+
+Studio UI Walkthrough (Click-by-Click):
+  - examples/gui_walkthroughs/06_team_review_plugins_agent_integrations_ui.md
 """
 
 from __future__ import annotations
@@ -21,12 +24,12 @@ from fastapi.testclient import TestClient
 from PIL import Image
 
 from ocucycle import AsyncOcuCycle, OcuCycle, OcuCycleView
-from visionops.api.app import create_app
-from visionops.config import Settings
-from visionops.core.analytics.duckdb_engine import CatalogAnalyticsEngine
-from visionops.core.similarity.engine import SimilarityEngine
-from visionops.storage.catalog import MediaCatalog
-from visionops.storage.versioning import VersioningStore
+from ocucycle.api.app import create_app
+from ocucycle.config import Settings
+from ocucycle.core.analytics.duckdb_engine import CatalogAnalyticsEngine
+from ocucycle.core.similarity.engine import SimilarityEngine
+from ocucycle.storage.catalog import MediaCatalog
+from ocucycle.storage.versioning import VersioningStore
 
 
 def main() -> None:

@@ -2,8 +2,8 @@
 
 Open **Integrations Hub** in the sidebar under **Operations** (or automate via REST API, Python SDK, and CLI) to connect OcuCycle to your entire MLOps, storage, labeling, tracking, and external training stack.
 
-!!! tip "Runnable Copy-Paste Examples for Every Feature & Integration"
-    Every integration and studio workflow below has a **100% self-contained runnable Python example** in [`examples/`](https://github.com/nikhilgiji/OcuCycle/tree/main/examples) (no external API keys required) plus **6 end-to-end Production CV Blueprint notebooks** in [`notebooks/`](https://github.com/nikhilgiji/OcuCycle/tree/main/notebooks).
+!!! tip "Click-by-Click Studio UI Walkthroughs + Runnable Examples"
+    Prefer the Web Studio GUI? Start with [**UI Guide 06 — Team Review, Plugins, Agent & Integrations**](https://github.com/nikhilgiji/OcuCycle/blob/main/examples/gui_walkthroughs/06_team_review_plugins_agent_integrations_ui.md) (or browse all **7 Studio UI Walkthroughs** in [`examples/gui_walkthroughs/`](https://github.com/nikhilgiji/OcuCycle/tree/main/examples/gui_walkthroughs)). Every integration below also has a **100% self-contained runnable Python example** (`from ocucycle...`) in [`examples/`](https://github.com/nikhilgiji/OcuCycle/tree/main/examples) (no external API keys required) plus **6 end-to-end Production CV Blueprint notebooks** in [`notebooks/`](https://github.com/nikhilgiji/OcuCycle/tree/main/notebooks).
 
 ---
 
@@ -42,7 +42,7 @@ Or use **Integrations Hub → MinIO / S3** (`POST /api/v1/integrations/s3/list`,
 Push SAM 2 polygons or Grounding DINO / RT-DETR bounding-box predictions directly to `/api/projects/{id}/import`, or migrate an existing Label Studio export back into OcuCycle:
 
 ```python
-from visionops.core.integrations.hub import push_to_label_studio
+from ocucycle.core.integrations.hub import push_to_label_studio
 
 push_to_label_studio(
     base_url="http://localhost:8081",
@@ -64,7 +64,7 @@ ocucycle import-from label_studio ./exports/ls_tasks.json --project-name "QA Lab
 Sync any **Live Inference & Metrics** run (parameters, P50/P95 latency, FPS, confidence, total detections) to your MLflow server:
 
 ```python
-from visionops.core.integrations.hub import push_run_to_mlflow
+from ocucycle.core.integrations.hub import push_run_to_mlflow
 
 push_run_to_mlflow(
     tracking_uri="http://localhost:5000",

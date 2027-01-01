@@ -9,6 +9,9 @@ When to use:
 Run locally:
   python examples/05_model_evaluation_tide_parity_flicker.py
 
+Studio UI Walkthrough (Click-by-Click):
+  - examples/gui_walkthroughs/05_inference_evaluation_conversion_ui.md
+
 CLI equivalents:
   ocucycle audit label-noise ...
   ocucycle eval regression ...
@@ -18,13 +21,13 @@ CLI equivalents:
 
 from __future__ import annotations
 
-from visionops.core.evaluation.frontier_eval import (
+from ocucycle.core.evaluation.frontier_eval import (
     audit_label_noise,
     audit_quantization_parity,
     evaluate_slice_regression,
     mine_temporal_flicker,
 )
-from visionops.core.evaluation.tide import compute_tide_diagnostics
+from ocucycle.core.evaluation.tide import compute_tide_diagnostics
 
 
 def main() -> None:

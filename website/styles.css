@@ -275,10 +275,11 @@ code, pre, .mono {
 
 .nav-inner {
   height: 100%;
+  max-width: 1280px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 20px;
+  gap: 14px;
 }
 
 .brand {
@@ -289,6 +290,7 @@ code, pre, .mono {
   font-size: 1.02rem;
   letter-spacing: -0.025em;
   color: var(--ink);
+  white-space: nowrap;
   flex-shrink: 0;
 }
 
@@ -313,15 +315,19 @@ code, pre, .mono {
 .nav-links {
   display: flex;
   align-items: center;
-  gap: 4px;
+  flex-wrap: nowrap;
+  gap: 2px;
+  min-width: 0;
 }
 
 .nav-links a {
-  font-size: 0.88rem;
+  font-size: 0.84rem;
   font-weight: 450;
   color: var(--ink-muted);
-  padding: 7px 13px;
+  padding: 6px 10px;
   border-radius: var(--radius-pill);
+  white-space: nowrap;
+  flex-shrink: 0;
   transition: color 0.18s ease, background-color 0.18s ease;
 }
 
@@ -339,7 +345,12 @@ code, pre, .mono {
   display: flex;
   align-items: center;
   gap: 10px;
+  white-space: nowrap;
   flex-shrink: 0;
+}
+
+.nav-actions a {
+  white-space: nowrap;
 }
 
 .theme-toggle {
@@ -1297,9 +1308,12 @@ code, pre, .mono {
   .docs-toc { display: none; }
 }
 
-@media (max-width: 960px) {
+@media (max-width: 1040px) {
   .nav-links, .nav-actions { display: none; }
   .mobile-controls { display: inline-flex; }
+}
+
+@media (max-width: 960px) {
   .layer-sheet, .flow-rail, .compare-grid, .papers-grid, .sandbox-shell { grid-template-columns: 1fr; }
   .sandbox-stage-wrap { border-right: 0; border-bottom: 1px solid var(--hairline); }
   .sandbox-controls { max-height: none; }

@@ -43,7 +43,7 @@ All notable changes to **OcuCycle** are documented in this file.
 ## [3.5.0] - 2026-12-21
 
 ### Added
-- **Pure Apache-2.0 Foundation Runtimes:** Replaced all copyleft dependencies with pure Apache-2.0 / MIT runtimes (`SAM 2`, `Grounding DINO`, `RT-DETR`, `Depth Anything V2`, `ONNX Runtime`).
+- **Apache-2.0 Foundation Runtimes:** Standardized on Apache-2.0 / MIT foundation runtimes (`SAM 2`, `Grounding DINO`, `RT-DETR`, `Depth Anything V2`, `ONNX Runtime`).
 - **Million-Scale Catalog & Git-Style VisionVCS:** Keyset-paginated SQLite WAL / PostgreSQL catalog, virtual S3/MinIO mounts, CAS blob store, atomic commits, branching, semantic diff, 3-way merge, multi-cam episodes, WebDataset `.tar` sharding, PII redaction, weighted mixtures, DPO/RLHF-V Elo arena, and multimodal SFT / RLVR / GRPO packaging.
 - **Team Auth & Project RBAC:** Opt-in local JWT/API-key accounts + SSO reverse-proxy mode with role-scoped project permissions (`owner`, `editor`, `reviewer`, `viewer`).
 
