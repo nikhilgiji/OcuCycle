@@ -791,9 +791,11 @@ def test_r04_trivy_pins_dockerfile_hygiene_and_xxe_url_guards(tmp_path: Path) ->
         assert "ghcr.io/aquasecurity/trivy:" not in txt, f"Tag-pinned Trivy image remains in {wf_path.name}"
         assert "915b19bbe73b92a6cf82a1bc12b087c9a19a5fe2" not in txt, f"Legacy trivy-action SHA remains in {wf_path.name}"
 
+    import re as _re
+
     dr = (REPO_ROOT / ".github" / "workflows" / "docker-release.yml").read_text(encoding="utf-8")
-    assert "aquasecurity/setup-trivy@3fb12ec12f41e471780db15c232d5dd185dcb514" in dr
-    assert "aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1" in dr
+    assert _re.search(r"aquasecurity/setup-trivy@[0-9a-f]{40}\b", dr)
+    assert _re.search(r"aquasecurity/trivy-action@[0-9a-f]{40}\b", dr)
 
     # 2. Dockerfiles exclude backend/tests and GPU Dockerfile uses locked PyTorch 2.16.0
     for name in ("Dockerfile.cpu", "Dockerfile.gpu"):

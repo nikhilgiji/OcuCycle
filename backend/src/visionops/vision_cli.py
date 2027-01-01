@@ -471,9 +471,10 @@ def run_cli(argv: list[str] | None = None) -> int:
 
         diag = collect_device_diagnostics(cfg, verify_gpu=bool(args.verify_gpu))
         _emit(diag)
-        if args.require_gpu and not diag["gpu_available"]:
+        smoke = diag.get("gpu_smoke_test") or {}
+        if args.require_gpu and (not diag["gpu_available"] or (args.verify_gpu and not smoke.get("passed"))):
             return 2
-        if args.verify_gpu and diag.get("gpu_smoke_test") and not diag["gpu_smoke_test"].get("passed"):
+        if args.verify_gpu and smoke.get("ran") and not smoke.get("passed"):
             return 2
         return 0
 
