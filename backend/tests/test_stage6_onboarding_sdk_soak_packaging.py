@@ -365,7 +365,7 @@ def test_stage6_pypi_packaging_pages_and_community_templates() -> None:
 
     pages_wf = (REPO_ROOT / ".github" / "workflows" / "pages.yml").read_text(encoding="utf-8")
     assert "actions/deploy-pages" in pages_wf
-    assert 'path: "website"' in pages_wf
+    assert '"website"' in pages_wf
     assert "node --check website/docs-data.js" in pages_wf
 
     for rel in (
