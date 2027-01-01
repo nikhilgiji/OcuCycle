@@ -1470,17 +1470,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             inference_semaphore.release()
 
     def _detection_predict_impl(req: DetectionPredictRequest) -> dict:
-        try:
-            import cv2
-            import numpy as np
-            import torch
-            from PIL import Image
-        except ImportError as exc:
-            raise HTTPException(
-                status_code=503,
-                detail=f"Detection runtime dependency missing ({exc}). Install optional [ai] dependencies.",
-            ) from exc
-
         root_alias = req.input_root_alias
         rel_paths = req.relative_paths
         model_choice = req.model_id.strip()
@@ -1500,7 +1489,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         except PathSafetyError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-        device = "cuda" if torch.cuda.is_available() else ("mps" if getattr(torch.backends, "mps", None) and torch.backends.mps.is_available() else "cpu")
         models_dir = cfg.models_dir.resolve()
 
         def _resolve_existing_det_image(alias: str, rel_p: str) -> Path | None:
@@ -1534,6 +1522,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 detail=f"None of the {len(resolved)} selected images were found on disk (first tried: {resolved[0][0]}). Click 'Load Frames' first.",
             )
         resolved = resolved_existing
+
+        try:
+            import cv2
+            import numpy as np
+            import torch
+            from PIL import Image
+        except ImportError as exc:
+            raise HTTPException(
+                status_code=503,
+                detail=f"Detection runtime dependency missing ({exc}). Install optional [ai] dependencies.",
+            ) from exc
+        device = "cuda" if torch.cuda.is_available() else ("mps" if getattr(torch.backends, "mps", None) and torch.backends.mps.is_available() else "cpu")
 
         input_mode = req.input_mode
         is_image_mode = input_mode == "images"

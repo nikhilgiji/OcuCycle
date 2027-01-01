@@ -118,6 +118,8 @@ packages = ["backend/src/ocucycle", "backend/src/visionops"]
 "LICENSE" = "visionops/_bundled/LICENSE"
 "NOTICE" = "visionops/_bundled/NOTICE"
 
+[tool.hatch.build.targets.wheel.hooks.custom]
+
 [tool.hatch.build.targets.sdist]
 artifacts = ["frontend/dist/**"]
 include = [
@@ -130,6 +132,7 @@ include = [
     "NOTICE",
     "README.md",
     "pyproject.toml",
+    "hatch_build.py",
 ]
 
 [tool.pytest.ini_options]

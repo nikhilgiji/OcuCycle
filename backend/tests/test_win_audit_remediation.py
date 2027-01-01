@@ -153,11 +153,15 @@ def test_win015_sam2_pt_capability_requires_sam2_package(tmp_path: Path) -> None
     pt_ckpt = tmp_path / "sam2.1_hiera_large.pt"
     pt_ckpt.write_bytes(b"fake-pt")
     cap = SAM2Adapter(checkpoint_path=pt_ckpt).capabilities()
+    has_torch = importlib.util.find_spec("torch") is not None
     has_sam2 = importlib.util.find_spec("sam2") is not None
     if not has_sam2:
         assert cap.available is False
         assert cap.unavailable_reason is not None
-        assert "sam2" in cap.unavailable_reason.lower()
+        if has_torch:
+            assert "sam2" in cap.unavailable_reason.lower()
+        else:
+            assert "pytorch" in cap.unavailable_reason.lower() or "sam2" in cap.unavailable_reason.lower()
 
 
 def test_legacy_windows_installer_retired_and_ps1_pure_ascii() -> None:

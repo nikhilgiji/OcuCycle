@@ -10,7 +10,7 @@ RUN npm run build
 FROM cgr.dev/chainguard/wolfi-base@sha256:046a67617955321254c25dcffa15f1e0d237249e244286edebf0e3a4ea526a22 AS py-builder
 RUN apk add --no-cache python-3.12 py3.12-pip libstdc++ libgomp
 WORKDIR /build
-COPY pyproject.toml README.md LICENSE NOTICE uv.lock alembic.ini ./
+COPY pyproject.toml README.md LICENSE NOTICE uv.lock alembic.ini hatch_build.py ./
 COPY docker/constraints.txt ./docker/constraints.txt
 COPY backend/src ./backend/src
 COPY plugins ./plugins
