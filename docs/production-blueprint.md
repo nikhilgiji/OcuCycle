@@ -1,6 +1,6 @@
 # Production CV Blueprint Reference (`v4.1.0` — 12 Inference-Only SOTA Engines)
 
-OcuCycle is strictly **inference-only** and **pure Apache-2.0**: it never runs in-process neural weight backpropagation or bundles AGPL-3.0 training frameworks. Instead, it automates **every data-engine, splitting, augmentation, calibration, evaluation, quantization, verification, and shadow-rollout stage** surrounding your external trainer (PyTorch, RF-DETR, Hugging Face, TRL, Qwen-VL, LLaMA-Factory).
+OcuCycle is strictly **inference-only** and licensed under **Apache-2.0**: it never runs in-process neural weight backpropagation. Instead, it automates **every data-engine, splitting, augmentation, calibration, evaluation, quantization, verification, and shadow-rollout stage** surrounding your external trainer (PyTorch, RF-DETR, Hugging Face, TRL, Qwen-VL, LLaMA-Factory).
 
 ---
 

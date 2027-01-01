@@ -162,19 +162,19 @@
         <div class="hero-open-centered reveal" data-parallax="0.14">
           <div class="eyebrow-tag">
             <span class="eyebrow-dot"></span>
-            <span>Engineering Resources · Architecture · 6 Executable Cookbooks · M5 Pro Telemetry</span>
+            <span>7 Click-by-Click Studio UI Guides · 10 Python Examples · 6 Jupyter Cookbooks · M5 Pro Telemetry</span>
           </div>
           <h1 class="hero-headline">
             How every engine is <span class="serif-italic">engineered</span> for speed.
           </h1>
           <p class="hero-lead">
-            No black boxes, no vague buzzwords. Explore the exact data structures, algorithmic complexities,
-            worked code examples, and executable Jupyter notebooks behind OcuCycle’s inference-only computer vision stack.
+            Start click-by-click in the OcuCycle Web Studio GUI, or explore the exact data structures, algorithmic complexities,
+            self-contained Python examples (<code>from ocucycle...</code>), and executable Jupyter cookbooks behind the stack.
           </p>
           <div class="hero-actions">
-            <a href="#workflow-picker" class="btn btn-primary btn-lg">Pick Your CV Workflow <span class="btn-dot"></span></a>
-            <a href="#deep-dives" class="btn btn-secondary btn-lg">Feature Deep-Dives</a>
-            <a href="#notebooks" class="btn btn-ghost btn-lg">6 Jupyter Cookbooks →</a>
+            <a href="#ui-walkthroughs" class="btn btn-primary btn-lg">7 Studio UI Walkthroughs <span class="btn-dot"></span></a>
+            <a href="#workflow-picker" class="btn btn-secondary btn-lg">Pick Your CV Workflow</a>
+            <a href="#examples-library" class="btn btn-ghost btn-lg">10 Python Examples &amp; 6 Notebooks →</a>
           </div>
         </div>
       </div>
@@ -202,6 +202,65 @@
             <button type="button" class="res-pill" data-mod="spatial3d">3D LiDAR &amp; Robotics</button>
           </div>
           <div id="modality-output"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 7 Click-by-Click Studio UI Walkthroughs -->
+    <section class="layer-section" id="ui-walkthroughs">
+      <div class="container">
+        <div class="section-head reveal">
+          <p class="section-kicker">01B · Start in the Studio GUI (No Code Required)</p>
+          <h2 class="section-title">7 click-by-click Studio UI walkthroughs for every sidebar section.</h2>
+          <p class="section-lead">
+            Not sure which tab to open first, second, and third in the OcuCycle Web Studio? Follow these visual step-by-step
+            GUI playbooks covering every Studio section — starting with our flagship end-to-end Object Detection workflow.
+          </p>
+        </div>
+
+        <div class="nb-grid stagger-layer">
+          <article class="nb-card reveal">
+            <div class="nb-num">UI GUIDE 01 · FLAGSHIP</div>
+            <h3>End-to-End Object Detection in the Studio UI</h3>
+            <p>Full 9-step lifecycle from raw warehouse/street videos to an INT8-quantized detector: <code>Overview</code> → <code>Video Studio</code> → <code>Dataset &amp; QC</code> → <code>Auto Detect</code> → <code>Catalog</code> → <code>VisionVCS</code> → <code>Review &amp; Train</code> → <code>Model Evaluation</code> → <code>Conversion Studio</code>.</p>
+            <div class="nb-foot"><a href="docs.html#overview">Docs →</a><a href="https://github.com/nikhilgiji/OcuCycle/blob/main/examples/gui_walkthroughs/01_end_to_end_object_detection_ui.md" target="_blank" rel="noopener noreferrer">Open Walkthrough ↗</a></div>
+          </article>
+          <article class="nb-card reveal">
+            <div class="nb-num">UI GUIDE 02 · DATA ENGINE</div>
+            <h3>Video Studio, Image Studio, Dataset QC &amp; Pipelines</h3>
+            <p>Click-by-click walkthrough for extracting frames, running EXIF-safe resizing with coordinate provenance, catching duplicates/blur, building zero-leakage splits, and executing dry-run atomic renames.</p>
+            <div class="nb-foot"><a href="docs.html#video-studio">Docs →</a><a href="https://github.com/nikhilgiji/OcuCycle/blob/main/examples/gui_walkthroughs/02_data_engine_video_image_dataset_pipelines_ui.md" target="_blank" rel="noopener noreferrer">Open Walkthrough ↗</a></div>
+          </article>
+          <article class="nb-card reveal">
+            <div class="nb-num">UI GUIDE 03 · SCALE &amp; VCS</div>
+            <h3>Dataset Catalog, VisionVCS, Embeddings &amp; Curation</h3>
+            <p>Index 1M+ images, slice with DuckDB NL-to-SQL, branch/diff/merge bounding boxes in Git-for-Datasets, run 1-Shot exemplar visual search, redact PII faces/plates, and package SFT/DPO/GRPO sets.</p>
+            <div class="nb-foot"><a href="docs.html#dataset-catalog">Docs →</a><a href="https://github.com/nikhilgiji/OcuCycle/blob/main/examples/gui_walkthroughs/03_scale_catalog_vcs_embeddings_curation_ui.md" target="_blank" rel="noopener noreferrer">Open Walkthrough ↗</a></div>
+          </article>
+          <article class="nb-card reveal">
+            <div class="nb-num">UI GUIDE 04 · AI STUDIOS</div>
+            <h3>Auto Segment, Auto Depth &amp; Auto Detect</h3>
+            <p>Generate promptable polygons with <code>SAM 2</code>, 16-bit metric depth maps with <code>Depth Anything V2</code>, and open-vocabulary boxes with <code>Grounding DINO</code> / <code>RT-DETR</code> + SAHI small-object tiling.</p>
+            <div class="nb-foot"><a href="docs.html#auto-detect">Docs →</a><a href="https://github.com/nikhilgiji/OcuCycle/blob/main/examples/gui_walkthroughs/04_ai_studios_segment_depth_detect_ui.md" target="_blank" rel="noopener noreferrer">Open Walkthrough ↗</a></div>
+          </article>
+          <article class="nb-card reveal">
+            <div class="nb-num">UI GUIDE 05 · EVAL &amp; SHIP</div>
+            <h3>Live Inference, Model Evaluation &amp; Conversion Studio</h3>
+            <p>Stream ONNX models on video, diagnose TIDE errors and Model A vs. Model B regressions, tune temperature/thresholds with Safe RSI, and export Static INT8 ONNX with numerical parity verification.</p>
+            <div class="nb-foot"><a href="docs.html#model-evaluation">Docs →</a><a href="https://github.com/nikhilgiji/OcuCycle/blob/main/examples/gui_walkthroughs/05_inference_evaluation_conversion_ui.md" target="_blank" rel="noopener noreferrer">Open Walkthrough ↗</a></div>
+          </article>
+          <article class="nb-card reveal">
+            <div class="nb-num">UI GUIDE 06 · TEAM &amp; OPS</div>
+            <h3>Review Queues, Plugins, Agent/MCP &amp; Integrations Hub</h3>
+            <p>Run Maker-Checker review queues with Cohen’s κ, dispatch external trainers, execute <code>@ocucycle_operator</code> plugins, use the BYOM LLM Copilot approval gate, and sync S3 / Label Studio / MLflow / HF.</p>
+            <div class="nb-foot"><a href="docs.html#team-review-training-plugins">Docs →</a><a href="https://github.com/nikhilgiji/OcuCycle/blob/main/examples/gui_walkthroughs/06_team_review_plugins_agent_integrations_ui.md" target="_blank" rel="noopener noreferrer">Open Walkthrough ↗</a></div>
+          </article>
+          <article class="nb-card reveal">
+            <div class="nb-num">UI GUIDE 07 · 3D &amp; RAY</div>
+            <h3>3D Spatial LiDAR Lab &amp; Ray Cluster</h3>
+            <p>Inspect <code>.pcd</code>/<code>.ply</code>/<code>.las</code> point clouds in WebGL2, stream MCAP/ROS2 episodes, audit LiDAR-camera calibration, run 6-DOF Kalman tracking, and distribute compute across Ray workers.</p>
+            <div class="nb-foot"><a href="docs.html#spatial-3d-ray">Docs →</a><a href="https://github.com/nikhilgiji/OcuCycle/blob/main/examples/gui_walkthroughs/07_3d_spatial_lidar_and_ray_ui.md" target="_blank" rel="noopener noreferrer">Open Walkthrough ↗</a></div>
+          </article>
         </div>
       </div>
     </section>
@@ -410,7 +469,7 @@ jupyter lab notebooks/</code></pre>
       </div>
       <div class="footer-bottom">
         <span>OcuCycle V4.1 · End-to-End Computer Vision Studio · Apache-2.0 License</span>
-        <span class="mono">134/134 Tests · 10 Examples · 6 Verified Notebooks · 0 HIGH/CRITICAL Wolfi · Apple M5 Pro Benchmarked</span>
+        <span class="mono">134/134 Tests · 7 UI Guides · 10 Examples · 6 Verified Notebooks · 0 HIGH/CRITICAL Wolfi · Apple M5 Pro Benchmarked</span>
       </div>
     </div>
   </footer>

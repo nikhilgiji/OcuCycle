@@ -3,7 +3,7 @@
 **OcuCycle** is a pure **Apache-2.0**, self-hosted, inference-only computer vision data engineering, dataset versioning, evaluation, and multimodal post-training workspace.
 
 !!! note "Hard Scope & License Boundary"
-    OcuCycle **never runs in-process neural network training** and ships with **zero AGPL-3.0 / GPL / SSPL dependencies**. Curate, version, auto-label, review, evaluate, and export deterministic snapshots in OcuCycle — then dispatch or hand off cleanly to external trainers (PyTorch, RF-DETR, Hugging Face, TRL, Qwen-VL, LLaMA-Factory) and ingest resulting predictions back for evaluated run-vs-run comparison.
+    OcuCycle is **inference-only** and licensed under **Apache-2.0** — it never runs in-process neural network training. Curate, version, auto-label, review, evaluate, and export deterministic snapshots in OcuCycle — then dispatch or hand off cleanly to external trainers (PyTorch, RF-DETR, Hugging Face, TRL, Qwen-VL, LLaMA-Factory) and ingest resulting predictions back for evaluated run-vs-run comparison.
 
 ## Which Installation Option Should I Pick?
 

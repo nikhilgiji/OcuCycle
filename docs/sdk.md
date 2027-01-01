@@ -190,7 +190,7 @@ ds[0]
 
 ```python
 from ocucycle import OcuCycleView, Settings
-from visionops.core.analytics.duckdb_engine import CatalogAnalyticsEngine
+from ocucycle.core.analytics.duckdb_engine import CatalogAnalyticsEngine
 
 cfg = Settings()
 analytics = CatalogAnalyticsEngine(cfg)

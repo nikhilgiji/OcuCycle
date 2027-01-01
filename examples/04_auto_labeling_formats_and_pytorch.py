@@ -9,6 +9,10 @@ When to use:
 Run locally:
   python examples/04_auto_labeling_formats_and_pytorch.py
 
+Studio UI Walkthrough (Click-by-Click):
+  - examples/gui_walkthroughs/04_ai_studios_segment_depth_detect_ui.md
+  - examples/gui_walkthroughs/01_end_to_end_object_detection_ui.md
+
 CLI equivalents:
   ocucycle export-format --format pascal_voc --out ./exports/voc
   ocucycle lance-export --out ./exports/lance_bundle
@@ -23,9 +27,9 @@ from fastapi.testclient import TestClient
 from PIL import Image
 
 from ocucycle import OcuCycleDataset, OcuCycleSample
-from visionops.api.app import create_app
-from visionops.config import Settings
-from visionops.core.datasets.formats import (
+from ocucycle.api.app import create_app
+from ocucycle.config import Settings
+from ocucycle.core.datasets.formats import (
     export_cvat_xml,
     export_obb_dataset,
     export_pascal_voc_dir,

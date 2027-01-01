@@ -8,6 +8,9 @@ When to use:
 Run locally:
   python examples/03_visionvcs_branching_diff_merge.py
 
+Studio UI Walkthrough (Click-by-Click):
+  - examples/gui_walkthroughs/03_scale_catalog_vcs_embeddings_curation_ui.md
+
 CLI equivalents:
   ocucycle add --dir frames
   ocucycle commit -m "v1 baseline"
@@ -25,8 +28,8 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from visionops.api.app import create_app
-from visionops.config import Settings
+from ocucycle.api.app import create_app
+from ocucycle.config import Settings
 
 
 def main() -> None:

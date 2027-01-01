@@ -8,11 +8,9 @@ When to use:
 Run locally:
   python examples/01_workspaces_video_image_pipelines.py
 
-Studio UI equivalents:
-  - Workspace Overview -> + New Project
-  - Image Studio -> Batch Transform
-  - Dataset & QC -> Quality Check & Split Builder
-  - Pipelines & Files -> Safe Batch Rename (Dry-Run Preview -> Execute)
+Studio UI Walkthrough (Click-by-Click):
+  - examples/gui_walkthroughs/02_data_engine_video_image_dataset_pipelines_ui.md
+  - examples/gui_walkthroughs/01_end_to_end_object_detection_ui.md
 """
 
 from __future__ import annotations
@@ -23,11 +21,11 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 from PIL import Image, ImageDraw
 
-from visionops.api.app import create_app
-from visionops.config import Settings
-from visionops.core.datasets.builder import build_dataset_split
-from visionops.core.datasets.qc import run_dataset_qc
-from visionops.core.image.transform import ImageTransformConfig, transform_single_image
+from ocucycle.api.app import create_app
+from ocucycle.config import Settings
+from ocucycle.core.datasets.builder import build_dataset_split
+from ocucycle.core.datasets.qc import run_dataset_qc
+from ocucycle.core.image.transform import ImageTransformConfig, transform_single_image
 
 
 def _seed_sample_frames(folder: Path) -> None:

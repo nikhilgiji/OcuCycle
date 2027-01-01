@@ -5,7 +5,7 @@
 !!! info "Two Complementary Documentation Portals + Examples Hub"
     - **This Portal (Technical Developer Reference — MkDocs):** Authoritative specification for the **Python SDK** (`OcuCycle`, `AsyncOcuCycle`, `OcuCycleDataset`, `OcuCycleView`, `@ocucycle_operator`), **271 REST API operations**, **45+ `ocucycle` / `vision` CLI commands**, the **12 Production CV Blueprint Inference-Only Engines**, **GPU & Drive Mounting**, **Security & RBAC architecture**, **Alembic migrations**, and **verified hardware benchmarks**.
     - **Interactive Product & Architecture Guide ([Product Docs Portal](https://nikhilgiji.github.io/OcuCycle/docs.html) · `/docs-portal/docs.html`):** Deep visual walkthroughs of every Studio feature explaining *what it is*, *how the backend works under the hood*, *step-by-step UI/CLI instructions*, and *complete worked real-world examples* across 34 interactive guides with `⌘K` search.
-    - **Examples, Cookbooks & Workflow Selector ([Resources Hub](https://nikhilgiji.github.io/OcuCycle/resources.html)):** Interactive *"Which OcuCycle tool should I use?"* modality picker, 16 engineering deep-dives, **10 runnable Python examples (`examples/01..10`)**, and **6 verified Jupyter Cookbooks (`notebooks/01..06`)**.
+    - **Examples, Studio UI Walkthroughs & Workflow Selector ([Resources Hub](https://nikhilgiji.github.io/OcuCycle/resources.html)):** **7 click-by-click Studio UI walkthroughs** ([`examples/gui_walkthroughs/`](https://github.com/nikhilgiji/OcuCycle/tree/main/examples/gui_walkthroughs)), interactive *"Which OcuCycle tool should I use?"* modality picker, 16 engineering deep-dives, **10 runnable Python examples (`examples/01..10`)**, and **6 verified Jupyter Cookbooks (`notebooks/01..06`)**.
 
 ---
 
@@ -36,7 +36,7 @@ ocucycle demo
 
 # Verify GPU acceleration & launch OcuCycle Studio UI + Built-In Docs Portal on http://127.0.0.1:8080
 ocucycle doctor --verify-gpu
-OCUCYCLE_OPEN_IN_BROWSER=1 python -m visionops.desktop
+OCUCYCLE_OPEN_IN_BROWSER=1 python -m ocucycle.desktop
 ```
 
 Open **http://127.0.0.1:8080** for the Studio UI, **http://127.0.0.1:8080/docs-portal/docs.html** for the Interactive Product & Architecture Guide, or **http://127.0.0.1:8080/docs** for live OpenAPI / Swagger schemas.
@@ -77,7 +77,8 @@ Measured directly on **Apple M5 Pro** (`Darwin 25.5.0 arm64` · 15 CPU cores · 
 
 | Section | What You Will Find |
 | :--- | :--- |
-| **[Getting Started & Config](getting-started.md)** | PyPI, Docker Compose profiles, Source builds, `ocucycle demo`, `ocucycle import-from`, `.env` variables, foundation model downloads & Cosign verification |
+| **[Studio UI Walkthroughs (7 Guides)](https://github.com/nikhilgiji/OcuCycle/blob/main/examples/README.md#part-1--step-by-step-studio-ui-walkthroughs-start-here)** | Click-by-click GUI tutorials for every Studio sidebar section, starting with **End-to-End Object Detection** (`01..07`) |
+| **[Getting Started & Config](getting-started.md)** | Docker Compose profiles, Source builds, `ocucycle demo`, `ocucycle import-from`, `.env` variables, foundation model downloads & Cosign verification |
 | **[GPU & Drive Mounting](gpu-and-storage.md)** | NVIDIA CUDA & Apple Silicon MPS configuration across all 4 modes, `ocucycle doctor --verify-gpu`, and mounting local SSDs & unlimited NFS / SMB / NAS drives without weakening container isolation |
 | **[Integrations & Examples](integrations.md)** | Complete copy-paste guides for S3/MinIO, Label Studio, MLflow, Hugging Face Hub, SQL, DuckDB `httpfs`, external trainers, MCP/BYOM Agents & all **10 runnable `examples/`** |
 | **[Python SDK Reference](sdk.md)** | `OcuCycle`, `AsyncOcuCycle`, `OcuCycleDataset` (PyTorch / HF / WebDataset / Jupyter), `OcuCycleView` (DuckDB/Arrow lazy views), `@ocucycle_operator` plugin SDK |

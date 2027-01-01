@@ -7,6 +7,9 @@ When to use:
 
 Run locally:
   python examples/08_spatial3d_lidar_mcap_and_ray_scale.py
+
+Studio UI Walkthrough (Click-by-Click):
+  - examples/gui_walkthroughs/07_3d_spatial_lidar_and_ray_ui.md
 """
 
 from __future__ import annotations
@@ -17,8 +20,8 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from visionops.api.app import create_app
-from visionops.config import Settings
+from ocucycle.api.app import create_app
+from ocucycle.config import Settings
 
 
 def main() -> None:

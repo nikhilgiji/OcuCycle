@@ -71,7 +71,7 @@ window.OCUCYCLE_DOCS = [
       <h2 id="architecture-principles">Core Architectural Principles</h2>
       <ul>
         <li><strong>Inference-Only &amp; Data-Centric:</strong> OcuCycle prepares, versions, auto-labels, audits, and exports pristine training data — then hands off cleanly to your preferred training stack (RF-DETR, PyTorch, Hugging Face, TRL, Qwen-VL, LLaMA-Factory).</li>
-        <li><strong>Pure Apache-2.0 License:</strong> Zero AGPL or restrictive copyleft dependencies, making OcuCycle safe for corporate AI teams, robotics companies, and frontier vision labs.</li>
+        <li><strong>Apache-2.0 Open-Source License:</strong> Permissively licensed under Apache-2.0, making OcuCycle straightforward to adopt across commercial AI teams, robotics companies, and frontier vision labs.</li>
         <li><strong>Root-Scoped Canonical Safety:</strong> Every file read/write is validated against explicit project roots and safe path boundaries. Destructive or mutating operations require explicit dry-run previews and human confirmation.</li>
         <li><strong>Verified Real-Hardware Efficiency (Apple M5 Pro · 1M-Row Soak):</strong> Benchmarked directly on Apple M5 Pro at <strong>77,641 rows/s</strong> 1M-row WAL ingest (<strong>187.3 MB Peak RSS</strong>), <strong>0.45 ms</strong> keyset pagination @ 1M rows, <strong>1,659 MB/s</strong> WebDataset streaming, <strong>0.94 ms</strong> VisionVCS semantic IoU diff, and <strong>393.45 MB Peak RSS</strong> across the full standard suite.</li>
       </ul>
@@ -1661,9 +1661,9 @@ with OcuCycle("http://127.0.0.1:8080") as client:
       </div>
 
       <div class="code-card">
-        <div class="code-card-head"><span>Asynchronous Client · visionops.sdk.AsyncOcuCycle</span><button type="button" class="copy-btn" data-copy-code>Copy</button></div>
+        <div class="code-card-head"><span>Asynchronous Client · ocucycle.AsyncOcuCycle</span><button type="button" class="copy-btn" data-copy-code>Copy</button></div>
         <pre><code>import asyncio
-from visionops.sdk import AsyncOcuCycle
+from ocucycle import AsyncOcuCycle
 
 async def main():
     client = AsyncOcuCycle.from_env()  # reads OCUCYCLE_BASE_URL &amp; OCUCYCLE_API_KEY
@@ -1867,7 +1867,7 @@ ocucycle --project ocucycle-demo query "dark images with blur &lt; 45" --sort ha
       <div class="code-card">
         <div class="code-card-head"><span>Python SDK · Chain Lazy OcuCycleView &amp; Extract Hard Patch Crops as Arrow</span><button type="button" class="copy-btn" data-copy-code>Copy</button></div>
         <pre><code>from ocucycle import OcuCycleView, Settings
-from visionops.core.analytics.duckdb_engine import CatalogAnalyticsEngine
+from ocucycle.core.analytics.duckdb_engine import CatalogAnalyticsEngine
 
 analytics = CatalogAnalyticsEngine(Settings())
 
@@ -2165,7 +2165,7 @@ python scripts/benchmark_production_blueprint.py</code></pre>
       </ol>
 
       <h2 id="sec-example">4. Complete Worked Real-World Example</h2>
-      <p><strong>Scenario:</strong> A security engineer wants to verify the published OcuCycle container’s cryptographic signature, confirm zero copyleft dependencies in a source build, and validate the tamper-evident audit chain after a PII redaction run.</p>
+      <p><strong>Scenario:</strong> A security engineer wants to verify the published OcuCycle container’s cryptographic signature, confirm Apache-2.0 license compliance across dependencies, and validate the tamper-evident audit chain after a PII redaction run.</p>
       <div class="code-card">
         <div class="code-card-head"><span>Terminal · End-to-End Supply-Chain &amp; Audit Chain Verification</span><button type="button" class="copy-btn" data-copy-code>Copy</button></div>
         <pre><code># 1. Verify Sigstore Cosign keyless OIDC signature on GHCR

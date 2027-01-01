@@ -12,6 +12,9 @@ When to use:
 
 Run locally (100% offline-safe):
   python examples/09_integrations_s3_labelstudio_mlflow_hf_sql_httpfs.py
+
+Studio UI Walkthrough (Click-by-Click):
+  - examples/gui_walkthroughs/06_team_review_plugins_agent_integrations_ui.md
 """
 
 from __future__ import annotations
@@ -24,12 +27,12 @@ import httpx
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from visionops.api.app import create_app
-from visionops.config import Settings
-from visionops.core.datasets.formats import export_hf_dataset_parquet
-from visionops.core.integrations.hub import push_run_to_mlflow, push_to_label_studio
-from visionops.core.onboarding.migrators import import_external_dataset
-from visionops.storage.catalog import MediaCatalog
+from ocucycle.api.app import create_app
+from ocucycle.config import Settings
+from ocucycle.core.datasets.formats import export_hf_dataset_parquet
+from ocucycle.core.integrations.hub import push_run_to_mlflow, push_to_label_studio
+from ocucycle.core.onboarding.migrators import import_external_dataset
+from ocucycle.storage.catalog import MediaCatalog
 
 
 def main() -> None:

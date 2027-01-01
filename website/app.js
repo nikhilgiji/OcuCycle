@@ -1113,7 +1113,7 @@ ocucycle demo
 
 # 3. Verify GPU (CUDA / Apple Metal MPS) & launch OcuCycle Studio + Docs Portal
 ocucycle doctor --verify-gpu
-OCUCYCLE_OPEN_IN_BROWSER=1 python -m visionops.desktop`,
+OCUCYCLE_OPEN_IN_BROWSER=1 python -m ocucycle.desktop`,
       },
       models: {
         title: 'OcuCycle Models, Real Hardware Benchmarks & 6 Runnable Jupyter Cookbooks',
@@ -1256,6 +1256,246 @@ pip install jupyterlab && jupyter lab notebooks/`,
       return DOCS.some((d) => d.id === mapped) ? mapped : DOCS[0].id;
     }
 
+    const GH_BLOB = 'https://github.com/nikhilgiji/OcuCycle/blob/main/';
+    const DOC_WALKTHROUGH_MAP = {
+      overview: {
+        uiPath: 'Studio Sidebar → Overview → + New Project → Complete 9-Step Object Detection Loop',
+        uiGuide: { label: 'Flagship UI Walkthrough: End-to-End Object Detection', file: 'examples/gui_walkthroughs/01_end_to_end_object_detection_ui.md' },
+        pyExample: { label: 'Example 01 (Workspaces & Pipelines)', file: 'examples/01_workspaces_video_image_pipelines.py' },
+      },
+      quickstart: {
+        uiPath: 'Launch Studio → Overview → + New Project → Select Folder or Demo',
+        uiGuide: { label: 'UI Guide 01: End-to-End Object Detection in the Studio', file: 'examples/gui_walkthroughs/01_end_to_end_object_detection_ui.md' },
+        pyExample: { label: 'Example 01 (Workspaces, Doctor & Pipelines)', file: 'examples/01_workspaces_video_image_pipelines.py' },
+      },
+      'docker-install': {
+        uiPath: 'Solo Docker (compose.solo.yml) or Team Server (team-gpu) → http://127.0.0.1:8080',
+        uiGuide: { label: 'UI Guide 01: First Project in the Studio UI', file: 'examples/gui_walkthroughs/01_end_to_end_object_detection_ui.md' },
+        pyExample: { label: 'Example 01 (Workspace & Doctor Probe)', file: 'examples/01_workspaces_video_image_pipelines.py' },
+      },
+      'gpu-storage-mounts': {
+        uiPath: 'Overview → + New Project → Browse (My Computer / Local / Network Drives)',
+        uiGuide: { label: 'UI Guide 02: Workspace, Video, Image & Pipelines', file: 'examples/gui_walkthroughs/02_data_engine_video_image_dataset_pipelines_ui.md' },
+        pyExample: { label: 'Example 01 (Live GPU & Drive Doctor)', file: 'examples/01_workspaces_video_image_pipelines.py' },
+      },
+      'workspaces-projects': {
+        uiPath: 'Sidebar → Overview → + New Project (Private / Team Shared)',
+        uiGuide: { label: 'UI Guide 02: Workspace & Data Engine Studio', file: 'examples/gui_walkthroughs/02_data_engine_video_image_dataset_pipelines_ui.md' },
+        pyExample: { label: 'Example 01 (Isolated Projects)', file: 'examples/01_workspaces_video_image_pipelines.py' },
+      },
+      'onboarding-sdk-jupyter': {
+        uiPath: 'Terminal (ocucycle demo / import-from) → Studio Overview → Dataset Catalog',
+        uiGuide: { label: 'UI Guide 01: End-to-End Object Detection', file: 'examples/gui_walkthroughs/01_end_to_end_object_detection_ui.md' },
+        pyExample: { label: 'Example 09 (Migrators & Integrations)', file: 'examples/09_integrations_s3_labelstudio_mlflow_hf_sql_httpfs.py' },
+      },
+      'video-studio': {
+        uiPath: 'Sidebar → Data Engine → Video Studio → Upload/Browse → Extract Frames',
+        uiGuide: { label: 'UI Guide 02: Video, Image, Dataset QC & Pipelines', file: 'examples/gui_walkthroughs/02_data_engine_video_image_dataset_pipelines_ui.md' },
+        pyExample: { label: 'Example 01 (Data Engine Pipelines)', file: 'examples/01_workspaces_video_image_pipelines.py' },
+      },
+      'image-studio': {
+        uiPath: 'Sidebar → Data Engine → Image Studio → Select Folder → Batch Transform',
+        uiGuide: { label: 'UI Guide 02: Image Studio Click-by-Click', file: 'examples/gui_walkthroughs/02_data_engine_video_image_dataset_pipelines_ui.md' },
+        pyExample: { label: 'Example 01 (EXIF & Coordinate Transforms)', file: 'examples/01_workspaces_video_image_pipelines.py' },
+      },
+      'dataset-qc': {
+        uiPath: 'Sidebar → Data Engine → Dataset & QC → Quality Audit → Source-Grouped Split',
+        uiGuide: { label: 'UI Guide 02: Dataset QC & Leakage-Free Splits', file: 'examples/gui_walkthroughs/02_data_engine_video_image_dataset_pipelines_ui.md' },
+        pyExample: { label: 'Example 01 (QC & Split Builder)', file: 'examples/01_workspaces_video_image_pipelines.py' },
+        notebook: { label: 'Notebook 01 (Smart Split & Long-Tail)', file: 'notebooks/01_classification_long_tail_calibration_sla.ipynb' },
+      },
+      'pipelines-files': {
+        uiPath: 'Sidebar → Data Engine → Pipelines & Files → 4-Stage DAG / Atomic Rename Preview',
+        uiGuide: { label: 'UI Guide 02: Pipelines & Safe File Manager', file: 'examples/gui_walkthroughs/02_data_engine_video_image_dataset_pipelines_ui.md' },
+        pyExample: { label: 'Example 01 (Safe Atomic Rename)', file: 'examples/01_workspaces_video_image_pipelines.py' },
+      },
+      'dataset-catalog': {
+        uiPath: 'Sidebar → Scale → Dataset Catalog → Scan Folder → Filter & Score Quality',
+        uiGuide: { label: 'UI Guide 03: Dataset Catalog, VisionVCS, Embeddings & Curation', file: 'examples/gui_walkthroughs/03_scale_catalog_vcs_embeddings_curation_ui.md' },
+        pyExample: { label: 'Example 02 (1M+ Catalog & DuckDB)', file: 'examples/02_catalog_duckdb_clip_embeddings.py' },
+      },
+      'duckdb-analytics-overlays': {
+        uiPath: 'Sidebar → Scale → Dataset Catalog → NL-to-SQL Bar & Model A/B Overlay Toggle',
+        uiGuide: { label: 'UI Guide 03: DuckDB Cross-Filtering & Overlays', file: 'examples/gui_walkthroughs/03_scale_catalog_vcs_embeddings_curation_ui.md' },
+        pyExample: { label: 'Example 02 (DuckDB Facets & NL-to-SQL)', file: 'examples/02_catalog_duckdb_clip_embeddings.py' },
+      },
+      'formats-lance-httpfs': {
+        uiPath: 'Sidebar → Scale → Dataset Catalog → Export Format (VOC/CVAT/TFRecord/OBB/Lance)',
+        uiGuide: { label: 'UI Guide 03: Scale Catalog & Lossless Exports', file: 'examples/gui_walkthroughs/03_scale_catalog_vcs_embeddings_curation_ui.md' },
+        pyExample: { label: 'Example 04 (8-Format Interop & Lance)', file: 'examples/04_auto_labeling_formats_and_pytorch.py' },
+      },
+      'dataset-versioning': {
+        uiPath: 'Sidebar → Scale → Versioning & VCS → Commit Snapshot / Freeze Release Tag',
+        uiGuide: { label: 'UI Guide 03: Versioning & VisionVCS Walkthrough', file: 'examples/gui_walkthroughs/03_scale_catalog_vcs_embeddings_curation_ui.md' },
+        pyExample: { label: 'Example 03 (VisionVCS Branch, Diff & Tag)', file: 'examples/03_visionvcs_branching_diff_merge.py' },
+      },
+      'pipeline-versioning': {
+        uiPath: 'Sidebar → Scale → Versioning & VCS → Pipeline DAG Snapshots & Rollback',
+        uiGuide: { label: 'UI Guide 03: Dataset & Pipeline Versioning', file: 'examples/gui_walkthroughs/03_scale_catalog_vcs_embeddings_curation_ui.md' },
+        pyExample: { label: 'Example 03 (VisionVCS Snapshots)', file: 'examples/03_visionvcs_branching_diff_merge.py' },
+      },
+      'git-vision-vcs': {
+        uiPath: 'Sidebar → Scale → Versioning & VCS → Create Branch → Semantic IoU Diff → 3-Way Merge',
+        uiGuide: { label: 'UI Guide 03: Git-Style VisionVCS Walkthrough', file: 'examples/gui_walkthroughs/03_scale_catalog_vcs_embeddings_curation_ui.md' },
+        pyExample: { label: 'Example 03 (VisionVCS Branch/Diff/Merge)', file: 'examples/03_visionvcs_branching_diff_merge.py' },
+      },
+      'embeddings-oneshot': {
+        uiPath: 'Sidebar → Scale → Embeddings & 1-Shot → Compute Embeddings → 2D Scatter & Dedup',
+        uiGuide: { label: 'UI Guide 03: Embeddings Map & Visual Search', file: 'examples/gui_walkthroughs/03_scale_catalog_vcs_embeddings_curation_ui.md' },
+        pyExample: { label: 'Example 02 (Embeddings & Text Search)', file: 'examples/02_catalog_duckdb_clip_embeddings.py' },
+      },
+      'oneshot-vlm': {
+        uiPath: 'Sidebar → Scale → Embeddings & 1-Shot → Draw Exemplar Box → VLM Judge Verify',
+        uiGuide: { label: 'UI Guide 03: 1-Shot Exemplar Canvas + VLM Judge', file: 'examples/gui_walkthroughs/03_scale_catalog_vcs_embeddings_curation_ui.md' },
+        pyExample: { label: 'Example 04 (Auto-Labeling Registry)', file: 'examples/04_auto_labeling_formats_and_pytorch.py' },
+      },
+      'curation-post-training': {
+        uiPath: 'Sidebar → Scale → Data Curation & SFT → PII Redact → WebDataset Shards',
+        uiGuide: { label: 'UI Guide 03: PII Redaction, Shards & SFT', file: 'examples/gui_walkthroughs/03_scale_catalog_vcs_embeddings_curation_ui.md' },
+        pyExample: { label: 'Example 06 (PII Redaction & SFT/GRPO/DPO)', file: 'examples/06_sft_rlvr_grpo_dpo_pii_redaction.py' },
+      },
+      'post-training-sft-rlhf': {
+        uiPath: 'Sidebar → Scale → Data Curation & SFT → SFT Hygiene Gate / Blind RLHF Elo Arena / RLVR',
+        uiGuide: { label: 'UI Guide 03: SFT, Blind Elo Arena & RLVR', file: 'examples/gui_walkthroughs/03_scale_catalog_vcs_embeddings_curation_ui.md' },
+        pyExample: { label: 'Example 06 (SFT, RLVR/GRPO & DPO)', file: 'examples/06_sft_rlvr_grpo_dpo_pii_redaction.py' },
+        notebook: { label: 'Notebook 05 (VLM Schema Audit & PTQ)', file: 'notebooks/05_vlm_sft_schema_audit_ptq_calibration.ipynb' },
+      },
+      'auto-segment': {
+        uiPath: 'Sidebar → AI Studios → Auto Segment → Pick SAM 2 → Click/Box Prompt → Export Polygons',
+        uiGuide: { label: 'UI Guide 04: Auto Segment, Auto Depth & Auto Detect', file: 'examples/gui_walkthroughs/04_ai_studios_segment_depth_detect_ui.md' },
+        pyExample: { label: 'Example 04 (Foundation Registry & Formats)', file: 'examples/04_auto_labeling_formats_and_pytorch.py' },
+        notebook: { label: 'Notebook 03 (Mask Cleanup & Panoptic)', file: 'notebooks/03_segmentation_feather_stitch_morphology_panoptic.ipynb' },
+      },
+      'auto-depth': {
+        uiPath: 'Sidebar → AI Studios → Auto Depth → Depth Anything V2 → 16-bit PNG + Colormap Overlay',
+        uiGuide: { label: 'UI Guide 04: Auto Depth Click-by-Click', file: 'examples/gui_walkthroughs/04_ai_studios_segment_depth_detect_ui.md' },
+        pyExample: { label: 'Example 04 (Model Registry & Exports)', file: 'examples/04_auto_labeling_formats_and_pytorch.py' },
+      },
+      'auto-detect': {
+        uiPath: 'Sidebar → AI Studios → Auto Detect → Grounding DINO / RT-DETR → Enter Classes → Run',
+        uiGuide: { label: 'UI Guide 04: Auto Detect + Guide 01 (End-to-End Detection)', file: 'examples/gui_walkthroughs/04_ai_studios_segment_depth_detect_ui.md' },
+        pyExample: { label: 'Example 04 (Auto-Labeling & Exports)', file: 'examples/04_auto_labeling_formats_and_pytorch.py' },
+        notebook: { label: 'Notebook 02 (SAHI+WBF, OBB & INT8 PTQ)', file: 'notebooks/02_object_detection_sahi_obb_static_ptq.ipynb' },
+      },
+      'live-inference': {
+        uiPath: 'Sidebar → Operations & Inference → Live Inference & Metrics → Upload ONNX → Run Video',
+        uiGuide: { label: 'UI Guide 05: Live Inference, Evaluation & Conversion', file: 'examples/gui_walkthroughs/05_inference_evaluation_conversion_ui.md' },
+        pyExample: { label: 'Example 05 (TIDE, Flicker & Parity)', file: 'examples/05_model_evaluation_tide_parity_flicker.py' },
+      },
+      'model-evaluation': {
+        uiPath: 'Sidebar → Operations & Inference → Model Evaluation → Select Model A vs B → Run TIDE & Safe RSI',
+        uiGuide: { label: 'UI Guide 05: Model Evaluation & Safe RSI Walkthrough', file: 'examples/gui_walkthroughs/05_inference_evaluation_conversion_ui.md' },
+        pyExample: { label: 'Example 05 (TIDE, Slice Regression & Parity)', file: 'examples/05_model_evaluation_tide_parity_flicker.py' },
+        notebook: { label: 'Notebook 01 (Calibration & Shadow Mode)', file: 'notebooks/01_classification_long_tail_calibration_sla.ipynb' },
+      },
+      'conversion-studio': {
+        uiPath: 'Sidebar → Operations & Inference → Conversion Studio → Export ONNX / Static INT8 PTQ → Verify Parity',
+        uiGuide: { label: 'UI Guide 05: Conversion Studio & Parity Gate', file: 'examples/gui_walkthroughs/05_inference_evaluation_conversion_ui.md' },
+        pyExample: { label: 'Example 05 (FP32 vs INT8 Parity Gate)', file: 'examples/05_model_evaluation_tide_parity_flicker.py' },
+        notebook: { label: 'Notebook 02 (Static INT8 PTQ)', file: 'notebooks/02_object_detection_sahi_obb_static_ptq.ipynb' },
+      },
+      'production-blueprint': {
+        uiPath: 'Sidebar → Operations & Inference → Model Evaluation & Blueprint Lab (12 Inference Engines)',
+        uiGuide: { label: 'UI Guide 01: Full End-to-End Object Detection Loop', file: 'examples/gui_walkthroughs/01_end_to_end_object_detection_ui.md' },
+        notebook: { label: 'All 6 Production Blueprint Notebooks', file: 'notebooks/README.md' },
+      },
+      'team-review-training-plugins': {
+        uiPath: 'Sidebar → Operations → Review, Train & Plugins → Approve Queue / Dispatch Trainer / Run Plugin',
+        uiGuide: { label: 'UI Guide 06: Team Review, Plugins, Agent & Integrations', file: 'examples/gui_walkthroughs/06_team_review_plugins_agent_integrations_ui.md' },
+        pyExample: { label: 'Example 07 (Review, Multi-Cam & Plugins)', file: 'examples/07_team_review_multicam_training_plugins.py' },
+      },
+      'agent-mcp': {
+        uiPath: 'Sidebar → Operations → Agent & MCP → Pick Ollama/vLLM/OpenAI/Gemini → Plan → Approve',
+        uiGuide: { label: 'UI Guide 06: BYOM Agent & Approval Gate Walkthrough', file: 'examples/gui_walkthroughs/06_team_review_plugins_agent_integrations_ui.md' },
+        pyExample: { label: 'Example 10 (Agent, MCP & Python SDK)', file: 'examples/10_agent_mcp_byom_and_sdk_parity.py' },
+      },
+      'integrations-jobs': {
+        uiPath: 'Sidebar → Operations → Integrations Hub (S3/Label Studio/MLflow/HF/SQL) & Jobs Gallery',
+        uiGuide: { label: 'UI Guide 06: Integrations Hub & Jobs Gallery', file: 'examples/gui_walkthroughs/06_team_review_plugins_agent_integrations_ui.md' },
+        pyExample: { label: 'Example 09 (All External Integrations)', file: 'examples/09_integrations_s3_labelstudio_mlflow_hf_sql_httpfs.py' },
+      },
+      'api-reference': {
+        uiPath: 'Live OpenAPI Swagger at /docs · Python SDK (from ocucycle import ...)',
+        uiGuide: { label: 'UI Guide 06: Automation, Agent & Integrations', file: 'examples/gui_walkthroughs/06_team_review_plugins_agent_integrations_ui.md' },
+        pyExample: { label: 'Example 10 (SDK & AsyncOcuCycle)', file: 'examples/10_agent_mcp_byom_and_sdk_parity.py' },
+      },
+      'sdk-cli-reference': {
+        uiPath: 'Terminal (ocucycle / vision) + Python (from ocucycle import OcuCycle, OcuCycleView)',
+        uiGuide: { label: 'All 7 Studio UI Walkthroughs', file: 'examples/README.md' },
+        pyExample: { label: 'Example 10 (Python SDK & Lazy Views)', file: 'examples/10_agent_mcp_byom_and_sdk_parity.py' },
+      },
+      'spatial-3d-ray': {
+        uiPath: 'Sidebar → 3D Spatial & Ray Cluster → Load .pcd/.mcap → WebGL2 Orbit / Calibration / Ray Dispatch',
+        uiGuide: { label: 'UI Guide 07: 3D Spatial LiDAR Lab & Ray Cluster', file: 'examples/gui_walkthroughs/07_3d_spatial_lidar_and_ray_ui.md' },
+        pyExample: { label: 'Example 08 (3D LiDAR, MCAP & Ray)', file: 'examples/08_spatial3d_lidar_mcap_and_ray_scale.py' },
+        notebook: { label: 'Notebook 06 (LiDAR Calibration & Kalman)', file: 'notebooks/06_3d_lidar_calibration_kalman_shadow_rollout.ipynb' },
+      },
+      'security-supply-chain': {
+        uiPath: 'Studio Header → Team & RBAC · CLI (ocucycle security verify-audit)',
+        uiGuide: { label: 'UI Guide 06: Team RBAC & Operations', file: 'examples/gui_walkthroughs/06_team_review_plugins_agent_integrations_ui.md' },
+        pyExample: { label: 'Example 07 (Team Review & RBAC)', file: 'examples/07_team_review_multicam_training_plugins.py' },
+      },
+    };
+
+    function buildWalkthroughBanner(docId) {
+      const info = DOC_WALKTHROUGH_MAP[docId];
+      if (!info) return null;
+      const box = document.createElement('div');
+      box.className = 'docs-callout note';
+      box.style.marginTop = '4px';
+
+      const title = document.createElement('div');
+      title.style.fontWeight = '600';
+      title.style.marginBottom = '6px';
+      title.textContent = 'Hands-On Guide — How to Use This Section in OcuCycle Studio';
+      box.appendChild(title);
+
+      if (info.uiPath) {
+        const pathLine = document.createElement('div');
+        pathLine.style.fontSize = '0.84rem';
+        pathLine.style.marginBottom = '8px';
+        const strong = document.createElement('strong');
+        strong.textContent = 'Where to click in UI: ';
+        pathLine.appendChild(strong);
+        const code = document.createElement('code');
+        code.textContent = info.uiPath;
+        pathLine.appendChild(code);
+        box.appendChild(pathLine);
+      }
+
+      const linksRow = document.createElement('div');
+      linksRow.style.display = 'flex';
+      linksRow.style.flexWrap = 'wrap';
+      linksRow.style.gap = '12px';
+      linksRow.style.fontSize = '0.84rem';
+      linksRow.style.fontWeight = '600';
+
+      const addLink = (label, href, external) => {
+        const a = document.createElement('a');
+        a.setAttribute('href', href);
+        if (external) {
+          a.setAttribute('target', '_blank');
+          a.setAttribute('rel', 'noopener noreferrer');
+        }
+        a.textContent = label;
+        linksRow.appendChild(a);
+      };
+
+      if (info.uiGuide) {
+        addLink(`${info.uiGuide.label} ↗`, `${GH_BLOB}${info.uiGuide.file}`, true);
+      }
+      if (info.pyExample) {
+        addLink(`${info.pyExample.label} ↗`, `${GH_BLOB}${info.pyExample.file}`, true);
+      }
+      if (info.notebook) {
+        addLink(`${info.notebook.label} ↗`, `${GH_BLOB}${info.notebook.file}`, true);
+      }
+      addLink('All UI Guides & Workflow Picker →', 'resources.html#ui-walkthroughs', false);
+
+      box.appendChild(linksRow);
+      return box;
+    }
+
     function selectDoc(id, pushHash = false) {
       const targetId = resolveDocId(id);
       const idx = DOCS.findIndex((d) => d.id === targetId);
@@ -1272,6 +1512,11 @@ pip install jupyterlab && jupyter lab notebooks/`,
       docsTitle.textContent = doc.title;
       docsLead.textContent = doc.lead;
       docsArticle.innerHTML = doc.html;
+
+      const walkthroughBanner = buildWalkthroughBanner(doc.id);
+      if (walkthroughBanner) {
+        docsArticle.prepend(walkthroughBanner);
+      }
 
       // Wire quick-jump cards inside article
       docsArticle.querySelectorAll('[data-doc-jump]').forEach((el) => {
