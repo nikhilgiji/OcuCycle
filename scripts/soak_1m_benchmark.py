@@ -23,7 +23,10 @@ import concurrent.futures
 import json
 import os
 import platform
-import resource
+try:
+    import resource
+except ImportError:  # Windows lacks POSIX resource module
+    resource = None  # type: ignore[assignment]
 import signal
 import subprocess
 import sys
@@ -44,11 +47,40 @@ from visionops.storage.catalog import DEFAULT_PROJECT_ID, AssetQueryFilter, Medi
 
 
 def _peak_rss_mb() -> float:
-    usage = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
-    # macOS reports ru_maxrss in bytes; Linux reports KiB
-    if sys.platform == "darwin":
-        return round(usage / (1024 * 1024), 2)
-    return round(usage / 1024.0, 2)
+    if resource is not None:
+        usage = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+        # macOS reports ru_maxrss in bytes; Linux reports KiB
+        if sys.platform == "darwin":
+            return round(usage / (1024 * 1024), 2)
+        return round(usage / 1024.0, 2)
+    # Windows fallback via GetProcessMemoryInfo (pure stdlib ctypes)
+    if sys.platform == "win32":
+        try:
+            import ctypes
+            import ctypes.wintypes as wt
+
+            class _PROCESS_MEMORY_COUNTERS(ctypes.Structure):
+                _fields_ = [
+                    ("cb", wt.DWORD),
+                    ("PageFaultCount", wt.DWORD),
+                    ("PeakWorkingSetSize", ctypes.c_size_t),
+                    ("WorkingSetSize", ctypes.c_size_t),
+                    ("QuotaPeakPagedPoolUsage", ctypes.c_size_t),
+                    ("QuotaPagedPoolUsage", ctypes.c_size_t),
+                    ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t),
+                    ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
+                    ("PagefileUsage", ctypes.c_size_t),
+                    ("PeakPagefileUsage", ctypes.c_size_t),
+                ]
+
+            counters = _PROCESS_MEMORY_COUNTERS()
+            counters.cb = ctypes.sizeof(counters)
+            handle = ctypes.windll.kernel32.GetCurrentProcess()
+            if ctypes.windll.psapi.GetProcessMemoryInfo(handle, ctypes.byref(counters), counters.cb):
+                return round(counters.PeakWorkingSetSize / (1024 * 1024), 2)
+        except Exception:  # noqa: BLE001
+            pass
+    return 0.0
 
 
 def _run_sigkill_lease_recovery_gate(tmp_path: Path) -> dict[str, Any]:
@@ -84,8 +116,11 @@ def _run_sigkill_lease_recovery_gate(tmp_path: Path) -> dict[str, Any]:
         line = proc.stdout.readline().strip()
         if line != f"CLAIMED:{job_id}":
             raise RuntimeError(f"Child worker failed to claim expected job {job_id}: got {line!r}")
-        # Simulate sudden host power loss / OOM SIGKILL mid-job
-        os.kill(proc.pid, signal.SIGKILL)
+        # Simulate sudden host power loss / OOM SIGKILL mid-job (TerminateProcess on Windows)
+        if hasattr(signal, "SIGKILL"):
+            os.kill(proc.pid, signal.SIGKILL)
+        else:
+            proc.kill()
         proc.wait(timeout=5)
     finally:
         if proc.poll() is None:
