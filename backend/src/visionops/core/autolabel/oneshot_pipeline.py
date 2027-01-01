@@ -455,7 +455,7 @@ def verify_candidates_with_vlm_judge(
             "format": "json",
             "messages": [{"role": "user", "content": prompt, "images": b64_images}],
         }
-        resp = httpx.post(url, json=payload, timeout=90.0)
+        resp = httpx.post(url, json=payload, timeout=90.0, follow_redirects=False)
         resp.raise_for_status()
         raw_text = str(resp.json().get("message", {}).get("content", ""))
     elif judge_provider == "openai_compat":
@@ -475,14 +475,16 @@ def verify_candidates_with_vlm_judge(
             "temperature": 0.0,
             "messages": [{"role": "user", "content": content_parts}],
         }
-        resp = httpx.post(url, json=payload, headers=headers, timeout=90.0)
+        resp = httpx.post(url, json=payload, headers=headers, timeout=90.0, follow_redirects=False)
         resp.raise_for_status()
         raw_text = str(resp.json()["choices"][0]["message"]["content"])
     elif judge_provider == "gemini":
         if not judge_api_key.strip():
             raise ValueError("judge_api_key is required for Gemini VLM Judge")
-        model_name = judge_model or "gemini-2.5-flash"
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={judge_api_key.strip()}"
+        model_name = (judge_model or "gemini-2.5-flash").strip()
+        if not re.fullmatch(r"[A-Za-z0-9._-]{1,128}", model_name):
+            raise ValueError(f"Invalid Gemini model identifier: {model_name!r}")
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent"
         parts: list[dict[str, Any]] = [{"text": prompt}]
         for b64 in b64_images:
             parts.append({"inline_data": {"mime_type": "image/jpeg", "data": b64}})
@@ -490,7 +492,8 @@ def verify_candidates_with_vlm_judge(
             "contents": [{"parts": parts}],
             "generationConfig": {"responseMimeType": "application/json", "temperature": 0.0},
         }
-        resp = httpx.post(url, json=payload, timeout=90.0)
+        headers = {"Content-Type": "application/json", "x-goog-api-key": judge_api_key.strip()}
+        resp = httpx.post(url, json=payload, headers=headers, timeout=90.0, follow_redirects=False)
         resp.raise_for_status()
         raw_text = str(resp.json()["candidates"][0]["content"]["parts"][0]["text"])
     else:

@@ -12,20 +12,31 @@ from visionops.core.video.naming import bound_assembled_filename, sanitize_filen
 
 
 def _ffmpeg_extract_single(video_path: Path, timestamp_seconds: float, dest: Path) -> None:
-    if not shutil.which("ffmpeg"):
-        raise RuntimeError("ffmpeg was not found on PATH. Ensure VisionOps Studio FFmpeg provisioning completed.")
-    is_webp = dest.suffix.lower() == ".webp"
-    tmp_target = dest.with_suffix(".tmp_frame.png") if is_webp else dest
+    import math
+
+    ffmpeg_bin = shutil.which("ffmpeg")
+    if not ffmpeg_bin:
+        raise RuntimeError("ffmpeg was not found on PATH. Ensure OcuCycle FFmpeg provisioning completed.")
+    if not math.isfinite(timestamp_seconds) or timestamp_seconds < 0.0 or timestamp_seconds > 86400.0 * 30:
+        raise ValueError(f"Invalid timestamp_seconds: {timestamp_seconds!r}")
+    resolved_video = video_path.resolve()
+    if not resolved_video.is_file():
+        raise FileNotFoundError(f"Video file not found: {resolved_video}")
+    resolved_dest = dest.resolve()
+    is_webp = resolved_dest.suffix.lower() == ".webp"
+    tmp_target = resolved_dest.with_suffix(".tmp_frame.png") if is_webp else resolved_dest
+    if str(resolved_video).startswith("-") or str(tmp_target).startswith("-"):
+        raise ValueError("Resolved media paths must not start with '-'")
     cmd = [
-        "ffmpeg",
+        ffmpeg_bin,
         "-y",
         "-v", "error",
-        "-ss", f"{timestamp_seconds:.4f}",
-        "-i", str(video_path),
+        "-ss", f"{float(timestamp_seconds):.4f}",
+        "-i", str(resolved_video),
         "-frames:v", "1",
         str(tmp_target),
     ]
-    proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    proc = subprocess.run(cmd, capture_output=True, text=True, check=False, shell=False)
     if proc.returncode != 0 or not tmp_target.exists():
         tmp_target.unlink(missing_ok=True)
         raise RuntimeError(f"Failed to extract frame at {timestamp_seconds}s: {proc.stderr.strip() or 'no frame output'}")
@@ -35,7 +46,7 @@ def _ffmpeg_extract_single(video_path: Path, timestamp_seconds: float, dest: Pat
         try:
             with Image.open(tmp_target) as im:
                 out_im = im.convert("RGB") if im.mode not in {"RGB", "RGBA", "L"} else im
-                out_im.save(dest, format="WEBP", quality=90, method=4)
+                out_im.save(resolved_dest, format="WEBP", quality=90, method=4)
         finally:
             tmp_target.unlink(missing_ok=True)
 

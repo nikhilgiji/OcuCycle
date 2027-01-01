@@ -72,17 +72,34 @@ def _eval_clause(record: dict[str, Any], clause: str) -> bool:
     raise ValueError(f"Unsupported operator: {op!r}")
 
 
+def _split_boolean_keyword(expr: str, keyword: str) -> list[str]:
+    """Linear-time O(n) splitter on whitespace-delimited boolean keywords (ReDoS-immune)."""
+    kw = keyword.upper()
+    tokens = expr.split()
+    groups: list[str] = []
+    buf: list[str] = []
+    for tok in tokens:
+        if tok.upper() == kw:
+            if buf:
+                groups.append(" ".join(buf))
+                buf = []
+        else:
+            buf.append(tok)
+    if buf:
+        groups.append(" ".join(buf))
+    return groups
+
+
 def filter_records_by_query(records: list[dict[str, Any]], query: str) -> list[dict[str, Any]]:
     """Filter a list of dataset/QC records using a safe SQL-like WHERE expression."""
     q = query.strip()
     if not q:
         return list(records)
+    if len(q) > 4096:
+        raise ValueError("Query string exceeds maximum length (4096 characters)")
 
-    or_groups = [g.strip() for g in re.split(r"\s+OR\s+", q, flags=re.IGNORECASE) if g.strip()]
-    parsed_groups = [
-        [c.strip() for c in re.split(r"\s+AND\s+", group, flags=re.IGNORECASE) if c.strip()]
-        for group in or_groups
-    ]
+    or_groups = _split_boolean_keyword(q, "OR")
+    parsed_groups = [_split_boolean_keyword(group, "AND") for group in or_groups]
 
     matched: list[dict[str, Any]] = []
     for rec in records:

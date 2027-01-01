@@ -465,7 +465,7 @@ def run_local_vlm_recaption_and_ocr(
 
         endpoint = validate_outbound_url(vlm_endpoint_url.strip().rstrip("/"), allow_private_lan=True)  # type: ignore[union-attr]
 
-        with httpx.Client(timeout=timeout_s) as client:
+        with httpx.Client(timeout=timeout_s, follow_redirects=False) as client:
             for abs_p, rel in image_items:
                 local_meta = _detect_text_overlay_and_describe_local(abs_p)
                 try:

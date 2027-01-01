@@ -82,10 +82,14 @@ def validate_outbound_url(url: str, *, allow_private_lan: bool = False) -> str:
     raw = (url or "").strip()
     if not raw:
         raise SSRFSecurityError("Outbound URL is empty.")
+    if any(ch in raw for ch in ("\r", "\n", "\x00", "\t")):
+        raise SSRFSecurityError("Outbound URL contains forbidden control characters.")
     parsed = urlparse(raw)
     scheme = (parsed.scheme or "").lower()
     if scheme not in {"http", "https"}:
         raise SSRFSecurityError(f"Blocked non-HTTP(S) URL scheme: {scheme!r}")
+    if parsed.username is not None or parsed.password is not None:
+        raise SSRFSecurityError("Outbound URL must not embed userinfo credentials.")
 
     host = (parsed.hostname or "").strip().lower().rstrip(".")
     if not host:
