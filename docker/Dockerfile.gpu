@@ -1,13 +1,13 @@
 # OcuCycle V4.1 — NVIDIA CUDA GPU + Built React UI + Built-In Docs Portal + Pure Apache-2.0 Scale Engine
 # Digest-pinned multi-stage build on Chainguard Wolfi (native glibc, zero Debian OS bloat).
-FROM node:22-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e AS ui-builder
+FROM node:26-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS ui-builder
 WORKDIR /ui
 COPY frontend/package*.json ./
 RUN npm ci
 COPY frontend ./
 RUN npm run build
 
-FROM cgr.dev/chainguard/wolfi-base@sha256:046a67617955321254c25dcffa15f1e0d237249e244286edebf0e3a4ea526a22 AS py-builder
+FROM cgr.dev/chainguard/wolfi-base@sha256:b21adfae7b9dbb0d111b082ad484b38ec007d86b3bdc5b67b2bdeafbeebb82d1 AS py-builder
 RUN apk add --no-cache python-3.12 py3.12-pip libstdc++ libgomp
 WORKDIR /build
 COPY pyproject.toml README.md LICENSE NOTICE uv.lock alembic.ini hatch_build.py ./
@@ -35,7 +35,7 @@ RUN python3.12 -m venv --without-pip /opt/ocucycle-venv && \
     blake3 \
     faiss-cpu
 
-FROM cgr.dev/chainguard/wolfi-base@sha256:046a67617955321254c25dcffa15f1e0d237249e244286edebf0e3a4ea526a22
+FROM cgr.dev/chainguard/wolfi-base@sha256:b21adfae7b9dbb0d111b082ad484b38ec007d86b3bdc5b67b2bdeafbeebb82d1
 
 LABEL org.opencontainers.image.title="OcuCycle" \
       org.opencontainers.image.version="4.1.0" \
