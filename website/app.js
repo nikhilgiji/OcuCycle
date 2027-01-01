@@ -1285,12 +1285,24 @@ pip install jupyterlab && jupyter lab notebooks/`,
         });
       });
 
-      // Populate right-hand sticky "On this page" TOC
+      // Populate right-hand sticky "On this page" TOC using safe DOM nodes (no innerHTML)
       const h2s = Array.from(docsArticle.querySelectorAll('h2[id]'));
       if (docsTocList) {
-        docsTocList.innerHTML = h2s.length
-          ? h2s.map((h) => `<a href="#${h.id}">${h.textContent}</a>`).join('')
-          : '<span style="font-size:0.8rem; color:var(--ink-muted);">Overview</span>';
+        docsTocList.textContent = '';
+        if (h2s.length) {
+          h2s.forEach((h) => {
+            const link = document.createElement('a');
+            link.setAttribute('href', `#${h.id}`);
+            link.textContent = h.textContent || '';
+            docsTocList.appendChild(link);
+          });
+        } else {
+          const emptySpan = document.createElement('span');
+          emptySpan.style.fontSize = '0.8rem';
+          emptySpan.style.color = 'var(--ink-muted)';
+          emptySpan.textContent = 'Overview';
+          docsTocList.appendChild(emptySpan);
+        }
       }
 
       // Prev / Next pager

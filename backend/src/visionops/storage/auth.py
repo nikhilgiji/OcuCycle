@@ -110,11 +110,16 @@ def validate_password_strength(password: str) -> None:
         )
 
 
+def _hash_secret_token(raw_token: str) -> str:
+    """Hash high-entropy API keys and bootstrap tokens using salted PBKDF2-HMAC-SHA256."""
+    salt = secrets.token_bytes(16)
+    dk = hashlib.pbkdf2_hmac("sha256", raw_token.encode("utf-8"), salt, PBKDF2_ITERATIONS)
+    return f"pbkdf2_sha256${PBKDF2_ITERATIONS}${_b64url_encode(salt)}${_b64url_encode(dk)}"
+
+
 def hash_password(password: str) -> str:
     validate_password_strength(password)
-    salt = secrets.token_bytes(16)
-    dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, PBKDF2_ITERATIONS)
-    return f"pbkdf2_sha256${PBKDF2_ITERATIONS}${_b64url_encode(salt)}${_b64url_encode(dk)}"
+    return _hash_secret_token(password)
 
 
 def verify_password(password: str, stored_hash: str) -> bool:
@@ -291,19 +296,20 @@ class TeamAuthStore:
 
             env_token = (self.settings.bootstrap_token or "").strip()
             if env_token:
-                token_hash = hashlib.sha256(env_token.encode("utf-8")).hexdigest()
-                if row is None:
-                    s.add(AuthBootstrapRow(id="singleton", initialized=False, bootstrap_token_hash=token_hash))
-                else:
-                    row.bootstrap_token_hash = token_hash
-                s.commit()
+                if row is None or not row.bootstrap_token_hash or not verify_password(env_token, row.bootstrap_token_hash):
+                    token_hash = _hash_secret_token(env_token)
+                    if row is None:
+                        s.add(AuthBootstrapRow(id="singleton", initialized=False, bootstrap_token_hash=token_hash))
+                    else:
+                        row.bootstrap_token_hash = token_hash
+                    s.commit()
                 return
 
             if row is not None and row.bootstrap_token_hash:
                 return
 
             raw_token = f"ocu_boot_{secrets.token_urlsafe(24)}"
-            token_hash = hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+            token_hash = _hash_secret_token(raw_token)
             if row is None:
                 s.add(AuthBootstrapRow(id="singleton", initialized=False, bootstrap_token_hash=token_hash))
             else:
@@ -345,7 +351,7 @@ class TeamAuthStore:
         # Validate password strength before touching DB state
         pw_hash = hash_password(password)
 
-        provided_hash: str | None = None
+        provided_tok: str | None = None
         if require_token:
             tok = (bootstrap_token or "").strip()
             if not tok:
@@ -353,7 +359,7 @@ class TeamAuthStore:
                     "Out-of-band bootstrap token is required. Supply OCUCYCLE_BOOTSTRAP_TOKEN, "
                     "read var/state/.bootstrap_token on the server host, or run `ocucycle auth bootstrap` locally."
                 )
-            provided_hash = hashlib.sha256(tok.encode("utf-8")).hexdigest()
+            provided_tok = tok
 
         now = _utcnow()
         uid = uuid.uuid4().hex[:16]
@@ -370,9 +376,9 @@ class TeamAuthStore:
                     "Workspace already initialized. Sign in with an existing admin account."
                 )
 
+            expected_hash = boot_row.bootstrap_token_hash or ""
             if require_token:
-                expected_hash = boot_row.bootstrap_token_hash or ""
-                if not expected_hash or not provided_hash or not hmac.compare_digest(provided_hash, expected_hash):
+                if not expected_hash or not provided_tok or not verify_password(provided_tok, expected_hash):
                     raise BootstrapTokenError("Invalid bootstrap token.")
 
             # Atomic single-initializer CAS update: only one concurrent caller can flip initialized 0 -> 1
@@ -386,8 +392,8 @@ class TeamAuthStore:
                     initialized_by=mail,
                 )
             )
-            if require_token and provided_hash is not None:
-                stmt = stmt.where(AuthBootstrapRow.bootstrap_token_hash == provided_hash)
+            if require_token and expected_hash:
+                stmt = stmt.where(AuthBootstrapRow.bootstrap_token_hash == expected_hash)
 
             res = s.execute(stmt)
             if (res.rowcount or 0) != 1:
@@ -637,7 +643,7 @@ class TeamAuthStore:
         clean_name = name.strip() or "CLI / SDK Key"
         clean_scope = scopes if scopes in {"all", "read"} else "all"
         raw_secret = f"ocu_live_{secrets.token_urlsafe(24)}"
-        key_hash = hashlib.sha256(raw_secret.encode("utf-8")).hexdigest()
+        key_hash = _hash_secret_token(raw_secret)
         key_prefix = raw_secret[:14]
         kid = uuid.uuid4().hex[:16]
         with Session(self.engine) as s:
@@ -659,9 +665,12 @@ class TeamAuthStore:
     def resolve_api_key(self, raw_key: str) -> tuple[dict[str, Any], str] | None:
         if not raw_key.startswith("ocu_live_"):
             return None
-        kh = hashlib.sha256(raw_key.encode("utf-8")).hexdigest()
+        prefix = raw_key[:14]
         with Session(self.engine) as s:
-            key_row = s.scalar(select(ApiKeyRow).where(ApiKeyRow.key_hash == kh, ApiKeyRow.revoked_at.is_(None)))
+            candidates = s.scalars(
+                select(ApiKeyRow).where(ApiKeyRow.key_prefix == prefix, ApiKeyRow.revoked_at.is_(None))
+            ).all()
+            key_row = next((r for r in candidates if verify_password(raw_key, r.key_hash)), None)
             if key_row is None:
                 return None
             user_row = s.get(UserRow, key_row.user_id)

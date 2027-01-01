@@ -63,7 +63,14 @@ class SafeRootManager:
             raise PathSafetyError("Parent directory traversal ('..') is not allowed")
 
         root_real = root.path.resolve()
-        candidate = (root_real / cleaned).resolve()
+        root_str = os.path.normpath(str(root_real))
+        joined = os.path.normpath(os.path.join(root_str, cleaned)) if cleaned else root_str
+        if joined != root_str and not joined.startswith(root_str + os.sep):
+            raise PathSafetyError("Resolved path escapes approved root")
+        candidate = Path(joined).resolve()
+        cand_str = os.path.normpath(str(candidate))
+        if cand_str != root_str and not cand_str.startswith(root_str + os.sep):
+            raise PathSafetyError("Resolved path escapes approved root")
         try:
             candidate.relative_to(root_real)
         except ValueError as exc:

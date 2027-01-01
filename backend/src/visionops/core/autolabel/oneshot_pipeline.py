@@ -340,15 +340,12 @@ def _pil_to_b64_jpeg(img: Image.Image, max_side: int = 896) -> str:
 
 
 def _extract_json_object(text: str) -> dict[str, Any]:
-    """Safely parse strict JSON from a VLM response (even if wrapped in markdown fences)."""
+    """Safely parse strict JSON from a VLM response in linear O(n) time (no backtracking regex)."""
     cleaned = text.strip()
-    fence_match = re.search(r"```(?:json)?\s*(\{.*?\})\s*```", cleaned, flags=re.DOTALL)
-    if fence_match:
-        cleaned = fence_match.group(1)
-    else:
-        brace_match = re.search(r"\{.*\}", cleaned, flags=re.DOTALL)
-        if brace_match:
-            cleaned = brace_match.group(0)
+    start = cleaned.find("{")
+    end = cleaned.rfind("}")
+    if start != -1 and end != -1 and end > start:
+        cleaned = cleaned[start : end + 1]
     parsed = json.loads(cleaned)
     if not isinstance(parsed, dict):
         raise ValueError("VLM Judge response was not a JSON object")
