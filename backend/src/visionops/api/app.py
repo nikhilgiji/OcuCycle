@@ -2773,11 +2773,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
         probe_url = endpoint.replace("/v1", "") + "/api/tags" if provider == "ollama" else f"{endpoint}/models"
         try:
-            validate_outbound_url(probe_url, allow_private_lan=True)
+            safe_probe_url = validate_outbound_url(probe_url, allow_private_lan=True)
         except SSRFSecurityError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         try:
-            r = _httpx.get(probe_url, timeout=3.0, follow_redirects=False)
+            r = _httpx.get(safe_probe_url, timeout=3.0, follow_redirects=False)
             if r.status_code == 200:
                 data = r.json()
                 local_models = [m.get("name") for m in data.get("models", [])] if "models" in data else [m.get("id") for m in data.get("data", [])]

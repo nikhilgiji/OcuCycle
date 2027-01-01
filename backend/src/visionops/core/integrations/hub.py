@@ -19,19 +19,19 @@ def push_to_label_studio(
     transport: httpx.BaseTransport | None = None,
 ) -> dict[str, Any]:
     """Push Label Studio tasks (including polygon/box predictions) to a Label Studio project."""
-    clean_url = base_url.rstrip("/")
-    if not clean_url:
-        raise ValueError("Label Studio base_url is required")
-    validate_outbound_url(clean_url, allow_private_lan=True)
+    clean_url = validate_outbound_url(base_url.rstrip("/"), allow_private_lan=True).rstrip("/")
+    pid = int(project_id)
+    if pid < 0:
+        raise ValueError("Label Studio project_id must be a non-negative integer")
     if not tasks:
         raise ValueError("No tasks provided to push to Label Studio")
 
-    endpoint = f"{clean_url}/api/projects/{project_id}/import"
+    endpoint = f"{clean_url}/api/projects/{pid}/import"
     headers = {"Content-Type": "application/json"}
     if api_token.strip():
         headers["Authorization"] = f"Token {api_token.strip()}"
 
-    with httpx.Client(timeout=30.0, transport=transport) as client:
+    with httpx.Client(timeout=30.0, transport=transport, follow_redirects=False) as client:
         resp = client.post(endpoint, headers=headers, json=tasks)
         if resp.status_code >= 400:
             raise RuntimeError(f"Label Studio import failed ({resp.status_code}): {resp.text[:300]}")
@@ -52,13 +52,10 @@ def push_run_to_mlflow(
     transport: httpx.BaseTransport | None = None,
 ) -> dict[str, Any]:
     """Push a tracked VisionOps inference run to an MLflow Tracking Server via MLflow REST API 2.0."""
-    base = tracking_uri.rstrip("/")
-    if not base:
-        raise ValueError("MLflow tracking_uri is required")
-    validate_outbound_url(base, allow_private_lan=True)
-    exp_name = experiment_name.strip() or "VisionOps-Studio"
+    base = validate_outbound_url(tracking_uri.rstrip("/"), allow_private_lan=True).rstrip("/")
+    exp_name = experiment_name.strip() or "OcuCycle-Studio"
 
-    with httpx.Client(timeout=30.0, transport=transport) as client:
+    with httpx.Client(timeout=30.0, transport=transport, follow_redirects=False) as client:
         # 1. Get or create experiment
         exp_resp = client.get(f"{base}/api/2.0/mlflow/experiments/get-by-name", params={"experiment_name": exp_name})
         if exp_resp.status_code == 200 and exp_resp.json().get("experiment"):
