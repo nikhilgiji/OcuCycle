@@ -2,8 +2,10 @@
 ### Pure Apache-2.0 End-to-End Computer Vision Data, Post-Training & Spatial Studio
 
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
-[![Product Docs](https://img.shields.io/badge/Product_Docs-Interactive_Portal_(34_Guides)-6366f1.svg)](website/docs.html)
-[![API & SDK Ref](https://img.shields.io/badge/SDK_%26_API_Ref-ReadTheDocs-indigo.svg)](https://ocucycle.readthedocs.io/en/latest/)
+[![Live Website](https://img.shields.io/badge/Website-OcuCycle_Live-0f172a.svg)](https://nikhilgiji.github.io/OcuCycle/)
+[![Product Docs](https://img.shields.io/badge/Product_Docs-Interactive_Portal_(34_Guides)-6366f1.svg)](https://nikhilgiji.github.io/OcuCycle/docs.html)
+[![API & SDK Ref](https://img.shields.io/badge/SDK_%26_API_Ref-Technical_Docs-indigo.svg)](https://nikhilgiji.github.io/OcuCycle/reference/)
+[![Examples](https://img.shields.io/badge/Examples-10_Scripts_%2B_6_Notebooks-8b5cf6.svg)](https://nikhilgiji.github.io/OcuCycle/resources.html)
 [![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-3776AB.svg)](https://www.python.org/)
 [![Docker](https://img.shields.io/badge/Deploy-GHCR_Docker_%7C_Source-2496ED.svg)](docker/docker-compose.yml)
 [![Release](https://img.shields.io/badge/version-v4.1.0-emerald.svg)](CHANGELOG.md)
@@ -14,6 +16,15 @@
 **OcuCycle** is a pure **Apache-2.0**, self-hosted, inference-only **End-to-End Computer Vision Studio** for solo vision engineers and multi-engineer AI teams. It closes the complete computer vision data loop — from raw video ingestion, 1M+ SQLite WAL + embedded DuckDB cataloging, Git-style dataset versioning (**VisionVCS**), 8-format interop & multimodal Lance, WebGL 1M embeddings, and foundation auto-labeling to Maker-Checker team review queues, WebGL2 3D LiDAR inspection, live video telemetry, multi-task evaluation, Safe Deterministic RSI, edge conversion, and multimodal **SFT / RLHF / GRPO** post-training.
 
 > **Scope Boundary:** OcuCycle is strictly **data-centric and inference-only** with **zero AGPL-3.0 dependencies**. It prepares, versions, curates, auto-labels, evaluates, and exports pristine training datasets — then hands off cleanly to your external training framework (PyTorch, RF-DETR, Hugging Face, TRL, Qwen-VL, LLaMA-Factory).
+
+### Start Here — Documentation, Examples & Workflow Selector
+
+| What Are You Looking For? | Where to Go |
+|---|---|
+| **"Which OcuCycle tool should I use for my CV task?"** | [**Resources & Modality Selector ↗**](https://nikhilgiji.github.io/OcuCycle/resources.html) — Interactive workflow picker, 16 engineering deep-dives, **10 Python examples**, and **6 Jupyter notebooks** |
+| **Visual Feature Guides & Worked Walkthroughs (34 Guides)** | [**Interactive Product Docs Portal ↗**](https://nikhilgiji.github.io/OcuCycle/docs.html) — Explains *what* each studio does, *how* the backend works, and step-by-step usage (`⌘K` search) |
+| **Python SDK, 271 REST Endpoints, CLI & Ops Specs** | [**Technical Developer Reference ↗**](https://nikhilgiji.github.io/OcuCycle/reference/) — Material-for-MkDocs spec (`docs/`), plus live Swagger at `http://127.0.0.1:8080/docs` |
+| **Runnable End-to-End Code & Notebooks** | [**`examples/01..10`**](examples/README.md) (every Studio feature & all 9 integrations) · [**`notebooks/01..06`**](notebooks/) (6 verified modality cookbooks) |
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/ocucycle-overview-dark.png">
@@ -36,21 +47,23 @@
 
 ## Official Deployment Options (`V4.1.0`)
 
-OcuCycle V4.1 ships via **three clean, reliable paths** — zero monolithic `.exe` or `.dmg` installers:
+OcuCycle V4.1 ships via **two immediately runnable deployment paths** (Docker + Build from Source) — zero monolithic `.exe` or `.dmg` installers *(PyPI wheel packaging is CI-verified and ready for future PyPI launch)*:
 
 | Your Use Case | Recommended Option | Folder Browsing & GPU Behavior |
 |---|---|---|
-| **Solo Laptop / Mac (Apple Silicon MPS) / Full Local Folder Access** | **PyPI (`pip install ocucycle`)** or **Build from Source** | Opens real native **macOS Finder / Windows Explorer** on any local folder + unlocks **Apple Silicon Metal/MPS** or local CUDA GPU |
-| **Solo Zero-Setup Docker Workstation (No Login, No Postgres)** | **`docker/compose.solo.yml`** (`0 HIGH/CRITICAL CVE` Chainguard Wolfi) | Strictly `127.0.0.1:8080`, zero `.env` needed — automatically mounts **Downloads, Documents & Desktop** zero-copy into the Browse picker (macOS, Windows & Linux; never `~/.ssh`/`~/.aws`/`Keychains`) + optional `OCUCYCLE_EXTRA_HOST` drive + browser **Upload Folder** fallback |
-| **Company / Lab Multi-Engineer Team Server** | **`docker/docker-compose.yml` (`--profile team-cpu` / `team-gpu`)** | Shared PostgreSQL 16 + Built-In Accounts/RBAC or Enterprise SSO + 1-click Private/Shared projects; teammates open the server URL in their browser and work over mounted **NAS / NFS / S3** storage |
+| **Solo Laptop / Mac (Apple Silicon MPS) / Full Local Folder Access** | **Option 2: Build from Source (`pip install -e ".[ai,scale]"`)** | Opens real native **macOS Finder / Windows Explorer** on any local folder + unlocks **Apple Silicon Metal/MPS** or local CUDA GPU |
+| **Solo Zero-Setup Docker Workstation (No Login, No Postgres)** | **Option 1A: `docker/compose.solo.yml`** (`0 HIGH/CRITICAL CVE` Chainguard Wolfi) | Strictly `127.0.0.1:8080`, zero `.env` needed — automatically mounts **Downloads, Documents & Desktop** zero-copy into the Browse picker (macOS, Windows & Linux; never `~/.ssh`/`~/.aws`/`Keychains`) + optional `OCUCYCLE_EXTRA_HOST` / `OCUCYCLE_NFS_HOST` drives + browser **Upload Folder** fallback |
+| **Company / Lab Multi-Engineer Team Server** | **Option 1B: `docker/docker-compose.yml` (`--profile team-cpu` / `team-gpu`)** | Shared PostgreSQL 16 + Built-In Accounts/RBAC or Enterprise SSO + 1-click Private/Shared projects; teammates open the server URL in their browser and work over mounted **NAS / NFS / S3** storage |
 
-1. **PyPI (`pip install ocucycle`) + 60-Second Instant Demo** *(Fastest local start)* — Includes the bundled React UI, Built-In Docs Portal, embedded DuckDB/PyArrow engine, `ocucycle demo`, 4 dataset migrators, and `OcuCycleDataset` Jupyter/PyTorch SDK.
-2. **Docker & Docker Compose** *(Recommended for Teams, NAS/NFS & NVIDIA CUDA GPUs)* — **0 HIGH/CRITICAL CVE Chainguard Wolfi** multi-arch CPU (`amd64`/`arm64`), NVIDIA CUDA GPU, or **Self-Hosted Team Server** (PostgreSQL 16 + Built-In Accounts + 1-Click Private/Shared Project Visibility + RBAC + Cosign signatures on GHCR & Docker Hub).
-3. **Build & Run from Source** *(Recommended for macOS Apple Silicon MPS, Native Finder Browsing & Contributors)* — Native Python 3.12 + React/Vite local workstation.
+1. **Docker & Docker Compose** *(Fastest Zero-Setup Start for Solo CPU/GPU, Teams, NAS/NFS & NVIDIA CUDA GPUs)* — **0 HIGH/CRITICAL CVE Chainguard Wolfi** multi-arch CPU (`amd64`/`arm64`), NVIDIA CUDA GPU, or **Self-Hosted Team Server** (PostgreSQL 16 + Built-In Accounts + 1-Click Private/Shared Project Visibility + RBAC + Cosign signatures on GHCR).
+2. **Build & Run from Source + 60-Second Instant Demo** *(Recommended for macOS Apple Silicon MPS, Native Finder Browsing & Contributors)* — Native Python 3.12 + React/Vite local workstation including `ocucycle demo`, `ocucycle doctor --verify-gpu`, 4 dataset migrators, and `OcuCycleDataset`.
 
-### Instant 60-Second Quickstart (PyPI)
+### Instant 60-Second Quickstart (Source + Built-In Demo)
 ```bash
-pip install ocucycle                    # Or: pip install "ocucycle[ai,scale]"
+git clone https://github.com/nikhilgiji/OcuCycle.git && cd OcuCycle
+python3 -m venv .venv && source .venv/bin/activate
+pip install -e ".[ai,scale]"            # Or `pip install -e .` for lightweight core (zero PyTorch)
+npm --prefix frontend ci && npm --prefix frontend run build
 
 # Generate a self-contained demo (Catalog, 2 VisionVCS branches, Model A vs. B evals)
 ocucycle demo
@@ -68,7 +81,7 @@ OCUCYCLE_OPEN_IN_BROWSER=1 python -m visionops.desktop
 
 ### A. Solo Local Workstation (`docker/compose.solo.yml` — Zero `.env` / Zero Postgres Required)
 
-> **Cross-OS Local Folder Browsing (macOS, Windows & Linux):** `docker/compose.solo.yml` automatically mounts your **Downloads**, **Documents**, and **Desktop** folders (via `${HOME:-${USERPROFILE}}` — working out of the box on macOS, Linux, and Windows PowerShell/CMD/WSL2) into the **My Computer** tabs of OcuCycle's Browse modal with zero file copying — while **never** mounting `~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.kube`, or `~/Library/Keychains`. Need another drive (e.g. `/Volumes/MySSD` or `D:\Datasets`)? Pass `OCUCYCLE_EXTRA_HOST`. Even with bare `docker run` (no mounts), click **Upload Folder** inside the Browse modal to stream any folder via your OS picker. For Apple Silicon Metal/MPS GPU acceleration, use **PyPI (`pip install ocucycle`)** or **Option 2 (Build from Source)**.
+> **Cross-OS Local Folder Browsing (macOS, Windows & Linux):** `docker/compose.solo.yml` automatically mounts your **Downloads**, **Documents**, and **Desktop** folders (via `${HOME:-${USERPROFILE}}` — working out of the box on macOS, Linux, and Windows PowerShell/CMD/WSL2) into the **My Computer** tabs of OcuCycle's Browse modal with zero file copying — while **never** mounting `~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.kube`, or `~/Library/Keychains`. Need another drive (e.g. `/Volumes/MySSD` or `D:\Datasets`) or a mounted NAS/NFS share? Pass `OCUCYCLE_EXTRA_HOST` or `OCUCYCLE_NFS_HOST`. Even with bare `docker run` (no mounts), click **Upload Folder** inside the Browse modal to stream any folder via your OS picker. For Apple Silicon Metal/MPS GPU acceleration, use **Option 2 (Build from Source)**.
 
 #### CPU Solo Workstation (macOS, Linux, Windows PowerShell / CMD / WSL2)
 ```bash
@@ -318,9 +331,9 @@ ocucycle security verify-audit
 
 OcuCycle ships **two purpose-built documentation portals** so both hands-on visual learners and API/SDK integrators get exactly what they need:
 
-1. **Interactive Product, Architecture & Examples Guide ([website/docs.html](website/docs.html) · `/docs-portal/docs.html`) & Engineering Resources ([website/resources.html](website/resources.html)):**
-   - **34 deeply explained guides** with `⌘K` instant search + interactive modality workflow selector, 16 speed-engineering deep-dives, **10 runnable Python examples** ([`examples/`](examples/)), **6 runnable Jupyter Cookbooks** ([`notebooks/`](notebooks/)), and verified Apple M5 Pro benchmarks.
-2. **Technical Developer Reference ([Read the Docs](https://ocucycle.readthedocs.io/en/latest/) · `docs/`):**
+1. **Interactive Product, Architecture & Examples Guide ([Live Product Docs Portal](https://nikhilgiji.github.io/OcuCycle/docs.html) · `/docs-portal/docs.html`) & Engineering Resources ([Live Resources & Workflow Selector](https://nikhilgiji.github.io/OcuCycle/resources.html)):**
+   - **34 deeply explained guides** with `⌘K` instant search + interactive modality workflow selector, 16 speed-engineering deep-dives, **10 runnable Python examples** ([`examples/`](examples/README.md)), **6 runnable Jupyter Cookbooks** ([`notebooks/`](notebooks/)), and verified Apple M5 Pro benchmarks.
+2. **Technical Developer Reference ([Live MkDocs Reference](https://nikhilgiji.github.io/OcuCycle/reference/) · `docs/`):**
    - Rigorous developer specifications for the **Python SDK** ([`docs/sdk.md`](docs/sdk.md): `OcuCycle`, `AsyncOcuCycle`, `OcuCycleDataset`, `OcuCycleView`, `@ocucycle_operator`), all **271 REST API operations & 45+ CLI commands** ([`docs/api-and-cli.md`](docs/api-and-cli.md)), the **12 Production CV Blueprint Engines** ([`docs/production-blueprint.md`](docs/production-blueprint.md)), **Security, RBAC & Operations** ([`docs/security-and-ops.md`](docs/security-and-ops.md)), and live **OpenAPI / Swagger** at `/docs`.
 
 - **Medium Architecture Deep Dive:** [Inside OcuCycle: Building a Self-Hosted, MCP-Native Computer Vision Workspace with Safe Recursive Self-Improvement](https://medium.com/@nikhilfrancisgiji/inside-ocucycle-building-a-self-hosted-mcp-native-computer-vision-workspace-with-safe-c1abae9925bb)

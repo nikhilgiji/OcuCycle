@@ -2,44 +2,40 @@
 
 **OcuCycle** is a pure **Apache-2.0**, self-hosted, inference-only computer vision data engineering, dataset versioning, post-training, and spatial studio built on FastAPI, SQLite WAL / PostgreSQL 16, embedded DuckDB, PyArrow, and React/TypeScript.
 
-!!! info "Two Complementary Documentation Portals"
-    - **This Portal (Read the Docs — Technical Developer Reference):** Authoritative specification for the **Python SDK** (`OcuCycle`, `AsyncOcuCycle`, `OcuCycleDataset`, `OcuCycleView`, `@ocucycle_operator`), **271 REST API operations**, **45+ `ocucycle` / `vision` CLI commands**, the **12 Production CV Blueprint Inference-Only Engines**, **6 End-to-End Jupyter Cookbooks**, **Security & RBAC architecture**, **Alembic migrations**, and **verified hardware benchmarks**.
-    - **Interactive Product & Architecture Guide ([Website Docs Portal](https://nikhilgiji.github.io/OcuCycle/docs.html) · `/docs-portal/docs.html`):** Deep visual walkthroughs of every Studio feature explaining *what it is*, *how the backend works under the hood*, *step-by-step UI/CLI instructions*, and *complete worked real-world examples* across 34 interactive guides with `⌘K` search.
+!!! info "Two Complementary Documentation Portals + Examples Hub"
+    - **This Portal (Technical Developer Reference — MkDocs):** Authoritative specification for the **Python SDK** (`OcuCycle`, `AsyncOcuCycle`, `OcuCycleDataset`, `OcuCycleView`, `@ocucycle_operator`), **271 REST API operations**, **45+ `ocucycle` / `vision` CLI commands**, the **12 Production CV Blueprint Inference-Only Engines**, **GPU & Drive Mounting**, **Security & RBAC architecture**, **Alembic migrations**, and **verified hardware benchmarks**.
+    - **Interactive Product & Architecture Guide ([Product Docs Portal](https://nikhilgiji.github.io/OcuCycle/docs.html) · `/docs-portal/docs.html`):** Deep visual walkthroughs of every Studio feature explaining *what it is*, *how the backend works under the hood*, *step-by-step UI/CLI instructions*, and *complete worked real-world examples* across 34 interactive guides with `⌘K` search.
+    - **Examples, Cookbooks & Workflow Selector ([Resources Hub](https://nikhilgiji.github.io/OcuCycle/resources.html)):** Interactive *"Which OcuCycle tool should I use?"* modality picker, 16 engineering deep-dives, **10 runnable Python examples (`examples/01..10`)**, and **6 verified Jupyter Cookbooks (`notebooks/01..06`)**.
 
 ---
 
 ## Quick Install (`v4.1.0`)
 
-### 1. Instant PyPI Package + 60-Second Interactive Demo
+### 1. Zero-Setup Docker & Docker Compose (Hardened Multi-Arch CPU, NVIDIA CUDA 12.4 GPU, or Team Server)
 ```bash
-pip install ocucycle                     # Core Studio + DuckDB + PyArrow + FastAPI + Bundled React UI
-# Optional extras:
-#   pip install "ocucycle[ai,scale]"     # + PyTorch, Transformers, ONNX Runtime, Polars, FAISS, Ray
-#   pip install "ocucycle[gpu,scale]"    # + ONNX Runtime GPU (Linux NVIDIA CUDA)
+# Zero-config Solo Workstation (auto-mounts Downloads/Documents/Desktop across macOS, Windows & Linux)
+git clone https://github.com/nikhilgiji/OcuCycle.git && cd OcuCycle
+docker compose -f docker/compose.solo.yml up --build
+
+# Or pull signed multi-arch CPU image from GHCR (once v4.1.0 release is published)
+docker pull ghcr.io/nikhilgiji/ocucycle:v4.1.0-cpu
+
+# Or Multi-Engineer Team Server (PostgreSQL 16 + Built-In Accounts + Project RBAC)
+docker compose -f docker/docker-compose.yml --profile team-gpu up --build
+```
+
+### 2. Build & Run from Source + 60-Second Instant Demo (macOS Apple Silicon MPS, Linux, WSL2)
+```bash
+git clone https://github.com/nikhilgiji/OcuCycle.git && cd OcuCycle
+python3 -m venv .venv && source .venv/bin/activate
+pip install -e ".[ai,scale]"             # Or `pip install -e .` for core; `.[gpu,scale]` for Linux CUDA
+npm --prefix frontend ci && npm --prefix frontend run build
 
 # Generate a self-contained 60-second sandbox (Catalog, 2 VisionVCS branches, Model A vs. B evals)
 ocucycle demo
 
-# Launch OcuCycle Studio UI + Built-In Docs Portal on http://127.0.0.1:8080
-OCUCYCLE_OPEN_IN_BROWSER=1 python -m visionops.desktop
-```
-
-### 2. Docker & Docker Compose (Hardened Multi-Arch CPU, NVIDIA CUDA 12.4 GPU, or Team Server)
-```bash
-# Pull signed multi-arch CPU image from GHCR or Docker Hub
-docker pull ghcr.io/nikhilgiji/ocucycle:v4.1.0-cpu
-
-# Or run with Docker Compose profiles (cpu, gpu, team-cpu, team-gpu)
-docker compose -f docker/docker-compose.yml --profile gpu up --build
-docker compose -f docker/docker-compose.yml --profile team-gpu up --build
-```
-
-### 3. Build & Run from Source (macOS Apple Silicon MPS, Linux, WSL2)
-```bash
-git clone https://github.com/nikhilgiji/OcuCycle.git && cd OcuCycle
-python3 -m venv .venv && source .venv/bin/activate
-pip install -e ".[ai,scale]"
-npm --prefix frontend ci && npm --prefix frontend run build
+# Verify GPU acceleration & launch OcuCycle Studio UI + Built-In Docs Portal on http://127.0.0.1:8080
+ocucycle doctor --verify-gpu
 OCUCYCLE_OPEN_IN_BROWSER=1 python -m visionops.desktop
 ```
 

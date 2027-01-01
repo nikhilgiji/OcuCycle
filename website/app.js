@@ -1101,17 +1101,18 @@ docker compose -f docker/docker-compose.yml --profile team-gpu up --build
 docker compose -f docker/docker-compose.yml --profile team-cpu up --build`,
       },
       source: {
-        title: 'PyPI Quickstart or Build from Source · macOS Apple Silicon (MPS), Linux & WSL2',
-        code: `# Option A — Instant PyPI install + 60-Second Interactive Demo (zero external datasets needed)
-pip install ocucycle
-ocucycle demo
-OCUCYCLE_OPEN_IN_BROWSER=1 python -m visionops.desktop
-
-# Option B — Full Build from Source with AI & Scale extras
+        title: 'Build from Source + 60-Second Instant Demo · macOS Apple Silicon (MPS), Linux & WSL2',
+        code: `# 1. Clone & install with AI + Scale extras (or \`pip install -e .\` for lightweight core)
 git clone https://github.com/nikhilgiji/OcuCycle.git && cd OcuCycle
 python3 -m venv .venv && source .venv/bin/activate
-pip install -e ".[ai,scale]"
+pip install -e ".[ai,scale]"            # Use ".[gpu,scale]" on Linux with NVIDIA CUDA
 npm --prefix frontend ci && npm --prefix frontend run build
+
+# 2. Optional: seed the 60-second sandbox (Catalog, 2 VisionVCS branches, Model A vs. B)
+ocucycle demo
+
+# 3. Verify GPU (CUDA / Apple Metal MPS) & launch OcuCycle Studio + Docs Portal
+ocucycle doctor --verify-gpu
 OCUCYCLE_OPEN_IN_BROWSER=1 python -m visionops.desktop`,
       },
       models: {

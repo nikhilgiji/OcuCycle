@@ -10,11 +10,11 @@ This guide explains how to configure and verify **GPU acceleration (NVIDIA CUDA 
 |---|---|---|---|
 | **Solo Docker** (`docker/compose.solo.yml`) | **NVIDIA CUDA** (Linux & Windows WSL2) | `docker compose -f docker/compose.solo.yml --profile gpu up --build -d` | `docker exec ocucycle-solo-gpu ocucycle doctor --verify-gpu` |
 | **Team Docker** (`docker/docker-compose.yml`) | **NVIDIA CUDA** (Linux GPU Server) | `docker compose -f docker/docker-compose.yml --profile team-gpu up --build -d` | `docker exec ocucycle-team-gpu ocucycle doctor --verify-gpu` |
-| **Solo Native** (PyPI / Source) | **Apple Silicon MPS** (M1–M5), **NVIDIA CUDA** (Linux & Windows) | **macOS:** `pip install "ocucycle[ai,scale]"`<br>**Linux:** `pip install "ocucycle[gpu,scale]"`<br>**Windows:** install CUDA PyTorch wheel first (below) | `ocucycle doctor --verify-gpu` |
-| **Team Native** (Linux GPU Server, Non-Docker) | **NVIDIA CUDA** (Single or Multi-GPU) | `pip install "ocucycle[gpu,scale,team]"` + PostgreSQL 16 + `OCUCYCLE_SERVER_MODE=team` | `ocucycle doctor --verify-gpu --require-gpu` |
+| **Solo Native** (Source Install) | **Apple Silicon MPS** (M1–M5), **NVIDIA CUDA** (Linux & Windows) | **macOS:** `pip install -e ".[ai,scale]"`<br>**Linux:** `pip install -e ".[gpu,scale]"`<br>**Windows:** install CUDA PyTorch wheel first (below) | `ocucycle doctor --verify-gpu` |
+| **Team Native** (Linux GPU Server, Non-Docker) | **NVIDIA CUDA** (Single or Multi-GPU) | `pip install -e ".[gpu,scale,team]"` + PostgreSQL 16 + `OCUCYCLE_SERVER_MODE=team` | `ocucycle doctor --verify-gpu --require-gpu` |
 
 !!! warning "macOS Apple Silicon + Docker Note"
-    Docker on macOS (Docker Desktop / Colima / OrbStack) runs inside a Linux ARM64 VM and **cannot pass Apple Metal/MPS GPUs into containers** (macOS virtualization limitation). For Apple Silicon GPU acceleration, install OcuCycle **natively** via `pip install "ocucycle[ai,scale]"` or from source.
+    Docker on macOS (Docker Desktop / Colima / OrbStack) runs inside a Linux ARM64 VM and **cannot pass Apple Metal/MPS GPUs into containers** (macOS virtualization limitation). For Apple Silicon GPU acceleration, install OcuCycle **natively from source** (`pip install -e ".[ai,scale]"`).
 
 ### A. Solo Docker with NVIDIA GPU (Linux & Windows WSL2)
 1. **Linux prerequisites:** Install the NVIDIA host driver and [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html), then restart Docker (`sudo systemctl restart docker`).
@@ -38,20 +38,21 @@ This guide explains how to configure and verify **GPU acceleration (NVIDIA CUDA 
    ```
 
 ### C. Native (Non-Docker) GPU Setup — Solo & Team
+First clone the repository (`git clone https://github.com/nikhilgiji/OcuCycle.git && cd OcuCycle`) and activate a Python 3.12 virtualenv:
 - **macOS Apple Silicon (M1–M5 Metal/MPS):**
   ```bash
-  pip install "ocucycle[ai,scale]"
+  pip install -e ".[ai,scale]"
   ocucycle doctor --verify-gpu
   ```
 - **Linux NVIDIA CUDA:**
   ```bash
-  pip install "ocucycle[gpu,scale]"          # add ,team for PostgreSQL team server
+  pip install -e ".[gpu,scale]"          # add ,team for PostgreSQL team server
   ocucycle doctor --verify-gpu --require-gpu
   ```
 - **Windows NVIDIA CUDA** *(important: default PyPI installs CPU-only `torch` on Windows!)*:
   ```powershell
   pip install torch torchvision --index-url https://download.pytorch.org/whl/cu124
-  pip install "ocucycle[gpu,scale]"
+  pip install -e ".[gpu,scale]"
   ocucycle doctor --verify-gpu --require-gpu
   ```
 
