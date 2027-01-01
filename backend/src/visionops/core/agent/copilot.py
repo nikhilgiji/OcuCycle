@@ -318,7 +318,7 @@ class CopilotPlanner:
             )
 
         if any(k in text for k in ("snapshot", "versioned dataset")):
-            ds_match = re.search(r"snapshot\s+(?:for|called|named)?\s*([a-zA-Z0-9_\-]+)", prompt, flags=re.IGNORECASE)
+            ds_match = re.search(r"snapshot\s+(?:(?:for|called|named)\s+)?([a-zA-Z0-9_\-]+)", prompt, flags=re.IGNORECASE)
             ds_name = ds_match.group(1).strip() if ds_match else f"{project_id}_dataset"
             steps.append(
                 {

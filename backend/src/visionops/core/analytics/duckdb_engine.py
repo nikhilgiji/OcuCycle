@@ -253,7 +253,7 @@ def compile_nl_to_sql_where(query_text: str) -> tuple[str, str]:
             clauses.append(f"{col} {m.group(1)} {float(m.group(2))}")
 
     # Natural phrasing: "more than 3 pedestrians" / "> 3 cars" / "at least 2 boxes"
-    m_gt = re.search(r"(?:more\s+than|over|greater\s+than|>\s*)\s*(\d+)\s+([a-z][a-z0-9_-]{1,32})", low)
+    m_gt = re.search(r"(?:more\s+than|over|greater\s+than|>)\s*(\d+)\s+([a-z][a-z0-9_-]{1,32})", low)
     if m_gt:
         cnt = int(m_gt.group(1))
         noun = m_gt.group(2).rstrip("s")
@@ -263,7 +263,7 @@ def compile_nl_to_sql_where(query_text: str) -> tuple[str, str]:
             if safe_cls:
                 clauses.append(f"LOWER(classes_str) LIKE '%{safe_cls}%'")
 
-    m_gte = re.search(r"(?:at\s+least|>=\s*)\s*(\d+)\s+([a-z][a-z0-9_-]{1,32})", low)
+    m_gte = re.search(r"(?:at\s+least|>=)\s*(\d+)\s+([a-z][a-z0-9_-]{1,32})", low)
     if m_gte:
         cnt = int(m_gte.group(1))
         noun = m_gte.group(2).rstrip("s")
