@@ -50,7 +50,8 @@ jobs:
           if [ "${{ matrix.os }}" = "windows-latest" ]; then
             FF_DIR=$(python -c "import os, shutil, static_ffmpeg; static_ffmpeg.add_paths(); print(os.path.dirname(shutil.which('ffmpeg')))")
             echo "$FF_DIR" >> "$GITHUB_PATH"
-            PATH="$FF_DIR:$PATH" pytest -v
+            FF_DIR_POSIX=$(cygpath -u "$FF_DIR")
+            PATH="$FF_DIR_POSIX:$PATH" pytest -v
           else
             pytest -v
           fi

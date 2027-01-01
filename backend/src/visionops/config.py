@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import re
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -140,10 +141,20 @@ class Settings(BaseSettings):
                 resolved = Path(path_str).expanduser().resolve()
             except OSError:
                 continue
-            # Never expose filesystem root or OS credential / system trees
+            # Never expose filesystem root or OS credential / system trees.
+            # On Windows, OS temp dirs live under C:\Users\<user>\AppData\Local\Temp;
+            # evaluate forbidden segments on the path relative to tempdir when inside it,
+            # while still blocking AppData everywhere else (including AppData\Roaming).
             if resolved == resolved.parent:
                 continue
-            if any(part.lower() in FORBIDDEN_BROWSE_SEGMENTS for part in resolved.parts):
+            check_parts = resolved.parts
+            try:
+                tmp_root = Path(tempfile.gettempdir()).resolve()
+                if resolved != tmp_root and tmp_root in resolved.parents:
+                    check_parts = resolved.relative_to(tmp_root).parts
+            except OSError:
+                pass
+            if any(part.lower() in FORBIDDEN_BROWSE_SEGMENTS for part in check_parts):
                 continue
             if any(resolved == prefix or prefix in resolved.parents for prefix in _FORBIDDEN_SYSTEM_PREFIXES):
                 continue

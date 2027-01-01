@@ -320,8 +320,15 @@ async def _fetch_single_bytes(
 ) -> bytes:
     parsed = urlparse(source)
     scheme = (parsed.scheme or "").lower()
+    is_windows_drive = (
+        len(scheme) == 1
+        and scheme.isalpha()
+        and len(source) >= 3
+        and source[1] == ":"
+        and source[2] in ("\\", "/")
+    )
 
-    if scheme == "file" or not scheme:
+    if scheme == "file" or not scheme or is_windows_drive:
         if not allow_local_files:
             raise ValueError("Local file ingestion disabled for this request")
         p = Path(parsed.path if scheme == "file" else source).resolve()

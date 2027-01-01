@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 import sys
 
 # On macOS, LLVM OpenMP bundled inside PyTorch (`torch/lib/libomp.dylib`) calls
@@ -12,3 +13,13 @@ import sys
 # full PyTorch/MPS test execution working across both native hosts and sandboxes.
 if sys.platform == "darwin":
     os.environ.setdefault("KMP_USE_SHM", "0")
+
+# Ensure bundled static-ffmpeg binaries are on PATH when system ffmpeg is absent
+# (notably Windows runners and fresh Windows venvs).
+if shutil.which("ffmpeg") is None or shutil.which("ffprobe") is None:
+    try:
+        import static_ffmpeg
+
+        static_ffmpeg.add_paths()
+    except Exception:  # noqa: BLE001
+        pass
