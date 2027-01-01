@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import concurrent.futures
+import gc
 import json
 import os
 import platform
@@ -147,6 +148,7 @@ def _run_sigkill_lease_recovery_gate(tmp_path: Path) -> dict[str, Any]:
         store.mark_completed(job_id, {"recovered_after_sigkill": True})
         final_job = store.get_job(job_id)
         completed_ok = bool(final_job and final_job["status"] == "completed")
+    store.engine.dispose()
 
     return {
         "passed": bool(reclaimed >= 1 and recovered_status in {"interrupted", "queued"} and completed_ok),
@@ -170,7 +172,7 @@ def run_soak_benchmark(
     total_rows = max(1000, int(total_rows))
     chunk_size = max(500, min(int(chunk_size), total_rows))
 
-    with tempfile.TemporaryDirectory(prefix="ocucycle_soak_") as tmp:
+    with tempfile.TemporaryDirectory(prefix="ocucycle_soak_", ignore_cleanup_errors=True) as tmp:
         tmp_path = Path(tmp)
         cfg = Settings(
             input_root=tmp_path / "in",
@@ -183,127 +185,134 @@ def run_soak_benchmark(
         db_url = cfg.effective_database_url
         store = JobStore(database_url=db_url)
         catalog = MediaCatalog(cfg, engine=store.engine)
+        try:
+            # 1. Streaming bulk catalog insert in bounded O(1) RAM chunks
+            t_insert0 = time.perf_counter()
+            inserted = 0
+            now = datetime.now(timezone.utc)
+            num_folders = 50
+            with Session(catalog.engine) as session:
+                while inserted < total_rows:
+                    batch_n = min(chunk_size, total_rows - inserted)
+                    rows_payload = [
+                        {
+                            "project_id": DEFAULT_PROJECT_ID,
+                            "root_alias": "output",
+                            "media_type": "image",
+                            "relative_path": f"shard_{idx % num_folders:03d}/img_{idx:07d}.jpg",
+                            "parent_dir": f"shard_{idx % num_folders:03d}",
+                            "filename": f"img_{idx:07d}.jpg",
+                            "filename_lower": f"img_{idx:07d}.jpg",
+                            "extension": ".jpg",
+                            "size_bytes": 42_000 + (idx % 8192),
+                            "mtime_ns": 1_750_000_000_000_000_000 + idx,
+                            "width": 1280,
+                            "height": 720,
+                            "metadata_cached": 1,
+                            "scan_generation": 1,
+                            "updated_at": now,
+                        }
+                        for idx in range(inserted, inserted + batch_n)
+                    ]
+                    session.execute(MediaAssetRow.__table__.insert(), rows_payload)
+                    session.commit()
+                    inserted += batch_n
+            insert_elapsed = max(1e-6, time.perf_counter() - t_insert0)
+            insert_rate = round(total_rows / insert_elapsed, 1)
 
-        # 1. Streaming bulk catalog insert in bounded O(1) RAM chunks
-        t_insert0 = time.perf_counter()
-        inserted = 0
-        now = datetime.now(timezone.utc)
-        num_folders = 50
-        with Session(catalog.engine) as session:
-            while inserted < total_rows:
-                batch_n = min(chunk_size, total_rows - inserted)
-                rows_payload = [
-                    {
-                        "project_id": DEFAULT_PROJECT_ID,
-                        "root_alias": "output",
-                        "media_type": "image",
-                        "relative_path": f"shard_{idx % num_folders:03d}/img_{idx:07d}.jpg",
-                        "parent_dir": f"shard_{idx % num_folders:03d}",
-                        "filename": f"img_{idx:07d}.jpg",
-                        "filename_lower": f"img_{idx:07d}.jpg",
-                        "extension": ".jpg",
-                        "size_bytes": 42_000 + (idx % 8192),
-                        "mtime_ns": 1_750_000_000_000_000_000 + idx,
-                        "width": 1280,
-                        "height": 720,
-                        "metadata_cached": 1,
-                        "scan_generation": 1,
-                        "updated_at": now,
-                    }
-                    for idx in range(inserted, inserted + batch_n)
-                ]
-                session.execute(MediaAssetRow.__table__.insert(), rows_payload)
-                session.commit()
-                inserted += batch_n
-        insert_elapsed = max(1e-6, time.perf_counter() - t_insert0)
-        insert_rate = round(total_rows / insert_elapsed, 1)
-
-        # 2. Keyset pagination latency across 25 pages + deep folder filter
-        latencies_ms: list[float] = []
-        cursor: str | None = None
-        for _ in range(25):
-            tp0 = time.perf_counter()
-            page = catalog.query_assets_keyset(
-                AssetQueryFilter(
-                    project_id=DEFAULT_PROJECT_ID,
-                    root_alias="output",
-                    media_type="image",
-                    sort_by="id_asc",
-                ),
-                cursor=cursor,
-                limit=60,
-                include_total=False,
-            )
-            latencies_ms.append((time.perf_counter() - tp0) * 1000.0)
-            cursor = page.get("next_cursor")
-            if not page.get("has_more"):
-                break
-        latencies_sorted = sorted(latencies_ms)
-        p50_ms = round(latencies_sorted[len(latencies_sorted) // 2], 3)
-        p95_ms = round(latencies_sorted[min(len(latencies_sorted) - 1, int(len(latencies_sorted) * 0.95))], 3)
-
-        # 3. Concurrent multi-writer contention test
-        t_conc0 = time.perf_counter()
-
-        def _writer_task(worker_idx: int) -> int:
-            local_store = JobStore(database_url=db_url)
-            ok = 0
-            for j in range(15):
-                job, _ = local_store.create_job(
-                    operation="catalog.scan",
-                    config={"worker": worker_idx, "seq": j},
-                    project_id=DEFAULT_PROJECT_ID,
+            # 2. Keyset pagination latency across 25 pages + deep folder filter
+            latencies_ms: list[float] = []
+            cursor: str | None = None
+            for _ in range(25):
+                tp0 = time.perf_counter()
+                page = catalog.query_assets_keyset(
+                    AssetQueryFilter(
+                        project_id=DEFAULT_PROJECT_ID,
+                        root_alias="output",
+                        media_type="image",
+                        sort_by="id_asc",
+                    ),
+                    cursor=cursor,
+                    limit=60,
+                    include_total=False,
                 )
-                if job.get("id"):
-                    ok += 1
-            return ok
+                latencies_ms.append((time.perf_counter() - tp0) * 1000.0)
+                cursor = page.get("next_cursor")
+                if not page.get("has_more"):
+                    break
+            latencies_sorted = sorted(latencies_ms)
+            p50_ms = round(latencies_sorted[len(latencies_sorted) // 2], 3)
+            p95_ms = round(latencies_sorted[min(len(latencies_sorted) - 1, int(len(latencies_sorted) * 0.95))], 3)
 
-        with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, int(concurrent_writers))) as pool:
-            futs = [pool.submit(_writer_task, i) for i in range(max(1, int(concurrent_writers)))]
-            written_jobs = sum(f.result() for f in futs)
-        conc_elapsed = round(time.perf_counter() - t_conc0, 3)
+            # 3. Concurrent multi-writer contention test
+            t_conc0 = time.perf_counter()
 
-        # 4. Real mid-job SIGKILL lease-recovery test
-        sigkill_res = _run_sigkill_lease_recovery_gate(tmp_path)
+            def _writer_task(worker_idx: int) -> int:
+                local_store = JobStore(database_url=db_url)
+                try:
+                    ok = 0
+                    for j in range(15):
+                        job, _ = local_store.create_job(
+                            operation="catalog.scan",
+                            config={"worker": worker_idx, "seq": j},
+                            project_id=DEFAULT_PROJECT_ID,
+                        )
+                        if job.get("id"):
+                            ok += 1
+                    return ok
+                finally:
+                    local_store.engine.dispose()
 
-        peak_rss = _peak_rss_mb()
-        rss_ok = peak_rss <= float(max_rss_mb)
-        all_passed = bool(
-            inserted == total_rows
-            and written_jobs == max(1, int(concurrent_writers)) * 15
-            and sigkill_res["passed"]
-            and rss_ok
-        )
+            with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, int(concurrent_writers))) as pool:
+                futs = [pool.submit(_writer_task, i) for i in range(max(1, int(concurrent_writers)))]
+                written_jobs = sum(f.result() for f in futs)
+            conc_elapsed = round(time.perf_counter() - t_conc0, 3)
 
-        report = {
-            "passed": all_passed,
-            "timestamp_utc": datetime.now(timezone.utc).isoformat(),
-            "platform": f"{platform.system()} {platform.machine()} · Python {platform.python_version()}",
-            "database_backend": "postgresql" if db_url.startswith("postgresql") else "sqlite_wal",
-            "catalog_bulk_ingest": {
-                "rows_inserted": inserted,
-                "chunk_size": chunk_size,
-                "elapsed_seconds": round(insert_elapsed, 3),
-                "rows_per_second": insert_rate,
-            },
-            "keyset_pagination": {
-                "pages_measured": len(latencies_ms),
-                "p50_ms": p50_ms,
-                "p95_ms": p95_ms,
-            },
-            "concurrent_writers": {
-                "threads": max(1, int(concurrent_writers)),
-                "jobs_created": written_jobs,
-                "elapsed_seconds": conc_elapsed,
-            },
-            "sigkill_lease_recovery": sigkill_res,
-            "memory_gate": {
-                "peak_rss_mb": peak_rss,
-                "max_rss_mb": float(max_rss_mb),
-                "passed": rss_ok,
-            },
-        }
-        return report
+            # 4. Real mid-job SIGKILL lease-recovery test
+            sigkill_res = _run_sigkill_lease_recovery_gate(tmp_path)
+
+            peak_rss = _peak_rss_mb()
+            rss_ok = peak_rss <= float(max_rss_mb)
+            all_passed = bool(
+                inserted == total_rows
+                and written_jobs == max(1, int(concurrent_writers)) * 15
+                and sigkill_res["passed"]
+                and rss_ok
+            )
+
+            report = {
+                "passed": all_passed,
+                "timestamp_utc": datetime.now(timezone.utc).isoformat(),
+                "platform": f"{platform.system()} {platform.machine()} · Python {platform.python_version()}",
+                "database_backend": "postgresql" if db_url.startswith("postgresql") else "sqlite_wal",
+                "catalog_bulk_ingest": {
+                    "rows_inserted": inserted,
+                    "chunk_size": chunk_size,
+                    "elapsed_seconds": round(insert_elapsed, 3),
+                    "rows_per_second": insert_rate,
+                },
+                "keyset_pagination": {
+                    "pages_measured": len(latencies_ms),
+                    "p50_ms": p50_ms,
+                    "p95_ms": p95_ms,
+                },
+                "concurrent_writers": {
+                    "threads": max(1, int(concurrent_writers)),
+                    "jobs_created": written_jobs,
+                    "elapsed_seconds": conc_elapsed,
+                },
+                "sigkill_lease_recovery": sigkill_res,
+                "memory_gate": {
+                    "peak_rss_mb": peak_rss,
+                    "max_rss_mb": float(max_rss_mb),
+                    "passed": rss_ok,
+                },
+            }
+            return report
+        finally:
+            catalog.engine.dispose()
+            store.engine.dispose()
+            gc.collect()
 
 
 def format_markdown(report: dict[str, Any]) -> str:
